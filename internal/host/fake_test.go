@@ -1,0 +1,246 @@
+package host
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"factory/internal/event"
+)
+
+// TestMain lets the test binary double as a stand-in for the sandbox: when
+// started with FACTORY_TEST_ROLE=runner it behaves like the in-sandbox runner
+// and never runs the tests.
+func TestMain(m *testing.M) {
+	if os.Getenv("FACTORY_TEST_ROLE") == "runner" {
+		fakeRunner()
+		return
+	}
+	os.Exit(m.Run())
+}
+
+// fakeRunner speaks the host-to-runner protocol. The prompt text selects the
+// behaviour: "hang" never finishes, "fail" fails, anything else completes.
+func fakeRunner() {
+	out := json.NewEncoder(os.Stdout)
+	emit := func(typ string, data any) { _ = out.Encode(event.New(typ, data)) }
+	in := bufio.NewScanner(os.Stdin)
+	for in.Scan() {
+		var c event.Command
+		if json.Unmarshal(in.Bytes(), &c) != nil {
+			continue
+		}
+		switch c.Type {
+		case "start":
+			id := c.SessionID
+			if id == "" {
+				id = "session-1"
+			}
+			emit(event.SessionStarted, map[string]any{"sessionId": id, "resumed": c.SessionID != ""})
+		case "prompt":
+			switch c.Text {
+			case "hang":
+			case "fail":
+				emit(event.TurnFailed, map[string]string{"message": "agent refused"})
+			default:
+				emit(event.MessageDelta, event.Text{Text: "echo: " + c.Text})
+				emit(event.TurnCompleted, map[string]string{"stopReason": "end_turn"})
+			}
+		case "close":
+			return
+		}
+	}
+}
+
+// fakeDocker stands in for the Docker CLI. It tracks labelled containers and
+// volumes and records what was removed.
+type fakeDocker struct {
+	mu         sync.Mutex
+	containers map[string]container
+	volumes    map[string]volume
+	procs      map[string]*exec.Cmd // sandbox processes by container name
+	removed    []string
+}
+
+func newFakeDocker(t *testing.T) *fakeDocker {
+	t.Helper()
+	f := &fakeDocker{containers: map[string]container{}, volumes: map[string]volume{}, procs: map[string]*exec.Cmd{}}
+	old := execDocker
+	execDocker = f.exec
+	t.Cleanup(func() { execDocker = old })
+	return f
+}
+
+func (f *fakeDocker) addContainer(name, run string, created time.Time, running bool, deadline int64) {
+	c := container{ID: name, Name: "/" + name, Created: created}
+	c.State.Running = running
+	c.Config.Labels = map[string]string{LabelManaged: "true", LabelRun: run}
+	if deadline != 0 {
+		c.Config.Labels[LabelDeadline] = fmt.Sprint(deadline)
+	}
+	f.containers[name] = c
+}
+
+func (f *fakeDocker) addVolume(name, run string, created time.Time) {
+	f.volumes[name] = volume{Name: name, CreatedAt: created, Labels: map[string]string{LabelManaged: "true", LabelRun: run}}
+}
+
+func (f *fakeDocker) exec(_ context.Context, args ...string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	names := func(a []string) []string {
+		var out []string
+		for _, x := range a {
+			if !strings.HasPrefix(x, "-") {
+				out = append(out, x)
+			}
+		}
+		return out
+	}
+	switch {
+	case args[0] == "ps":
+		var ids []string
+		for id := range f.containers {
+			ids = append(ids, id)
+		}
+		return strings.Join(ids, "\n"), nil
+	case args[0] == "inspect":
+		var cs []container
+		for _, id := range args[1:] {
+			cs = append(cs, f.containers[id])
+		}
+		b, _ := json.Marshal(cs)
+		return string(b), nil
+	case args[0] == "rm":
+		for _, n := range names(args[1:]) {
+			delete(f.containers, n)
+			f.removed = append(f.removed, "container:"+n)
+		}
+	case args[0] == "kill":
+		for _, n := range names(args[1:]) {
+			if p := f.procs[n]; p != nil && p.Process != nil {
+				_ = p.Process.Kill()
+			}
+		}
+	case args[0] == "volume" && args[1] == "ls":
+		var ns []string
+		for n := range f.volumes {
+			ns = append(ns, n)
+		}
+		return strings.Join(ns, "\n"), nil
+	case args[0] == "volume" && args[1] == "inspect":
+		var vs []volume
+		for _, n := range args[2:] {
+			vs = append(vs, f.volumes[n])
+		}
+		b, _ := json.Marshal(vs)
+		return string(b), nil
+	case args[0] == "volume" && args[1] == "rm":
+		for _, n := range names(args[2:]) {
+			delete(f.volumes, n)
+			f.removed = append(f.removed, "volume:"+n)
+		}
+	case args[0] == "volume" && args[1] == "create":
+		name := args[len(args)-1]
+		f.volumes[name] = volume{Name: name, CreatedAt: time.Now()}
+	}
+	return "", nil
+}
+
+func (f *fakeDocker) wasRemoved(what string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, r := range f.removed {
+		if r == what {
+			return true
+		}
+	}
+	return false
+}
+
+// newTestManager returns a manager whose sandboxes are fake runner processes.
+func newTestManager(t *testing.T, set Settings) (*Manager, *fakeDocker) {
+	t.Helper()
+	f := newFakeDocker(t)
+	m := &Manager{Store: Store{Dir: t.TempDir()}, Settings: func() Settings { return set }}
+	m.spawn = func(args []string) *exec.Cmd {
+		cmd := exec.Command(os.Args[0])
+		cmd.Env = append(os.Environ(), "FACTORY_TEST_ROLE=runner")
+		for i, a := range args {
+			if a == "--name" {
+				f.mu.Lock()
+				f.procs[args[i+1]] = cmd
+				f.mu.Unlock()
+			}
+		}
+		return cmd
+	}
+	t.Cleanup(func() { m.Shutdown("test finished") })
+	return m, f
+}
+
+// readEvents returns the run's event log.
+func readEvents(t *testing.T, s Store, id string) []event.Event {
+	t.Helper()
+	b, err := os.ReadFile(s.EventsPath(id))
+	if err != nil {
+		t.Fatalf("read events: %v", err)
+	}
+	var evs []event.Event
+	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		var e event.Event
+		if err := json.Unmarshal([]byte(line), &e); err != nil {
+			t.Fatalf("bad event line %q: %v", line, err)
+		}
+		evs = append(evs, e)
+	}
+	return evs
+}
+
+func eventTypes(evs []event.Event) []string {
+	types := make([]string, len(evs))
+	for i, e := range evs {
+		types[i] = e.Type
+	}
+	return types
+}
+
+func count(types []string, want string) int {
+	n := 0
+	for _, t := range types {
+		if t == want {
+			n++
+		}
+	}
+	return n
+}
+
+// waitFor polls until cond holds or the test fails.
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+func awaitTurn(t *testing.T, done <-chan error) error {
+	t.Helper()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(5 * time.Second):
+		t.Fatal("turn did not finish")
+		return nil
+	}
+}

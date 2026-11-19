@@ -1,0 +1,246 @@
+package host
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"factory/internal/event"
+)
+
+func awake(set Settings) Settings { set.IdleTimeout = Never; return set }
+
+func newRun(owner string) TurnOptions {
+	return TurnOptions{Owner: owner, Image: "img", Runtime: "runc", Memory: "1g", CPUs: "1"}
+}
+
+func prompt(t *testing.T, m *Manager, o TurnOptions, text string) (Run, error) {
+	t.Helper()
+	o.Prompt = text
+	run, done, err := m.Prompt(context.Background(), o)
+	if err != nil {
+		t.Fatalf("prompt %q: %v", text, err)
+	}
+	return run, awaitTurn(t, done)
+}
+
+func TestTurnIsRecordedWithGaplessSequence(t *testing.T) {
+	m, _ := newTestManager(t, awake(DefaultSettings()))
+	run, err := prompt(t, m, newRun("ada"), "hello")
+	if err != nil {
+		t.Fatal(err)
+	}
+	evs := readEvents(t, m.Store, run.ID)
+	want := []string{event.RunCreated, event.SandboxStarted, event.TurnStarted, event.UserMessage,
+		event.SessionStarted, event.MessageDelta, event.TurnCompleted}
+	if got := strings.Join(eventTypes(evs), " "); got != strings.Join(want, " ") {
+		t.Fatalf("events = %s\nwant     %s", got, strings.Join(want, " "))
+	}
+	for i, e := range evs {
+		if e.Seq != int64(i) || e.Run != run.ID {
+			t.Fatalf("event %d has seq %d and run %q", i, e.Seq, e.Run)
+		}
+	}
+	stored, _ := m.Store.Load(run.ID)
+	if stored.State != StateIdle || stored.SessionID != "session-1" || stored.Turns != 1 || stored.Container == "" || stored.ExpiresAt == nil {
+		t.Fatalf("run after a turn = %+v", stored)
+	}
+}
+
+func TestAwakeSandboxServesFollowUpTurns(t *testing.T) {
+	m, _ := newTestManager(t, awake(DefaultSettings()))
+	run, _ := prompt(t, m, newRun("ada"), "one")
+	if _, err := prompt(t, m, TurnOptions{RunID: run.ID}, "two"); err != nil {
+		t.Fatal(err)
+	}
+	types := eventTypes(readEvents(t, m.Store, run.ID))
+	if count(types, event.SandboxStarted) != 1 || count(types, event.TurnCompleted) != 2 {
+		t.Fatalf("expected one sandbox for two turns, got %v", types)
+	}
+}
+
+func TestSandboxSleepsAfterTheIdleTimeoutAndTheRunContinues(t *testing.T) {
+	set := DefaultSettings()
+	set.IdleTimeout = Duration(40 * time.Millisecond)
+	m, _ := newTestManager(t, set)
+	run, _ := prompt(t, m, newRun("ada"), "one")
+
+	m.Wait(run.ID)
+	stored, _ := m.Store.Load(run.ID)
+	if stored.Container != "" || stored.State != StateIdle {
+		t.Fatalf("run after its sandbox slept = %+v", stored)
+	}
+	evs := readEvents(t, m.Store, run.ID)
+	if last := evs[len(evs)-1]; last.Type != event.SandboxStopped || !strings.Contains(string(last.Data), "idle for 40ms") {
+		t.Fatalf("last event = %s %s", last.Type, last.Data)
+	}
+
+	// The next turn starts a new sandbox and resumes the same session.
+	if _, err := prompt(t, m, TurnOptions{RunID: run.ID}, "two"); err != nil {
+		t.Fatal(err)
+	}
+	evs = readEvents(t, m.Store, run.ID)
+	if count(eventTypes(evs), event.SandboxStarted) != 2 {
+		t.Fatalf("expected a second sandbox, got %v", eventTypes(evs))
+	}
+	for i, e := range evs {
+		if e.Seq != int64(i) {
+			t.Fatalf("sequence broke across sandboxes at %d: %d", i, e.Seq)
+		}
+	}
+	resumed := false
+	for _, e := range evs {
+		if e.Type == event.SessionStarted && strings.Contains(string(e.Data), `"resumed":true`) {
+			resumed = true
+		}
+	}
+	if !resumed {
+		t.Fatal("the second sandbox did not resume the session")
+	}
+}
+
+func TestRunCanAskToSleepRightAfterEachTurn(t *testing.T) {
+	m, _ := newTestManager(t, awake(DefaultSettings()))
+	o := newRun("ticket system for ada")
+	sleepNow := Duration(0)
+	o.IdleTimeout = &sleepNow
+	run, _ := prompt(t, m, o, "do the ticket")
+
+	m.Wait(run.ID)
+	stored, _ := m.Store.Load(run.ID)
+	if stored.Container != "" || stored.IdleTimeout == nil || *stored.IdleTimeout != 0 {
+		t.Fatalf("run = %+v", stored)
+	}
+}
+
+func TestWokenSandboxWithZeroIdleStaysUntilItsNextTurn(t *testing.T) {
+	m, _ := newTestManager(t, awake(DefaultSettings()))
+	o := newRun("ada")
+	sleepNow := Duration(0)
+	o.IdleTimeout = &sleepNow
+	run, _ := prompt(t, m, o, "one")
+	m.Wait(run.ID)
+
+	woken, err := m.Wake(context.Background(), TurnOptions{RunID: run.ID})
+	if err != nil || woken.Container == "" {
+		t.Fatalf("wake = %+v, %v", woken, err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if stored, _ := m.Store.Load(run.ID); stored.Container == "" {
+		t.Fatal("the sandbox went back to sleep right after waking")
+	}
+	if _, err := prompt(t, m, TurnOptions{RunID: run.ID}, "two"); err != nil {
+		t.Fatal(err)
+	}
+	m.Wait(run.ID)
+	types := eventTypes(readEvents(t, m.Store, run.ID))
+	if count(types, event.SandboxStarted) != 2 || count(types, event.SandboxStopped) != 2 {
+		t.Fatalf("events = %v", types)
+	}
+}
+
+func TestSecondPromptWhileATurnRunsIsRefused(t *testing.T) {
+	m, _ := newTestManager(t, awake(DefaultSettings()))
+	run, done, err := m.Prompt(context.Background(), func() TurnOptions { o := newRun("ada"); o.Prompt = "hang"; return o }())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := m.Prompt(context.Background(), TurnOptions{RunID: run.ID, Prompt: "again"}); err == nil {
+		t.Fatal("a second turn was accepted while the first was running")
+	}
+
+	m.Stop(run.ID, "stopped by request")
+	if err := awaitTurn(t, done); err == nil || !strings.Contains(err.Error(), "stopped by request") {
+		t.Fatalf("stopped turn ended with %v", err)
+	}
+	stored, _ := m.Store.Load(run.ID)
+	if stored.State != StateFailed || stored.Container != "" {
+		t.Fatalf("run after a stop mid-turn = %+v", stored)
+	}
+}
+
+func TestTurnIsKilledAtItsMaximumRuntime(t *testing.T) {
+	m, _ := newTestManager(t, awake(DefaultSettings()))
+	o := newRun("ada")
+	o.Prompt, o.MaxRuntime = "hang", 40*time.Millisecond
+	run, done, err := m.Prompt(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := awaitTurn(t, done); err == nil || !strings.Contains(err.Error(), "maximum runtime") {
+		t.Fatalf("turn ended with %v", err)
+	}
+	m.Wait(run.ID)
+	if stored, _ := m.Store.Load(run.ID); stored.State != StateFailed {
+		t.Fatalf("state = %q", stored.State)
+	}
+}
+
+func TestFailedTurnKeepsTheSandboxAndTheRun(t *testing.T) {
+	m, _ := newTestManager(t, awake(DefaultSettings()))
+	run, err := prompt(t, m, newRun("ada"), "fail")
+	if err == nil || !strings.Contains(err.Error(), "agent refused") {
+		t.Fatalf("turn ended with %v", err)
+	}
+	if stored, _ := m.Store.Load(run.ID); stored.State != StateFailed || stored.Container == "" {
+		t.Fatalf("run = %+v", stored)
+	}
+	if _, err := prompt(t, m, TurnOptions{RunID: run.ID}, "try again"); err != nil {
+		t.Fatalf("a run could not continue after a failed turn: %v", err)
+	}
+}
+
+func TestUpdateChangesIdleTimeoutOfAWaitingSandbox(t *testing.T) {
+	m, _ := newTestManager(t, awake(DefaultSettings()))
+	run, _ := prompt(t, m, newRun("ada"), "one")
+
+	soon := Duration(30 * time.Millisecond)
+	updated, err := m.Update(run.ID, true, &soon, nil)
+	if err != nil || updated.IdleTimeout == nil || *updated.IdleTimeout != soon {
+		t.Fatalf("update = %+v, %v", updated, err)
+	}
+	m.Wait(run.ID)
+	if stored, _ := m.Store.Load(run.ID); stored.Container != "" {
+		t.Fatal("the sandbox ignored its new idle timeout")
+	}
+
+	// Clearing the override hands the run back to the host setting.
+	cleared, err := m.Update(run.ID, true, nil, nil)
+	if err != nil || cleared.IdleTimeout != nil {
+		t.Fatalf("clearing the override = %+v, %v", cleared, err)
+	}
+}
+
+func TestDeleteRemovesWorkStateButKeepsTheLog(t *testing.T) {
+	m, f := newTestManager(t, awake(DefaultSettings()))
+	run, _ := prompt(t, m, newRun("ada"), "one")
+
+	deleted, err := m.Delete(context.Background(), run.ID)
+	if err != nil || deleted.State != StateExpired {
+		t.Fatalf("delete = %+v, %v", deleted, err)
+	}
+	if !f.wasRemoved("volume:"+run.WorkVolume) || !f.wasRemoved("volume:"+run.HomeVolume) {
+		t.Error("volumes were not removed")
+	}
+	if len(readEvents(t, m.Store, run.ID)) == 0 {
+		t.Error("the event log is gone")
+	}
+	if _, _, err := m.Prompt(context.Background(), TurnOptions{RunID: run.ID, Prompt: "more"}); err == nil {
+		t.Error("a deleted run accepted another turn")
+	}
+}
+
+func TestShutdownPutsEverySandboxToSleep(t *testing.T) {
+	m, _ := newTestManager(t, awake(DefaultSettings()))
+	a, _ := prompt(t, m, newRun("ada"), "one")
+	b, _ := prompt(t, m, newRun("bob"), "one")
+
+	m.Shutdown("service stopped")
+	for _, id := range []string{a.ID, b.ID} {
+		stored, _ := m.Store.Load(id)
+		if stored.Container != "" || stored.State != StateIdle {
+			t.Errorf("run %s after shutdown = %+v", id, stored)
+		}
+	}
+}
