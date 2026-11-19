@@ -1,0 +1,330 @@
+# Factory: Sandboxes für Coding-Agenten auf eigenen Linux-Hosts, über offene Schnittstellen gesteuert
+
+Stand: 2026-11-19 · Konzept, noch kein Code · Arbeitsname „Factory“ (siehe Abschnitt 13)
+
+## 1. Idee
+
+Factory ist die Grundlage, um von anderen Tools aus Sandboxes zu starten, in denen Coding-Agenten (zuerst Claude
+Code, dann Codex und weitere) eine Aufgabe umsetzen. Beispiel: In einem Ticket steht ein Umsetzungsplan, ein Klick
+startet eine Sandbox, der Agent setzt um, und alles, was dabei passiert, fließt live zurück ins Ticket.
+
+Drei Dinge machen das Projekt aus:
+
+1. **Jede Linux-Maschine kann Host sein.** Ein kleiner Dienst auf der Maschine genügt, Factory legt darin Sandboxes
+   an und verwaltet sie.
+2. **Alle Schnittstellen, live.** Jede Funktion ist über REST, Event-Strom, Webhooks und MCP erreichbar. Die eigene
+   Oberfläche nutzt dieselbe API wie jeder andere Aufrufer.
+3. **Abo oder API-Key.** Agenten laufen mit dem Abo des Users (Claude Pro/Max/Team, ChatGPT-Plan) oder mit
+   API-Keys.
+
+Factory wird Open Source und soll von anderen selbst betrieben werden können.
+
+## 2. Feste Entscheidungen
+
+1. **Eigenentwicklung.** Kein Aufbau auf T3 Code oder sandbox-agent. Beide dienen als Anschauung.
+2. **API zuerst.** Die Oberfläche ist ein Aufrufer unter mehreren und hat keinen eigenen Weg in die Steuerung.
+3. **Oberfläche mit zwei Teilen:** Arbeiten (Lauf starten, Chat, Diff, Vorschau) und Betreiben (Hosts, Sandboxes,
+   Umgebungen, Zugangsdaten, Aufrufer). Das Betreiben hat eine zentrale Rolle.
+4. **Zugangsdaten sind austauschbar:** Abo-Token, API-Key, später Cloud-Anbieter (Bedrock, Vertex). Das Abo ist der
+   erste und am besten getestete Fall.
+5. **Mit Abo laufen nur die offiziellen CLIs** (`claude`, `codex`) mit dem Login des Users. Keine eigene
+   Agent-Schleife.
+6. **Jeder Lauf gehört einem Menschen und wird von ihm ausgelöst.** Auch wenn der Lauf aus einem Ticketsystem kommt
+   und im Hintergrund arbeitet, hat ihn eine Person gestartet, sie sieht Rückfragen und prüft das Ergebnis. Läufe
+   ganz ohne Person (Zeitplan, automatischer Statuswechsel) sind mit Abo nicht vorgesehen, dafür gibt es API-Keys.
+7. **Nie Zugangsdaten teilen oder rotieren.** Limits werden angezeigt und Läufe in eine Warteschlange gestellt,
+   aber nie über fremde Accounts umgangen.
+8. **Ein Lauf ist sein Arbeitsstand, nicht sein Container.** Repo-Checkout und Sitzungsstand des Agenten liegen auf
+   einem Volume. Die Sandbox bleibt nach einer Antwort warm, damit Folgenachrichten ohne Neustart ankommen und
+   laufende Prozesse (Dev-Server, Datenbank, Vorschau) weiterleben. Nach einer Leerlaufzeit (Standard 15 Minuten)
+   wird sie abgebaut, und die nächste Nachricht startet eine neue Sandbox auf demselben Arbeitsstand.
+9. **Schnittstellen an vier Stellen, je zuerst eine Umsetzung:** Sandbox-Laufzeit (Docker), Agent (Claude Code),
+   Git-Anbieter (GitHub), Anmeldung (lokal, später OIDC).
+10. **Installation in fünf Minuten:** ein Binary, eine Maschine, keine externe Datenbank.
+11. **Code und Doku auf Englisch**, Lizenz Apache-2.0.
+
+## 3. Architektur
+
+```
+Aufrufer
+ ├─ Factory-Oberfläche ─┐
+ ├─ Ticketsystem ───────┼─▶ API ─▶ factory server ◀── factory host (Linux-Maschine 1)
+ └─ Projects, andere ───┘    ▲          │                ├─ Sandbox ─ factory runner ─ claude
+                             │          │                └─ Sandbox ─ factory runner ─ codex
+                             └─ Events ─┘           ◀── factory host (Linux-Maschine 2)
+                                (SSE, Webhooks)          └─ Sandbox ─ …
+
+                                Agent ─▶ MCP-Server des Aufrufers (fachliche Rückmeldung)
+```
+
+Ein Go-Binary mit drei Rollen:
+
+| Rolle | Läuft wo | Aufgabe |
+|---|---|---|
+| `factory server` | zentrale Maschine | API, Event-Log, Oberfläche, Zugangsdaten, Warteschlange |
+| `factory host` | jede Linux-Maschine | verbindet sich von sich aus zum Server, legt Sandboxes an, überwacht und räumt auf |
+| `factory runner` | in jeder Sandbox | startet den Agenten, spricht ACP mit ihm, reicht Events und Eingaben durch |
+
+- Der Host baut die Verbindung zum Server selbst auf. Maschinen hinter NAT brauchen keine offenen Ports.
+- Der Runner ist statisch gelinkt und wird in die Sandbox hineingereicht. Jedes Image funktioniert, ohne dass man es
+  anpasst.
+- Auf einer einzelnen Maschine laufen `server` und `host` in einem Prozess.
+
+## 4. Sandbox
+
+Basis ist die Docker-API mit wählbarer Laufzeit. Dieselbe Schnittstelle trägt drei Isolationsstufen:
+
+| Stufe | Laufzeit | Voraussetzung |
+|---|---|---|
+| Grundschutz | Docker mit `runc` | läuft überall |
+| stärker | gVisor (`runsc`), Standard wo verfügbar | fast überall installierbar |
+| VM-Grenze | Kata Containers (microVM) | KVM auf dem Host |
+
+Der Host-Dienst erkennt, was die Maschine kann. Die Oberfläche zeigt die Stufe jeder Sandbox.
+
+Pro Sandbox:
+- eigene UID, CPU- und RAM-Limit
+- kein Docker-Socket, keine Host-Dateien
+- eigenes Netz, ausgehender Verkehr nur über einen Proxy mit Allowlist (Anbieter, Git, Paket-Registries, MCP-Ziele
+  des Laufs)
+- ein Volume für den Arbeitsstand (Repo und Sitzungsstand des Agenten)
+
+### 4.1 Aufräumen
+
+Grundsatz: Die Lauf-Akten auf dem Host sind der Soll-Zustand, Docker ist der Ist-Zustand. Das Aufräumen gleicht
+beides ab und erklärt jede Aktion mit einem Grund. Es fasst nur an, was Factorys Kennzeichnung trägt
+(`factory.managed`), fremde Container und Volumes auf derselben Maschine bleiben unberührt.
+
+| Was | Lebensdauer | Wird entfernt, wenn |
+|---|---|---|
+| Container (Sandbox) | beliebig viele Züge eines Laufs, bis zur Leerlaufzeit (Standard 15 Minuten nach der letzten Antwort) | die Leerlaufzeit abläuft; jemand sie stoppt; ein Zug seine Höchstlaufzeit überschreitet; die Höchstlebensdauer (Standard 12 Stunden) erreicht ist; es keine Lauf-Akte dazu gibt; sie nicht die aktuelle Sandbox ihres Laufs ist |
+| Volumes (Arbeitsstand) | der Lauf plus Aufbewahrungsfrist (Standard 7 Tage nach dem letzten Zug) | die Frist abgelaufen ist; es keine Lauf-Akte dazu gibt; der Plattenplatz knapp wird (älteste ruhende Läufe zuerst) |
+| Event-Log und Lauf-Akte | länger als der Arbeitsstand | eigene, längere Frist (noch nicht umgesetzt) |
+| Images der Umgebungen | bis sie ersetzt sind | ältere Fassungen einer Umgebung, die kein Lauf mehr nutzt (noch nicht umgesetzt) |
+| Zugangsdaten in der Sandbox | so lange wie die Sandbox | mit dem Container |
+
+Regeln:
+- **Schonfrist:** Objekte, die jünger als zwei Minuten sind, gelten nie als verwaist. So kann das Aufräumen nicht
+  mit einem Lauf kollidieren, der gerade angelegt wird. Die Höchstlaufzeit gilt ohne Schonfrist.
+- **Die Höchstlebensdauer steht am Container selbst.** Der Host setzt sie auch dann durch, wenn der Server nicht
+  erreichbar ist oder der Host-Dienst neu gestartet wurde.
+- **Absturz ist ein Zustand, kein Datenverlust.** Verschwindet eine Sandbox mitten im Zug, wird der Lauf als
+  „unterbrochen“ markiert. Arbeitsstand und Sitzung bleiben, der Lauf lässt sich fortsetzen.
+- **Abgelaufen heißt: Arbeitsstand weg, Verlauf bleibt.** Ein abgelaufener Lauf lässt sich nicht fortsetzen, sein
+  Event-Log ist weiter lesbar, und der Grund steht in der Akte.
+- **Probelauf:** Jede Aufräumrunde lässt sich ohne Wirkung ausführen und zeigt, was sie täte.
+- **Auslöser:** am Ende jedes Zugs, regelmäßig im Host-Dienst, beim Start des Host-Dienstes und bei knappem
+  Plattenplatz. In der ersten Ausbaustufe ist es der Befehl `factory gc`.
+
+### 4.2 Lebensdauer einstellen und von Hand steuern
+
+Vier Werte gelten für den ganzen Host und lassen sich im laufenden Betrieb ändern, über die API oder die
+Einstellungen in der Oberfläche:
+
+| Einstellung | Standard | Bedeutung |
+|---|---|---|
+| Leerlaufzeit | 15 Minuten | wie lange eine Sandbox nach einer Antwort wach bleibt; `0s` legt sie sofort schlafen, `never` lässt sie wach, bis jemand sie stoppt |
+| Höchstlebensdauer | 12 Stunden | harte Grenze für eine Sandbox |
+| Höchstlaufzeit eines Zugs | 2 Stunden | harte Grenze für einen Auftrag |
+| Aufbewahrung | 7 Tage | wie lange der Arbeitsstand nach dem letzten Zug bleibt; gilt für neue Läufe |
+
+Jeder Lauf kann Leerlaufzeit und Aufbewahrung für sich überschreiben, beim Start oder später. Ein Ticketsystem
+startet einen Lauf zum Beispiel mit Leerlaufzeit `0s`: Die Sandbox geht nach der Bearbeitung sofort schlafen, der
+Arbeitsstand bleibt für Rückfragen und Nacharbeit.
+
+„Schlafen“ heißt: Der Container ist weg, Dateien und Sitzung bleiben auf den Volumes. Prozesse in der Sandbox
+überleben das nicht. Ein echtes Einfrieren mit laufenden Prozessen gibt es noch nicht.
+
+Jede Sandbox lässt sich von Hand steuern: wecken (Sandbox starten, ohne Auftrag), schlafen legen, und den Lauf
+löschen (Arbeitsstand sofort entfernen, Event-Log bleibt).
+
+Noch offen: Vor dem Löschen eines Arbeitsstands prüfen, ob es Commits gibt, die nicht gepusht sind, und sie dann
+entweder sichern (Patch oder Bundle als Ergebnis des Laufs) oder die Frist verlängern. Das kommt mit der
+Git-Anbindung.
+
+**Umgebungen pro Repo** werden über `devcontainer.json` beschrieben und vorab zu einem Image gebaut, damit ein Lauf
+in Sekunden startet. Offen ist, wie Dienste wie eine Datenbank laufen (siehe Abschnitt 12).
+
+## 5. Agent-Anbindung
+
+Zwischen Runner und Agent gilt ein Protokoll: das **Agent Client Protocol (ACP)**. Es definiert Nachrichten,
+Tool-Aufrufe, Diffs, Pläne, Rückfragen und Freigaben. Es gibt Adapter für Claude Code und Codex, weitere ACP-Agenten
+laufen ohne Zusatzarbeit.
+
+- Der Claude-Adapter (`@agentclientprotocol/claude-agent-acp`) baut auf dem Claude Agent SDK auf, derselben Basis,
+  die T3 Code für Claude nutzt. Im Spike lief er mit Abo-Token und lieferte alle nötigen Events: Text gestreamt,
+  Tool-Aufrufe mit Status, Dateiänderungen als Diff, Sitzungstitel, Kontextverbrauch und den Stand der Abo-Limits.
+- Risiko: Anthropic erlaubt Dritten Abo-Login in Produkten auf Basis des Agent SDK nur mit Freigabe (Abschnitt 9).
+  Für den Selbstbetrieb mit eigenem Abo ist das dieselbe Lage wie bei T3 Code und Zed, gesichert ist sie nicht.
+- Ausweg hinter derselben internen Schnittstelle: die CLIs direkt ansprechen (`claude -p` mit stream-json in beide
+  Richtungen, `codex app-server`).
+- Aufrufer programmieren nie gegen ACP, sondern gegen das Event-Schema von Factory (Abschnitt 7).
+
+## 6. Zugangsdaten
+
+**Arten.** Abo-Token (Claude: `claude setup-token`, ein Jahr gültig; Codex: `auth.json`), API-Key, später
+Cloud-Anbieter. Jede Art gehört einem User.
+
+**Speichern.** Verschlüsselt, mit einem Schlüssel außerhalb der Datenbank. Nie loggen. Die Oberfläche zeigt nur
+Metadaten: verbunden seit, gültig bis, zuletzt benutzt, „Trennen“.
+
+**In der Sandbox.** Ziel ist, dass das Geheimnis die Sandbox gar nicht erreicht: Der Agent bekommt einen
+Platzhalter, und der Egress-Proxy setzt den echten Token erst beim Verlassen ein. Ob die CLIs das mit Abo-Login
+mitmachen, hat der Spike gezeigt: Eine Sandbox ohne Internet und mit Platzhalter-Token arbeitete über den Proxy
+normal, angefragt wurden nur `/v1/messages` und `/api/hello`. Für Abo-Tokens ist dieser Aufbau nicht dokumentiert,
+für API-Keys ist eine eigene Basis-URL üblich. Eine reine Domain-Allowlist schützt nicht, weil ein per Prompt-Injection verleiteter
+Agent den Token auch über erlaubte Ziele hinausschicken kann (Gist, fremdes Repo, Paket-Upload).
+
+Alternative ohne Proxy: Token direkt hineingeben (`CLAUDE_CODE_OAUTH_TOKEN`, ohne `--bare`), Sandbox nur
+so lange wie nötig laufen lassen, und protokollieren, welcher Lauf welchen Token hatte.
+
+**Codex.** `auth.json` nach dem Lauf zurücklesen, weil Codex Tokens erneuert. Vorläufig ein Codex-Lauf pro User
+gleichzeitig.
+
+**Außerdem pro Lauf:** ein kurzlebiges Git-Token für genau ein Repo (GitHub App), möglichst ebenfalls über den
+Proxy, und die MCP-Konfiguration des Aufrufers mit einem Token, der nur für diesen Lauf gilt.
+
+**Limits.** Das 5-Stunden- und das Wochenlimit gelten pro User und Abo. Der Stand kommt im Event-Strom des Agenten
+mit (Auslastung und Rücksetzzeit beider Fenster). Factory zeigt ihn und stellt Läufe in eine Warteschlange.
+
+## 7. Events und Schnittstellen
+
+**Event-Log pro Lauf als einzige Wahrheit:** nur anhängend, versioniert, fortlaufend nummeriert. Jeder Client kann
+ab einer Position wieder einsteigen, ohne etwas zu verlieren. Chat, Webhooks und Nachlesen bauen darauf auf.
+Gestreamt wird bis auf Token-Ebene.
+
+Zugänge, alle mit demselben Funktionsumfang:
+
+| Zugang | Wofür |
+|---|---|
+| REST mit OpenAPI-Beschreibung | Läufe starten, Nachricht senden, Rückfrage beantworten, pausieren, beenden, Ergebnis holen; Hosts, Sandboxes, Umgebungen verwalten |
+| SSE | Event-Strom eines Laufs, mit Wiedereinstieg ab Position |
+| Webhooks | Statuswechsel an Aufrufer: gestartet, braucht Antwort, fertig, fehlgeschlagen |
+| MCP-Server von Factory | jedes MCP-fähige Tool kann Läufe starten und verfolgen |
+| SDK | aus der OpenAPI-Beschreibung erzeugt |
+
+**Zwei Rückkanäle mit verschiedener Aufgabe:**
+
+| Kanal | Wer sendet | Was | Verlässlichkeit |
+|---|---|---|---|
+| Event-Strom | Factory | alles, was technisch passiert | lückenlos, weil Factory mitschneidet |
+| MCP-Server des Aufrufers | der Agent | fachliche Meldungen: Stand am Ticket, was gebaut und getestet wurde | so gut, wie der Agent sich an das Briefing hält |
+
+**Zustände eines Laufs:** wartet in der Schlange, startet, läuft, braucht Antwort, pausiert, fertig,
+fehlgeschlagen, abgebrochen. „Braucht Antwort“ ist ein eigener Zustand, damit ein Ticketsystem Rückfragen zeigen
+und beantworten kann.
+
+**Ergebnis eines Laufs:** Diff, Branch oder PR, Abschlussbericht, Vorschau-URL (ein Port der Sandbox, über Factory
+weitergeleitet, nur für berechtigte User).
+
+## 8. Oberfläche
+
+React mit Vite als Single-Page-App, eingebettet ins Go-Binary. shadcn/ui, fertige Chat-Bausteine (z. B. Vercel AI
+Elements oder assistant-ui) und ein fertiger Diff-Viewer. Eigenleistung ist die Anbindung an den Event-Strom.
+
+- **Arbeiten:** Lauf starten, Chat live, eingreifen, Rückfragen beantworten, Diff, Vorschau.
+- **Betreiben:**
+  - Hosts: Auslastung, Isolationsstufe, verwaiste Volumes
+  - Sandboxes und Läufe: Zustand, Besitzer, stoppen, aufräumen
+  - Umgebungen: Images pro Repo, bauen, Build-Log
+  - Zugangsdaten: verbinden, trennen, Limits
+  - Aufrufer: API-Schlüssel, Webhook-Ziele
+
+## 9. Regeln der Anbieter (gelesen am 2026-11-19)
+
+### Anthropic / Claude Code
+
+- `claude setup-token` erzeugt einen OAuth-Token mit einem Jahr Laufzeit, gedacht „for CI pipelines, scripts, or
+  other environments where interactive browser login isn't available“. Er braucht Pro, Max, Ultra, Team oder
+  Enterprise. Er kann nur Modellanfragen stellen, also weder Remote Control noch claude.ai-Connectoren.
+  → https://code.claude.com/docs/en/authentication
+- Übergabe über die Umgebungsvariable `CLAUDE_CODE_OAUTH_TOKEN`.
+- **Kein `--bare`.** Bare mode liest weder OAuth noch `CLAUDE_CODE_OAUTH_TOKEN` und braucht einen API-Key.
+  Anthropic will ihn künftig zum Standard für `-p` machen, man muss ihn dann also ausdrücklich abschalten.
+  → https://code.claude.com/docs/en/headless
+- Agent SDK: „Unless previously approved, Anthropic does not allow third party developers to offer claude.ai login
+  or rate limits for their products, including agents built on the Claude Agent SDK.“
+  → https://code.claude.com/docs/en/agent-sdk/overview
+- Consumer Terms (gültig ab 2025-10-08): kein Teilen von Logins oder Zugangsdaten; automatisierter Zugriff nur, wo
+  ausdrücklich erlaubt; „Non-commercial use only“ für Pro und Max.
+  → https://www.anthropic.com/legal/consumer-terms
+
+### OpenAI / Codex
+
+- Anmeldung per ChatGPT oder per API-Key. Mit ChatGPT-Login gelten die Kontingente des Plans.
+- Auf einem Rechner ohne Browser: `codex login --device-auth` (beta) oder `~/.codex/auth.json` kopieren. Die Datei
+  ist wie ein Passwort zu behandeln.
+- Für Automatisierung nennt die Doku API-Keys den „recommended default“. Das ist eine Empfehlung, kein Verbot.
+  → https://learn.chatgpt.com/docs/auth (vorher developers.openai.com/codex/auth)
+- Programm „ChatGPT plan usage“ für Apps von Dritten: Open-Source- und lokal gehostete Apps sind abgedeckt,
+  bezahlte oder gehostete Apps brauchen das Interessenformular.
+  → https://developers.openai.com/siwc/token-sharing-open-source
+
+### Was daraus folgt
+
+| Fall | Einschätzung |
+|---|---|
+| Jemand betreibt Factory selbst und nutzt das eigene Abo für die eigene Arbeit | gedeckt, `setup-token` ist dafür dokumentiert |
+| Ein Token für mehrere Personen, Account-Rotation bei Limits | nicht erlaubt, Factory bietet es nicht an |
+| Jemand bietet Factory als bezahlten Dienst an, Kunden melden sich mit ihrem Abo an | nur mit Freigabe (Anthropic: vorher genehmigt; OpenAI: Formular). Gehört als Hinweis in die README |
+| Firmeneinsatz | sauber mit Claude Team/Enterprise oder API-Keys (eigene Lesart, keine Rechtsberatung) |
+
+## 10. Einordnung (Recherche 2026-11-19)
+
+- **T3 Code** (MIT, TypeScript, https://github.com/pingdotgg/t3code): Server pro Maschine, Clients für Web, Desktop
+  und Handy, Event-Log mit Wiedereinstieg, MCP-Server für fremde Tools, Anbindung vieler Agenten. Laut Doku ohne
+  Isolation pro Lauf, ohne mehrere Personen mit eigenem Abo pro Server, ohne Verwaltung von Hosts. Als Abhängigkeit
+  verworfen, als Vorbild für Event-Log und Agenten-Schnittstelle nützlich.
+- **sandbox-agent** (Rivet, Apache-2.0, https://github.com/rivet-dev/agents): Rust-Daemon in der Sandbox mit
+  HTTP/SSE-API für viele Agenten. Version 0.x, zuletzt umgezogen. Vergleichbar mit dem Runner.
+- **coder/agentapi** (MIT, Go): HTTP-API über eine emulierte Terminal-Sitzung. Robust, aber wenig strukturierte
+  Events.
+- **Coder Agents:** eigene Agent-Schleife nur mit API-Keys, AGPL, Firewall nur mit Premium.
+- **CRHQ** (https://crhq.ai): gehostet ab 299 $ im Monat, Auto-Rotation über Accounts ist nach den Regeln der
+  Anbieter heikel.
+- **Weboberflächen als Anschauung:** siteboon/claudecodeui (AGPL), Vibe Kanban (wird laut README eingestellt).
+
+Die Lücke, die Factory füllt: selbst gehostet, auf beliebigen Linux-Maschinen, mit Abo oder API-Key, und Lauf,
+Arbeitsstand, Zugangsdaten, Events, Vorschau und MCP-Anbindung in einem Stück.
+
+## 11. Vorgehen
+
+1. **Spike (erledigt am 2026-11-19, Ergebnisse in `spike/README.md`):** Container mit gVisor, `claude` über den
+   ACP-Adapter mit Abo-Token. Events, Fortsetzen in einem neuen Container und Token-Proxy funktionieren. Offen ist
+   nur der Lauf mit API-Key.
+2. **Runner und Host (erste Ausbaustufe steht, 2026-11-20):** `factory run`, `factory ps`, `factory gc` und der
+   Runner in der Sandbox, dazu `factory serve` mit HTTP-API, Event-Strom und einer Arbeitsansicht im Browser. Ein
+   Lauf über mehrere Sandboxes, warme Sandbox mit Leerlaufzeit, durchgehendes Event-Log, Aufräumen nach
+   Abschnitt 4.1.
+   Noch ohne Netzregeln, Proxy, Git und Dauerbetrieb als Dienst; Docker wird über die Kommandozeile angesprochen.
+3. **Server:** Event-Log, REST, SSE, Zugangsdaten.
+4. **Oberfläche, Teil „Arbeiten“:** Lauf starten und chatten, damit sich alles ohne Aufrufer testen lässt.
+5. **Oberfläche, Teil „Betreiben“:** Hosts, Sandboxes, Umgebungen, Aufräumen.
+6. **Nach außen:** MCP-Server, Webhooks, API-Schlüssel, erster Aufrufer (ein Ticket mit Umsetzungsplan startet
+   einen Lauf und bekommt Stand und PR zurück).
+7. **Mehrere Personen, Codex, zweiter Host, Härten.**
+
+## 12. Offene Fragen
+
+- Abo über den Proxy oder nur direkt in der Sandbox? Technisch geht beides, dokumentiert ist für Abo-Tokens nur der
+  direkte Weg.
+- Allowlist für Git, Paket-Registries und MCP-Ziele: im Spike war nur die Modell-API freigegeben.
+- Wie laufen Dienste einer Umgebung (Datenbank und Ähnliches): im selben Container, als Nachbar-Container im Netz
+  der Sandbox, oder Docker in der Sandbox (nur mit Kata sinnvoll)?
+- Codex: Wie verhält sich die Token-Erneuerung bei parallelen Läufen?
+- Erstes Repo als Testfall und erster Aufrufer.
+
+## 13. Name
+
+Arbeitsname ist „Factory“. Bekanntes Problem: Factory AI (factory.ai) ist ein Anbieter von Coding-Agenten im selben
+Feld. Vor der Veröffentlichung von Repo und Paketen entscheiden, ob der Name bleibt.
+
+## 14. Abgrenzung und Bezug zu `w11k/projects`
+
+Factory kennt keine Projekte, Themen oder Todos. Es kennt Hosts, Sandboxes, Umgebungen und Läufe (Repo, Branch,
+Agent, User, Auftrag, Events, Ergebnis). Die Bedeutung kommt vom Aufrufer.
+
+`docs/plan.md` in `w11k/projects` sieht in Abschnitt 10 („Agent hand-off“) einen Runner-Adapter vor, mit der offenen
+Frage „Claude Agent SDK in our own sandbox, or trigger existing agents?“. Factory wäre die Antwort: Projects ruft
+die API auf, gibt Aufgabe, Briefing und MCP-Zugang hinein und bekommt Events, Bericht und PR zurück. Ins
+Projects-Repo gehört dann nur ein kurzes ADR mit Verweis hierher.
