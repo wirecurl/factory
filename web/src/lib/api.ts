@@ -418,6 +418,35 @@ export interface ImagesView {
   hosts: { id: string; name: string; connected: boolean; sync?: ImageSync }[]
 }
 
+export interface Webhook {
+  id: string
+  name: string
+  url: string
+  secret?: string
+  events: string[]
+  active: boolean
+  created: string
+  createdBy?: string
+}
+
+export interface Delivery {
+  id: string
+  hook: string
+  event: string
+  run?: string
+  at: string
+  attempt: number
+  status?: number
+  error?: string
+  ms: number
+}
+
+export interface WebhooksView {
+  hooks: Webhook[]
+  events: { id: string; text: string }[]
+  deliveries: Delivery[]
+}
+
 export type UserRole = "admin" | "member"
 
 export interface PasskeyView {
@@ -694,6 +723,11 @@ export const api = {
   removeInvite: (hash: string) => call<void>("DELETE", `/api/users/invites/${hash}`),
   setUserRole: (id: string, role: UserRole) => call<UserView>("PATCH", `/api/users/${encodeURIComponent(id)}`, { role }),
   removeUser: (id: string) => call<void>("DELETE", `/api/users/${encodeURIComponent(id)}`),
+  webhooks: () => call<WebhooksView>("GET", "/api/webhooks"),
+  addWebhook: (b: { name: string; url: string; events: string[] }) => call<Webhook>("POST", "/api/webhooks", b),
+  updateWebhook: (id: string, b: { active?: boolean; events?: string[]; name?: string; url?: string }) => call<Webhook>("PATCH", `/api/webhooks/${id}`, b),
+  removeWebhook: (id: string) => call<void>("DELETE", `/api/webhooks/${id}`),
+  testWebhook: (id: string) => call<Delivery>("POST", `/api/webhooks/${id}/test`),
   images: () => call<ImagesView>("GET", "/api/images"),
   buildImage: () => call<ImagesView>("POST", "/api/images/build"),
   syncHostImage: (id: string) => call<void>("POST", `/api/hosts/${encodeURIComponent(id)}/image`),

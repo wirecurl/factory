@@ -67,17 +67,27 @@ type Run struct {
 	// Advisor reviews the work after turns; AdvisorSession is its agent
 	// session, continued in every sandbox; Nits are its smaller notes,
 	// waiting for the next message from a person.
-	Advisor        *event.Advisor `json:"advisor,omitempty"`
-	AdvisorSession string         `json:"advisorSession,omitempty"`
-	Nits           []string       `json:"nits,omitempty"`
-	Created        time.Time      `json:"created"`
-	Updated        time.Time      `json:"updated"`
-	ExpiresAt      *time.Time     `json:"expiresAt,omitempty"`
-	ExpiredWhy     string         `json:"expiredWhy,omitempty"`
+	Advisor *event.Advisor `json:"advisor,omitempty"`
+	// Source is where the run came from, such as a ticket, when the caller
+	// said so.
+	Source         *Source    `json:"source,omitempty"`
+	AdvisorSession string     `json:"advisorSession,omitempty"`
+	Nits           []string   `json:"nits,omitempty"`
+	Created        time.Time  `json:"created"`
+	Updated        time.Time  `json:"updated"`
+	ExpiresAt      *time.Time `json:"expiresAt,omitempty"`
+	ExpiredWhy     string     `json:"expiredWhy,omitempty"`
 }
 
 // copy returns the record with its own Config, so a caller can read it while
 // the sandbox goes on changing the original.
+// Source is the system and item a run was started from.
+type Source struct {
+	Name string `json:"name"`          // the system, e.g. a ticket tracker
+	Ref  string `json:"ref,omitempty"` // its item, e.g. OP-037
+	URL  string `json:"url,omitempty"`
+}
+
 func (r *Run) copy() Run {
 	c := *r
 	c.Config = maps.Clone(r.Config)

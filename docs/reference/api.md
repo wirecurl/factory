@@ -99,6 +99,12 @@ All fields are optional. `idleTimeout: "default"` goes back to the host setting.
 | `DELETE /api/hosts/{id}` | Revokes a host. |
 | `GET /api/server` | The server's setup: version, addresses, fingerprint, and what can be changed. |
 | `PUT /api/server/config` | `{"linkPublic", "previewDomain", "previewScheme"}`: changes take effect at once. |
+| `POST /mcp` | The MCP server; see [Integrations](../use/integrations.md). |
+| `GET /api/webhooks` | Webhooks without secrets, the events they can want, recent deliveries. |
+| `POST /api/webhooks` | `{"name", "url", "events"}`; the answer has the signing secret, this once. |
+| `PATCH /api/webhooks/{id}` | `{"name", "url", "events", "active"}`, each optional. |
+| `DELETE /api/webhooks/{id}` | Removes a webhook. |
+| `POST /api/webhooks/{id}/test` | Sends a `ping` and returns the delivery. |
 | `GET /api/images` | The sandbox image on the server, its last build with the log, and each host's copy. |
 | `POST /api/images/build` | Builds the image from the shipped Dockerfile, in the background. |
 | `POST /api/hosts/{id}/image` | Tells a host to check its image now. |

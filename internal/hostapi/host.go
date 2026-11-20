@@ -197,6 +197,8 @@ type TurnRequest struct {
 	// Advisor, with AdvisorSet, becomes the run's advisor; nil removes it.
 	Advisor    *event.Advisor `json:"advisor,omitempty"`
 	AdvisorSet bool           `json:"advisorSet,omitempty"`
+	// Source, for a new run, is where it came from.
+	Source *host.Source `json:"source,omitempty"`
 }
 
 func (h *Host) turn(w http.ResponseWriter, r *http.Request) {
@@ -220,7 +222,7 @@ func (h *Host) turn(w http.ResponseWriter, r *http.Request) {
 	}
 	o.Prompt, o.Images, o.Config, o.IdleTimeout, o.Keep = req.Prompt, req.Images, req.Config, req.IdleTimeout, req.Keep
 	o.Credential, o.Env, o.Profile, o.Roles, o.Kit = req.Credential, req.Env, req.Profile, req.Roles, req.Kit
-	o.Advisor, o.SetAdvisor = req.Advisor, req.AdvisorSet
+	o.Advisor, o.SetAdvisor, o.Source = req.Advisor, req.AdvisorSet, req.Source
 	if req.Owner != "" {
 		o.Owner = req.Owner
 	}

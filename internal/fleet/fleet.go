@@ -71,6 +71,8 @@ type Fleet struct {
 	// PreviewURL, when set, is the public address of a run's port. Hosts
 	// report ports without one; the server knows where it publishes them.
 	PreviewURL func(key string, port int) string
+	// OnEvent, when set, is told every event as it arrives from a host.
+	OnEvent func(event.Event)
 	// Advisor makes an advisor profile into what a run's host needs.
 	Advisor func(profile string) *event.Advisor
 	// Credentials, when set, picks the credential a run's agent uses: the
@@ -322,6 +324,9 @@ func (f *Fleet) take(hostID string, s *syncer, item hostapi.SyncItem) error {
 		}
 		if err := f.appendEvent(e); err != nil {
 			return err
+		}
+		if f.OnEvent != nil {
+			f.OnEvent(*e)
 		}
 		f.setSync(s, func(st *SyncStatus) { st.Events++; st.LastEvent = time.Now().UTC() })
 		var c host.Catalog

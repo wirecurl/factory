@@ -60,6 +60,8 @@ type TurnOptions struct {
 	Advisor     *event.Advisor
 	SetAdvisor  bool
 	FromAdvisor bool
+	// Source, for a new run, is where it came from.
+	Source *Source
 }
 
 // Manager owns the live sandboxes of this process. A sandbox serves any
@@ -248,7 +250,7 @@ func (m *Manager) acquire(ctx context.Context, o TurnOptions) (*sandbox, error) 
 				return nil, fmt.Errorf("run %s exists already", id)
 			}
 			run = &Run{
-				ID: id, Owner: o.Owner, Image: o.Image, Runtime: o.Runtime, Keep: m.settings().Keep,
+				ID: id, Owner: o.Owner, Image: o.Image, Runtime: o.Runtime, Keep: m.settings().Keep, Source: o.Source,
 				WorkVolume: "factory-" + id + "-work", HomeVolume: "factory-" + id + "-home",
 				Created: time.Now().UTC(),
 			}

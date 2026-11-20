@@ -23,13 +23,15 @@ Working name. Not released yet. Concept and decisions (German): [KONZEPT.md](KON
 ```
 
 - **Runs** are conversations with an agent. Each has its own container and keeps its files between messages; the container sleeps when idle and wakes with the next message.
-- **Hosts** run the sandboxes. They connect out to the server, so they need no open port. Adding one takes one command from the interface.
+- **Hosts** run the sandboxes. They connect out to the server, so they need no open port. Adding one takes one command from the interface; the host loads the sandbox image from the server by itself.
 - **Credentials** (Claude subscription tokens, API keys) are stored encrypted on the server. Sandboxes hold a placeholder; the server adds the secret as requests leave.
 - **Network**: sandboxes have no direct way out. The server allows model APIs, code hosts and package registries, and what you add.
 - **Agent profiles** say what an agent does: model, effort, mode, instructions, skills, helpers and rights. Factory ships a starter set (builder, UI/UX designer, planner, debugger, reviewer, security reviewer, operator, writer, advisor) that stays current with updates.
-- **Previews** publish servers started in a sandbox at their own address.
+- **The advisor** reviews each turn in a read-only session of its own and sends concerns back to the worker.
+- **Previews** publish servers started in a sandbox at their own address, over HTTPS with Factory's own certificates.
+- **People** sign in with passkeys; programs use API keys. Other agents use Factory as an **MCP server**, and **webhooks** tell ticket systems what runs do.
 
-Everything is set up and watched in the interface: hosts with live connection status, credentials with their limits, network traffic, profiles, skills and helpers.
+Everything is set up and watched in the interface: hosts with live connection status, credentials with their limits, network traffic, profiles, skills and helpers, domains and certificates, the sandbox image, people, integrations.
 
 ## Quick start
 

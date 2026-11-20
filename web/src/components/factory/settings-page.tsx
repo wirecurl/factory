@@ -68,6 +68,7 @@ export function SettingsPage() {
     { href: "/settings/lifetimes", title: "Lifetime defaults", sub: "How long sandboxes stay awake and work is kept", fact: settings ? `sleeps after ${settings.idleTimeout}` : "" },
     { href: "/settings/domains", title: "Domains and HTTPS", sub: "Where the interface and previews are reached, and their certificates", fact: domains ? httpsFact(domains) : "" },
     ...(admin ? [{ href: "/settings/people", title: "People and access", sub: "Who may use Factory, and invitations", fact: "" }] : []),
+    { href: "/settings/integrations", title: "Integrations", sub: "Factory as an MCP server for other agents, and webhooks", fact: "" },
     { href: "/settings/account", title: "Your account", sub: "Your passkeys and API keys", fact: user?.name ?? "" },
     { href: "/settings/server", title: "Server", sub: "Where hosts connect, and how the service was started", fact: "" },
   ]

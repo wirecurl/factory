@@ -15,6 +15,7 @@ import { DomainsPage } from "@/components/factory/domains-page"
 import { AccountPage, PeoplePage } from "@/components/factory/account-page"
 import { SignIn } from "@/components/factory/sign-in"
 import { ImagePage } from "@/components/factory/image-page"
+import { IntegrationsPage } from "@/components/factory/integrations-page"
 import { AuthProvider, useAuth } from "@/hooks/use-auth"
 import { LifetimesPage, SandboxesPage, ServerPage, SettingsPage } from "@/components/factory/settings-page"
 import { Sidebar } from "@/components/factory/sidebar"
@@ -80,6 +81,7 @@ function Shell({ catalog }: { catalog?: Catalog }) {
           <Route path="/settings/domains"><DomainsPage /></Route>
           <Route path="/settings/account"><AccountPage /></Route>
           <Route path="/settings/image"><ImagePage /></Route>
+          <Route path="/settings/integrations"><IntegrationsPage /></Route>
           <Route path="/settings/people"><PeoplePage /></Route>
           <Route path="/setup"><Redirect to="/" /></Route>
           <Route path="/invite"><Redirect to="/" /></Route>

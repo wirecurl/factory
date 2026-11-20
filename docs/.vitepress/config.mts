@@ -42,6 +42,7 @@ export default defineConfig({
           { text: "Roles and the advisor", link: "/use/roles" },
           { text: "Credentials", link: "/use/credentials" },
           { text: "Network", link: "/use/network" },
+          { text: "Integrations", link: "/use/integrations" },
         ],
       },
       {

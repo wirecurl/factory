@@ -419,8 +419,9 @@ Arbeitsstand, Zugangsdaten, Events, Vorschau und MCP-Anbindung in einem Stück.
    2026-11-21: Anmeldung mit Passkeys und API-Schlüsseln; das Sandbox-Image baut der Server aus dem mitgelieferten
    Dockerfile, Hosts laden es über ihre eigene Verbindung (Einstellungen → Sandbox image). Offen: Firewall für den
    Host selbst.
-7. **Nach außen:** MCP-Server, Webhooks, API-Schlüssel, erster Aufrufer (ein Ticket mit Umsetzungsplan startet
-   einen Lauf und bekommt Stand und PR zurück).
+7. **Nach außen (steht, 2026-11-21):** MCP-Server unter `/mcp` (Läufe starten, abwarten, Anfragen beantworten,
+   Änderungen lesen), API-Schlüssel, Webhooks mit HMAC-Signatur, Wiederholungen und Zustellprotokoll, Herkunft
+   (`source`) am Lauf für Tickets. Offen: PR zurück an das Ticket, braucht die Git-Anbindung.
 8. **Mehrere Personen, Git-Anbindung, Sicherung des Arbeitsstands, Härten.**
 
 ## 12. Offene Fragen

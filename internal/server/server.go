@@ -29,6 +29,7 @@ import (
 	"factory/internal/egress"
 	"factory/internal/event"
 	"factory/internal/fleet"
+	"factory/internal/hooks"
 	"factory/internal/host"
 	"factory/internal/hostapi"
 	"factory/internal/images"
@@ -80,6 +81,10 @@ type Server struct {
 	Auth *auth.Passkeys
 	// Images builds the sandbox image and hands it out to hosts.
 	Images *images.Server
+	// Hooks tells other systems about runs.
+	Hooks *hooks.Store
+
+	mux *http.ServeMux
 }
 
 // ServerInfo is what the settings page shows about the server's setup that
@@ -160,7 +165,18 @@ func (s *Server) Handler() http.Handler {
 	}
 	mux.HandleFunc("GET /api/egress", s.getEgress)
 	mux.HandleFunc("PUT /api/egress/policy", s.putEgressPolicy)
+	mux.HandleFunc("POST /mcp", s.mcp)
+	mux.HandleFunc("GET /mcp", s.mcp)
+	mux.HandleFunc("DELETE /mcp", s.mcp)
+	if s.Hooks != nil {
+		mux.HandleFunc("GET /api/webhooks", s.listHooks)
+		mux.HandleFunc("POST /api/webhooks", s.addHook)
+		mux.HandleFunc("PATCH /api/webhooks/{id}", s.updateHook)
+		mux.HandleFunc("DELETE /api/webhooks/{id}", s.removeHook)
+		mux.HandleFunc("POST /api/webhooks/{id}/test", s.testHook)
+	}
 	s.authRoutes(mux)
+	s.mux = mux
 	return s.guard(mux)
 }
 
@@ -220,6 +236,8 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		// Roles turns the agents beside the worker on (profile id) or off
 		// (""); roles not named follow their setting.
 		Roles map[string]string `json:"roles"`
+		// Source, for a new run, says where it came from, such as a ticket.
+		Source *host.Source `json:"source"`
 	}
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, (maxImages*maxImageBytes*4/3)+(1<<20))).Decode(&body)
 	var tooLarge *http.MaxBytesError
@@ -235,6 +253,14 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		body.Owner = u.Name // a signed-in person triggers the run, whatever the body says
 	}
 	req := hostapi.TurnRequest{Prompt: body.Prompt, Config: body.Config, Owner: body.Owner, Credential: body.Credential}
+	if body.Source != nil && body.Source.Name != "" {
+		src := *body.Source
+		if len(src.Name) > 80 || len(src.Ref) > 120 || len(src.URL) > 2000 {
+			fail(w, http.StatusBadRequest, "source: name, ref or url is too long")
+			return
+		}
+		req.Source = &src
+	}
 	if req.Images, err = decodeImages(body.Images); err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
 		return

@@ -34,6 +34,7 @@ import (
 	"factory/internal/egress"
 	"factory/internal/event"
 	"factory/internal/fleet"
+	"factory/internal/hooks"
 	"factory/internal/host"
 	"factory/internal/images"
 	"factory/internal/inspect"
@@ -441,8 +442,27 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 			log.Printf("nobody can sign in yet: open %s to set up the first account (valid for a day; \"factory auth link\" makes a new one)", l)
 		}
 	}
+	hks, err := hooks.Open(filepath.Join(central.Dir, "webhooks.json"))
+	if err != nil {
+		return err
+	}
+	hks.Run = func(id string) map[string]any {
+		r, err := central.Load(id)
+		if err != nil {
+			return map[string]any{"id": id}
+		}
+		out := map[string]any{"id": r.ID, "title": r.Title, "state": r.State, "owner": r.Owner, "turns": r.Turns}
+		if r.Source != nil {
+			out["source"] = r.Source
+		}
+		if c := cfg.Get(); c.Web.HTTPS && c.Web.Domain != "" {
+			out["url"] = "https://" + c.Web.Domain + "/runs/" + r.ID
+		}
+		return out
+	}
+	fl.OnEvent = hks.Event
 	srv := &server.Server{Fleet: fl, Store: central, Ctx: ctx, Config: cfg, Info: info, Vault: vlt, Egress: exit, Profiles: profiles, Library: lib,
-		Web: web, Auth: &auth.Passkeys{Store: people}, Images: imgs}
+		Web: web, Auth: &auth.Passkeys{Store: people}, Images: imgs, Hooks: hks}
 	go srv.RunGCLoop(*gcEvery)
 	site = srv.Handler()
 	httpSrv := &http.Server{Addr: *addr, Handler: site}
