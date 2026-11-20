@@ -1,96 +1,101 @@
-import { useEffect, useMemo, useState } from "react"
-import { ChevronRightIcon, FileDiffIcon, RefreshCwIcon } from "lucide-react"
+import { useMemo, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
-import { api, type RunDiff } from "@/lib/api"
+import type { FileStat, RunDiff } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
-import { PatchDiff, splitPatch } from "./diff"
-import { ago } from "./format"
+import { DiffCount, Empty } from "./bits"
+import { DiffBlock, parsePatch, splitPatch } from "./diff"
+import { ago, splitPath } from "./format"
 
-const statusStyle: Record<string, string> = {
-  added: "text-green-700 dark:text-green-400",
-  deleted: "text-red-700 dark:text-red-400",
-  renamed: "text-blue-700 dark:text-blue-400",
-  modified: "text-amber-700 dark:text-amber-400",
+export const statusWord: Record<FileStat["status"], string> = {
+  added: "new",
+  modified: "changed",
+  deleted: "deleted",
+  renamed: "renamed",
 }
 
-// Changes shows everything the run changed since its first sandbox started.
-// It reloads when a turn ends.
-export function Changes({ run, version }: { run: string; version: number }) {
-  const [diff, setDiff] = useState<RunDiff>()
-  const [error, setError] = useState<string>()
-  const [loading, setLoading] = useState(false)
-  const [tick, setTick] = useState(0)
-  useEffect(() => {
-    let alive = true
-    setLoading(true)
-    api.diff(run).then(
-      (d) => alive && (setDiff(d), setError(undefined)),
-      (e) => alive && setError(e.message),
-    ).finally(() => alive && setLoading(false))
-    return () => {
-      alive = false
-    }
-  }, [run, version, tick])
+// summary is the one line above a file's diff. The agent does not describe
+// its changes per file yet, so it says what happened to the file.
+function summary(f: FileStat): string {
+  switch (f.status) {
+    case "added":
+      return "New file"
+    case "deleted":
+      return "Deleted"
+    case "renamed":
+      return `Renamed from ${f.oldPath}`
+    default:
+      return "Changed"
+  }
+}
+
+// Changes shows everything the run changed since its first sandbox started:
+// the files as pill rows, then one diff per file.
+export function Changes({ diff, error, onOpen }: { diff?: RunDiff; error?: string; onOpen: (path: string) => void }) {
   const parts = useMemo(() => splitPatch(diff?.patch ?? ""), [diff?.patch])
-  const added = diff?.files.reduce((n, f) => n + f.additions, 0) ?? 0
-  const removed = diff?.files.reduce((n, f) => n + f.deletions, 0) ?? 0
+  const [selected, setSelected] = useState<string>()
+  const refs = useRef(new Map<string, HTMLDivElement>())
+
+  if (error) return <Empty title="Changes are not available">{error}</Empty>
+  if (!diff) return <Empty title="Loading changes" />
+  if (diff.files.length === 0) return <Empty title="No changes yet">Files the agent changes show up here.</Empty>
 
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-3 p-4">
-      <div className="flex items-center gap-3">
-        <div className="text-sm">
-          {diff ? (
-            <>
-              <span className="font-medium">{diff.files.length} {diff.files.length === 1 ? "file" : "files"} changed</span>
-              <span className="ml-2 text-green-700 dark:text-green-400">+{added}</span>
-              <span className="ml-1 text-red-700 dark:text-red-400">−{removed}</span>
-              <span className="ml-2 text-muted-foreground">since the run started, {ago(diff.since)}</span>
-            </>
-          ) : (
-            !error && <span className="text-muted-foreground">Loading…</span>
-          )}
-        </div>
-        <Button variant="ghost" size="icon-sm" className="ml-auto" onClick={() => setTick((n) => n + 1)} disabled={loading} title="Reload">
-          <RefreshCwIcon className={cn(loading && "animate-spin")} />
-        </Button>
-      </div>
-      {error && <div className="rounded-md border border-destructive/40 p-3 text-destructive text-sm">{error}</div>}
-      {diff?.truncated && <div className="text-amber-700 text-sm">The diff is too large to show completely.</div>}
-      {diff && diff.files.length === 0 && (
-        <div className="flex flex-col items-center gap-2 py-16 text-muted-foreground text-sm">
-          <FileDiffIcon className="size-6" />
-          No changes yet.
-        </div>
-      )}
-      {diff?.files.map((f) => (
-        <Collapsible key={f.path} defaultOpen={diff.files.length <= 12} className="group overflow-hidden rounded-lg border">
-          <CollapsibleTrigger className="flex w-full items-center gap-2 bg-muted/40 px-3 py-2 text-left text-sm">
-            <ChevronRightIcon className="size-4 shrink-0 transition-transform group-data-[state=open]:rotate-90" />
-            <span className="truncate font-mono">
-              {f.oldPath ? `${f.oldPath} → ${f.path}` : f.path}
-            </span>
-            <span className={cn("text-xs", statusStyle[f.status])}>{f.status}</span>
-            <span className="ml-auto shrink-0 font-mono text-xs">
-              {f.binary ? "binary" : (
-                <>
-                  <span className="text-green-700 dark:text-green-400">+{f.additions}</span>{" "}
-                  <span className="text-red-700 dark:text-red-400">−{f.deletions}</span>
-                </>
+    <div className="flex flex-col">
+      <div className="flex flex-col gap-0.5 px-2 pb-2">
+        {diff.files.map((f) => {
+          const { name, dir } = splitPath(f.path)
+          return (
+            <button
+              key={f.path}
+              type="button"
+              onDoubleClick={() => onOpen(f.path)}
+              onClick={() => {
+                setSelected(f.path)
+                refs.current.get(f.path)?.scrollIntoView({ behavior: "smooth", block: "start" })
+              }}
+              className={cn(
+                "flex h-(--row-h-compact) w-full cursor-pointer items-center gap-2.5 rounded-full px-3 text-left transition-colors duration-(--duration-quick) hover:bg-sidebar-accent",
+                selected === f.path && "bg-sidebar-accent",
               )}
-            </span>
-          </CollapsibleTrigger>
-          <CollapsibleContent>
-            {f.binary || !parts.get(f.path) ? (
-              <div className="p-3 text-muted-foreground text-sm">{f.binary ? "Binary file" : "No text changes"}</div>
+            >
+              <span className="font-medium">{name}</span>
+              <span className="min-w-0 flex-1 truncate text-muted-foreground text-sm">{dir}</span>
+              <span className="text-muted-foreground text-xs">{statusWord[f.status]}</span>
+              <span className="w-16 text-right">
+                {f.binary ? <span className="text-muted-foreground text-xs">binary</span> : <DiffCount add={f.additions} del={f.deletions} />}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+      {diff.truncated && <p className="px-4 pb-2 text-muted-foreground text-sm">The diff is too large to show completely.</p>}
+      {diff.files.map((f) => {
+        const patch = parts.get(f.path)
+        return (
+          <div
+            key={f.path}
+            ref={(el) => {
+              if (el) refs.current.set(f.path, el)
+              else refs.current.delete(f.path)
+            }}
+            className="scroll-mt-2 border-t"
+          >
+            <div className="flex items-center gap-2 pt-1.5 pr-2 pb-1 pl-4">
+              <span className="font-medium">{splitPath(f.path).name}</span>
+              <span className="min-w-0 flex-1 truncate text-muted-foreground text-sm">{summary(f)}</span>
+              <Button variant="ghost" size="sm" onClick={() => onOpen(f.path)}>Open in tab</Button>
+            </div>
+            {f.binary || !patch ? (
+              <p className="px-4 pb-3 text-muted-foreground text-sm">{f.binary ? "Binary file, not shown" : "No text changes"}</p>
             ) : (
-              <PatchDiff path={f.path} oldPath={f.oldPath} patch={parts.get(f.path)!} />
+              <DiffBlock lines={parsePatch(patch)} className="mx-3 mb-3" />
             )}
-          </CollapsibleContent>
-        </Collapsible>
-      ))}
+          </div>
+        )
+      })}
+      <p className="border-t px-4 py-3 text-center text-muted-foreground text-xs">Since the run started, {ago(diff.since)}</p>
     </div>
   )
 }

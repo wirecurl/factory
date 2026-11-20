@@ -171,8 +171,9 @@ func (s Store) eventCount(id string) int64 {
 }
 
 // Catalog is what this host last learned about its agent: name, the session
-// options it offers, and its slash commands. A caller can offer choices
-// before a run exists.
+// options it offers, its slash commands, and the subscription limits the
+// agent last reported. A caller can offer choices and show usage before a
+// run exists.
 type Catalog struct {
 	Agent struct {
 		Name    string `json:"name"`
@@ -180,7 +181,10 @@ type Catalog struct {
 	} `json:"agent"`
 	Options  []event.ConfigOption `json:"options"`
 	Commands []event.AgentCommand `json:"commands"`
-	Updated  time.Time            `json:"updated"`
+	// Limits is the payload of the last limits event, as the agent sent it.
+	Limits   json.RawMessage `json:"limits,omitempty"`
+	LimitsAt time.Time       `json:"limitsAt,omitzero"`
+	Updated  time.Time       `json:"updated"`
 }
 
 func (s Store) catalogPath() string { return filepath.Join(s.Dir, "agent.json") }
@@ -219,6 +223,8 @@ func CatalogFrom(c *Catalog, e event.Event) bool {
 		}
 		_ = json.Unmarshal(e.Data, &d)
 		c.Commands = d.Commands
+	case event.Limits:
+		c.Limits, c.LimitsAt = e.Data, e.Time
 	default:
 		return false
 	}

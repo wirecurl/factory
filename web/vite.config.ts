@@ -5,7 +5,8 @@ import { defineConfig } from "vite"
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  resolve: { alias: { "@": path.resolve(__dirname, "./src") } },
+  resolve: { alias: { "@": path.resolve(__dirname, "./src"), "@design": path.resolve(__dirname, "../design") } },
   build: { outDir: "../internal/server/ui/dist", emptyOutDir: true, chunkSizeWarningLimit: 4096 },
-  server: { proxy: { "/api": "http://127.0.0.1:8080" } },
+  // The design tokens live in ../design, outside this package.
+  server: { proxy: { "/api": "http://127.0.0.1:8080" }, fs: { allow: [".."] } },
 })

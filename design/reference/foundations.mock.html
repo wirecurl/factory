@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Factory v2 – Foundations</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/78f13c5433cf2b0b5f5066f4ce07bbe4">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Sans:wght@400;500;600&family=Fira+Code:wght@400;500&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 1280px; min-height: 1560px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch">
+  <sc-for list="{{panels}}" as="p" hint-placeholder-count="2">
+    <div class="fx {{p.cls}}" style="padding: 36px; display: flex; flex-direction: column; gap: 32px">
+
+      <div style="display: flex; align-items: baseline; gap: 10px"><h2 class="h-page">{{p.label}}</h2><span class="mono muted">{{p.selector}}</span></div>
+
+      <!-- Mark -->
+      <section style="display: flex; flex-direction: column; gap: 14px">
+        <span class="sec">Mark</span>
+        <div style="display: flex; align-items: flex-end; gap: 20px">
+          <svg viewBox="0 0 24 24" style="width: 88px; height: 88px" role="img" aria-label="App icon, 88px">
+            <path d="{{tile}}" style="fill: var(--foreground)"></path>
+            <g transform="translate(12 12) scale(0.66) translate(-12 -12)"><path d="{{mark}}" style="fill: var(--background); fill-rule: evenodd"></path></g>
+          </svg>
+          <svg viewBox="0 0 24 24" style="width: 40px; height: 40px" role="img" aria-label="App icon, 40px">
+            <path d="{{tile}}" style="fill: var(--foreground)"></path>
+            <g transform="translate(12 12) scale(0.66) translate(-12 -12)"><path d="{{mark}}" style="fill: var(--background); fill-rule: evenodd"></path></g>
+          </svg>
+          <svg viewBox="0 0 24 24" style="width: 24px; height: 24px" role="img" aria-label="App icon, 24px">
+            <path d="{{tile}}" style="fill: var(--foreground)"></path>
+            <g transform="translate(12 12) scale(0.66) translate(-12 -12)"><path d="{{mark}}" style="fill: var(--background); fill-rule: evenodd"></path></g>
+          </svg>
+          <svg viewBox="0 0 24 24" style="width: 16px; height: 16px" role="img" aria-label="Favicon, 16px">
+            <path d="{{tile}}" style="fill: var(--foreground)"></path>
+            <g transform="translate(12 12) scale(0.7) translate(-12 -12)"><path d="{{mark}}" style="fill: var(--background); fill-rule: evenodd"></path></g>
+          </svg>
+          <span class="sep" style="height: 40px"></span>
+          <svg viewBox="0 0 24 24" style="width: 40px; height: 40px" role="img" aria-label="Mark without tile">
+            <path d="{{mark}}" style="fill: var(--foreground); fill-rule: evenodd"></path>
+          </svg>
+          <svg viewBox="0 0 24 24" style="width: 40px; height: 40px" role="img" aria-label="Favicon while a run needs you">
+            <g transform="translate(12 12) scale(0.96) translate(-12 -12)"><path d="{{tile}}" style="fill: var(--background); stroke: var(--input); stroke-width: 1"></path></g>
+            <g transform="translate(12 12) scale(0.66) translate(-12 -12)"><path d="{{mark}}" style="fill: var(--foreground); fill-rule: evenodd"></path></g>
+          </svg>
+        </div>
+        <span class="muted" style="font-size: 13px; line-height: 18px; text-wrap: pretty">One line draws the sandbox and loops once at the corner: the agent's loop. Inside the app the mark stands alone, without a tile. The tile is for app icon and favicon only; the last one is the favicon while a run needs you.</span>
+      </section>
+
+      <!-- Color -->
+      <section style="display: flex; flex-direction: column; gap: 14px">
+        <span class="sec">Ink and paper</span>
+        <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px">
+          <sc-for list="{{core}}" as="c" hint-placeholder-count="12">
+            <div style="display: flex; flex-direction: column; gap: 5px">
+              <div style="height: 44px; border-radius: 12px; border: 1px solid var(--border); background: {{c.v}}"></div>
+              <span class="mono trunc" style="font-size: 11px">{{c.name}}</span>
+            </div>
+          </sc-for>
+        </div>
+        <span class="muted" style="font-size: 13px; line-height: 18px; text-wrap: pretty">No hue. What needs you is drawn in full ink: a solid glyph, a filled count. Everything else is outlines and greys, so weight and shape carry the meaning.</span>
+      </section>
+
+      <!-- States -->
+      <section style="display: flex; flex-direction: column; gap: 14px">
+        <span class="sec">Run states</span>
+        <div style="display: flex; flex-direction: column; gap: 12px">
+          <sc-for list="{{buckets}}" as="b" hint-placeholder-count="4">
+            <div style="display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 12px">
+              <span style="font-weight: 500">{{b.label}}</span>
+              <div style="display: flex; flex-wrap: wrap; gap: 8px 20px">
+                <sc-for list="{{b.states}}" as="s" hint-placeholder-count="3">
+                  <span class="chip"><svg class="glyph {{s.gc}}" style="width: 18px; height: 18px" viewBox="0 0 16 16" aria-hidden="true"><path class="g1" d="{{s.d1}}"></path><path class="g2" d="{{s.d2}}"></path></svg>{{s.label}}</span>
+                </sc-for>
+              </div>
+            </div>
+          </sc-for>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px">
+          <span class="muted" style="width: 96px; margin-right: 4px">Severity</span>
+          <span class="badge badge-line">Nit</span>
+          <span class="badge badge-line" style="color: var(--foreground)">Concern</span>
+          <span class="badge badge-ink">Blocker</span>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px">
+          <span class="muted" style="width: 96px; margin-right: 4px">Diff</span>
+          <span class="mono" style="padding: 2px 8px; border-radius: 6px; background: var(--diff-add-bg)"><span class="t-add">+</span> added</span>
+          <span class="mono" style="padding: 2px 8px; border-radius: 6px; background: var(--diff-del-bg)"><span class="t-del">−</span> removed</span>
+        </div>
+      </section>
+
+      <!-- Interface icons -->
+      <section style="display: flex; flex-direction: column; gap: 14px">
+        <span class="sec">Interface icons</span>
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 22px">
+          <sc-for list="{{icons}}" as="i" hint-placeholder-count="10">
+            <svg class="ic" style="width: 20px; height: 20px" viewBox="0 0 24 24" role="img" aria-label="{{i.name}}"><path d="{{i.d}}"></path><path class="icf" d="{{i.f}}"></path></svg>
+          </sc-for>
+        </div>
+        <span class="muted" style="font-size: 13px; line-height: 18px; text-wrap: pretty">2px strokes, filled where the shape allows. Icons mark actions and navigation only, never decoration.</span>
+      </section>
+
+      <!-- Radii -->
+      <section style="display: flex; flex-direction: column; gap: 14px">
+        <span class="sec">Radii · what you click is a pill, what holds content is a box</span>
+        <div style="display: flex; gap: 16px">
+          <sc-for list="{{radii}}" as="r" hint-placeholder-count="5">
+            <div style="display: flex; flex-direction: column; gap: 5px">
+              <div style="width: 72px; height: 48px; border: 1px solid var(--input); background: var(--card); border-radius: {{r.px}}"></div>
+              <span class="mono" style="font-size: 11px">{{r.name}}</span>
+              <span class="muted" style="font-size: 12px">{{r.use}}</span>
+            </div>
+          </sc-for>
+        </div>
+      </section>
+
+      <!-- Type -->
+      <section style="display: flex; flex-direction: column; gap: 10px">
+        <span class="sec">Type · Fira Sans, Fira Code for code only</span>
+        <sc-for list="{{type}}" as="t" hint-placeholder-count="7">
+          <div style="display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: baseline; gap: 12px">
+            <span class="mono muted" style="font-size: 11px">{{t.name}}</span>
+            <span class="trunc" style="font-size: {{t.fs}}; line-height: {{t.lh}}; font-weight: {{t.w}}">{{t.sample}}</span>
+          </div>
+        </sc-for>
+        <div style="display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: baseline; gap: 12px">
+          <span class="mono muted" style="font-size: 11px">mono 12.5</span>
+          <span class="mono">pnpm prisma migrate deploy · 0123456789</span>
+        </div>
+      </section>
+    </div>
+  </sc-for>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1560}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const FR = 'M5.5 2.5h5a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3h-5a3 3 0 0 1-3-3v-5a3 3 0 0 1 3-3z';
+    const BL = 'M6.6 5.2h2.8a1.4 1.4 0 0 1 1.4 1.4v2.8a1.4 1.4 0 0 1-1.4 1.4H6.6a1.4 1.4 0 0 1-1.4-1.4V6.6a1.4 1.4 0 0 1 1.4-1.4z';
+    const G = {
+      queued: { d1: FR, d2: '', x: 'dash' },
+      starting: { d1: 'M2.5 7V5.5a3 3 0 0 1 3-3H7M13.5 9v1.5a3 3 0 0 1-3 3H9', d2: '', x: '' },
+      running: { d1: FR, d2: BL, x: '' },
+      waiting: { d1: '', d2: 'M5.5 2h5A3.5 3.5 0 0 1 14 5.5v5a3.5 3.5 0 0 1-3.5 3.5h-5A3.5 3.5 0 0 1 2 10.5v-5A3.5 3.5 0 0 1 5.5 2zM7.2 4.6h1.6v4.2H7.2zM7.2 9.9h1.6v1.6H7.2z', x: '' },
+      idle: { d1: FR, d2: 'M5.6 9h4.8a.9.9 0 0 1 0 1.8H5.6a.9.9 0 0 1 0-1.8z', x: '' },
+      sleeping: { d1: '', d2: BL, x: '' },
+      failed: { d1: FR + 'M6.2 6.2l3.6 3.6M9.8 6.2l-3.6 3.6', d2: '', x: '' },
+      interrupted: { d1: FR, d2: 'M6 5.6h1.4v4.8H6zM8.6 5.6H10v4.8H8.6z', x: '' },
+      expired: { d1: FR + 'M3.4 12.6l9.2-9.2', d2: '', x: '' }
+    };
+    const st = (id, label) => ({ label, gc: 'st-' + id + ' ' + G[id].x, d1: G[id].d1, d2: G[id].d2 });
+    const c = (name) => ({ name: '--' + name, v: 'var(--' + name + ')' });
+    const t = (name, k, w, sample) => ({ name, fs: 'var(--fs-' + k + ')', lh: 'var(--lh-' + k + ')', w, sample });
+    const i = (name, d, f) => ({ name, d, f: f || '' });
+    return {
+      tile: "M24.0 8.71L24.0 15.29L23.99 16.34L23.94 17.71L23.91 18.24L23.82 19.12L23.76 19.5L23.63 20.17L23.46 20.75L23.26 21.26L23.02 21.7L22.75 22.1L22.61 22.28L22.28 22.61L21.91 22.89L21.49 23.15L21.01 23.36L20.47 23.55L20.17 23.63L19.5 23.76L18.71 23.87L18.24 23.91L17.1 23.97L15.29 24.0L8.71 24.0L6.9 23.97L6.29 23.94L5.29 23.87L4.5 23.76L4.15 23.7L3.53 23.55L2.99 23.36L2.74 23.26L2.3 23.02L2.09 22.89L1.72 22.61L1.39 22.28L1.25 22.1L0.98 21.7L0.85 21.49L0.64 21.01L0.45 20.47L0.37 20.17L0.24 19.5L0.13 18.71L0.09 18.24L0.03 17.1L0.0 15.29L0.0 8.71L0.03 6.9L0.06 6.29L0.13 5.29L0.24 4.5L0.3 4.15L0.45 3.53L0.64 2.99L0.74 2.74L0.98 2.3L1.11 2.09L1.39 1.72L1.72 1.39L1.9 1.25L2.3 0.98L2.51 0.85L2.99 0.64L3.53 0.45L3.83 0.37L4.5 0.24L5.29 0.13L6.29 0.06L7.66 0.01L8.71 0.0L16.34 0.01L17.1 0.03L18.24 0.09L18.71 0.13L19.5 0.24L19.85 0.3L20.47 0.45L21.01 0.64L21.49 0.85L21.91 1.11L22.28 1.39L22.61 1.72L22.89 2.09L23.15 2.51L23.36 2.99L23.55 3.53L23.63 3.83L23.76 4.5L23.82 4.88L23.91 5.76L23.94 6.29L23.99 7.66z",
+      mark: "M13.16 8.51L8.06 8.51L7.33 8.54L6.67 8.62L6.17 8.73L5.59 8.92L4.91 9.24L4.53 9.48L4.08 9.87L3.58 10.44L3.26 10.95L3.01 11.5L2.82 12.08L2.7 12.69L2.62 13.33L2.6 13.97L2.6 15.94L2.63 16.67L2.71 17.33L2.86 17.95L3.01 18.41L3.26 18.96L3.58 19.47L3.96 19.92L4.53 20.42L5.04 20.74L5.59 20.99L6.17 21.18L6.78 21.3L7.43 21.38L8.02 21.4L10.03 21.4L10.67 21.38L11.42 21.29L11.92 21.18L12.5 20.99L13.18 20.67L13.56 20.42L14.02 20.04L14.42 19.6L14.83 18.96L15.08 18.41L15.24 17.95L15.4 17.22L15.47 16.57L15.49 15.94L15.49 10.84L17.28 10.84L17.63 10.82L18.03 10.77L18.42 10.67L18.91 10.5L19.27 10.32L19.62 10.11L19.85 9.94L20.23 9.59L20.5 9.28L20.67 9.05L20.94 8.61L21.11 8.24L21.21 7.97L21.33 7.46L21.37 7.18L21.4 6.77L21.37 6.26L21.33 5.97L21.24 5.58L21.06 5.09L20.89 4.73L20.67 4.38L20.43 4.06L20.15 3.77L19.85 3.5L19.52 3.26L19.17 3.06L18.81 2.89L18.42 2.76L18.03 2.67L17.63 2.61L17.23 2.6L16.82 2.63L16.42 2.69L16.03 2.79L15.65 2.94L15.29 3.11L15.04 3.26L14.72 3.5L14.41 3.77L14.14 4.06L13.89 4.38L13.68 4.73L13.5 5.09L13.33 5.58L13.23 5.97L13.18 6.37L13.16 6.72zM15.49 8.51L15.49 6.75L15.53 6.37L15.57 6.2L15.71 5.87L15.8 5.72L16.02 5.45L16.29 5.23L16.6 5.06L16.93 4.96L17.28 4.93L17.63 4.96L17.97 5.06L18.28 5.23L18.55 5.45L18.77 5.72L18.94 6.03L19.04 6.37L19.07 6.72L19.04 7.07L18.94 7.4L18.77 7.71L18.55 7.98L18.42 8.1L18.13 8.29L17.8 8.43L17.63 8.47L17.25 8.51zM13.16 10.84L13.16 15.92L13.15 16.44L13.09 16.89L13.01 17.27L12.9 17.61L12.76 17.89L12.61 18.13L12.43 18.34L12.22 18.51L11.98 18.67L11.7 18.8L11.37 18.91L10.98 19.0L10.53 19.05L10.01 19.07L8.08 19.07L7.56 19.05L7.11 19.0L6.73 18.91L6.39 18.8L6.11 18.67L5.87 18.51L5.66 18.34L5.49 18.13L5.33 17.89L5.2 17.61L5.09 17.27L5.0 16.89L4.95 16.44L4.93 15.92L4.93 13.99L4.95 13.47L5.0 13.02L5.09 12.63L5.2 12.3L5.33 12.02L5.49 11.78L5.66 11.57L5.87 11.39L6.11 11.24L6.39 11.1L6.73 10.99L7.11 10.91L7.56 10.85L8.08 10.84z",
+      panels: [
+        { cls: 'dark', label: 'Dark', selector: '.dark' },
+        { cls: '', label: 'Light', selector: ':root' }
+      ],
+      core: ['sidebar', 'background', 'card', 'popover', 'muted', 'secondary', 'accent', 'input', 'muted-foreground', 'foreground', 'primary', 'primary-foreground'].map(c),
+      buckets: [
+        { label: 'Needs you', states: [st('waiting', 'Waiting')] },
+        { label: 'Working', states: [st('running', 'Running'), st('starting', 'Starting'), st('queued', 'Queued')] },
+        { label: 'Resting', states: [st('idle', 'Idle'), st('sleeping', 'Sleeping')] },
+        { label: 'Ended', states: [st('failed', 'Failed'), st('interrupted', 'Interrupted'), st('expired', 'Expired')] }
+      ],
+      icons: [
+        i('Home', '', 'M12 3.4l8.2 7V19a1.6 1.6 0 0 1-1.6 1.6h-3.8v-5.8H9.2v5.8H5.4A1.6 1.6 0 0 1 3.8 19v-8.6z'),
+        i('Runs', 'M5 7h14M5 12h14M5 17h8'),
+        i('Settings', 'M4 8h7M17 8h3M4 16h3M13 16h7', 'M14 5.4a2.6 2.6 0 1 0 0 5.2a2.6 2.6 0 0 0 0-5.2zM10 13.4a2.6 2.6 0 1 0 0 5.2a2.6 2.6 0 0 0 0-5.2z'),
+        i('New', 'M12 5v14M5 12h14'),
+        i('Search', 'M11 4.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 0 0 0-13zM20 20l-4.2-4.2'),
+        i('Send', 'M12 19V5M6 11l6-6 6 6'),
+        i('Stop', '', 'M9.5 7h5A2.5 2.5 0 0 1 17 9.5v5a2.5 2.5 0 0 1-2.5 2.5h-5A2.5 2.5 0 0 1 7 14.5v-5A2.5 2.5 0 0 1 9.5 7z'),
+        i('Done', 'M5 12.5l4.5 4.5L19 7.5'),
+        i('Working', 'M12 3a9 9 0 1 0 9 9'),
+        i('Open', 'M9 6l6 6-6 6'),
+        i('Folder', '', 'M3 7a2 2 0 0 1 2-2h4.2l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'),
+        i('Reload', 'M20 12a8 8 0 1 1-2.5-5.8M20 4v5h-5')
+      ],
+      radii: [
+        { name: 'sm · 12', px: '12px', use: 'code, thumbnails' },
+        { name: 'lg · 20', px: '20px', use: 'cards, popovers' },
+        { name: 'xl · 24', px: '24px', use: 'panel, composer' },
+        { name: 'pill', px: '999px', use: 'anything you click' }
+      ],
+      type: [
+        t('2xl · 32/38', '2xl', 600, 'What should we work on?'),
+        t('xl · 22/28', 'xl', 600, 'Page title'),
+        t('lg · 17/24', 'lg', 600, 'Run the database migration?'),
+        t('md · 15/24', 'md', 400, 'Conversation text and agent answers'),
+        t('base · 14/20', 'base', 400, 'Interface default'),
+        t('sm · 13/18', 'sm', 400, 'Secondary lines'),
+        t('xs · 12/16', 'xs', 400, 'Timestamps and meta')
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

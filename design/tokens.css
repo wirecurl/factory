@@ -1,0 +1,297 @@
+/* ==========================================================================
+   Factory — design tokens, v2 "Calm" (rev. 5: Fira Sans, monochrome, one radius rule)
+   shadcn/ui theme (CSS variables) for Tailwind v4. Dark first, light included.
+   Usage in the app entry CSS:
+     @import "tailwindcss";
+     @import "./tokens.css";
+     @custom-variant dark (&:is(.dark *));
+
+   Color rule: the interface is monochrome, ink on paper, no hue. The
+   greys are neutral (chroma 0), with no warm or cool cast. Meaning is
+   carried by weight and shape: what needs you is drawn in full ink (a solid
+   glyph, a filled count), everything else in outlines and greys. --signal is
+   kept as its own token and currently equals the ink, so a tint can be
+   introduced later in one place. Diffs keep green and red because that is code.
+
+   Layout model: shadcn Sidebar variant="inset". The sidebar sits on --sidebar,
+   the content is a rounded panel on --background, cards sit on --card.
+   ========================================================================== */
+
+@theme {
+  --font-sans: "Fira Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Fira Code", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* animate-state-pulse: running and starting glyphs, live dots */
+  --animate-state-pulse: state-pulse 1.8s ease-in-out infinite;
+  @keyframes state-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+  }
+
+  /* ---- Motion --------------------------------------------------------
+     Short and calm. Things arrive from just below and settle; nothing
+     bounces. All of it is off with prefers-reduced-motion.              */
+  --ease-out-soft: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --duration-quick: 150ms;   /* hover, press, small state changes */
+  --duration-base: 220ms;    /* enter, expand, slide              */
+
+  /* animate-enter: a new item in a list or the conversation */
+  --animate-enter: enter 220ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  @keyframes enter {
+    from { opacity: 0; transform: translateY(6px); }
+  }
+  /* animate-rise: something that docks, such as the request above the composer */
+  --animate-rise: rise 260ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(14px) scale(0.985); }
+  }
+  /* animate-pop: a state that just changed: a check, a count */
+  --animate-pop: pop 200ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  @keyframes pop {
+    from { opacity: 0; transform: scale(0.85); }
+  }
+  /* animate-fade: a page coming in */
+  --animate-fade: fade 180ms ease-out both;
+  @keyframes fade {
+    from { opacity: 0; }
+  }
+}
+
+:root {
+  /* ---- Type: size / line-height ------------------------------------- */
+  --fs-xs:  0.75rem;    --lh-xs:  1rem;      /* 12/16  meta, timestamps      */
+  --fs-sm:  0.8125rem;  --lh-sm:  1.125rem;  /* 13/18  secondary lines       */
+  --fs-base:0.875rem;   --lh-base:1.25rem;   /* 14/20  UI default            */
+  --fs-md:  0.9375rem;  --lh-md:  1.5rem;    /* 15/24  conversation          */
+  --fs-lg:  1.0625rem;  --lh-lg:  1.5rem;    /* 17/24  prompt, card headline */
+  --fs-xl:  1.375rem;   --lh-xl:  1.75rem;   /* 22/28  page title            */
+  --fs-2xl: 2rem;       --lh-2xl: 2.375rem;  /* 32/38  home headline, figures*/
+
+  /* ---- Radii --------------------------------------------------------- */
+  /* One rule: anything you click is a pill, anything that holds content is
+     a rounded box, and boxes get rounder the further out they sit.
+     sm 12 = nested content (code, thumbnails) · lg 20 = cards, popovers ·
+     xl 24 = the content panel, composer, docked request                  */
+  --radius: 1.25rem;         /* 20px */
+  --radius-pill: 9999px;     /* buttons, rows, inputs, badges, segmented controls */
+
+  /* ---- Spacing & density -------------------------------------------- */
+  --spacing: 0.25rem;        /* 4px grid */
+  --control-h: 2.25rem;      /* 36px primary controls */
+  --control-h-sm: 2rem;      /* 32px default buttons  */
+  --row-h: 3.5rem;           /* 56px list rows        */
+  --row-h-compact: 2.125rem; /* 34px sidebar rows     */
+  --sidebar-w: 15rem;        /* 240px */
+  --content-w: 45rem;        /* 720px reading column  */
+  --gutter: 2rem;            /* 32px  */
+  --panel-inset: 0.5rem;     /* 8px gap around the content panel */
+
+  /* ---- Ink and paper: LIGHT ----------------------------------------- */
+  --background: oklch(0.99 0 0);
+  --foreground: oklch(0.2 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.2 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.2 0 0);
+  --primary: oklch(0.2 0 0);
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.94 0 0);
+  --secondary-foreground: oklch(0.2 0 0);
+  --muted: oklch(0.955 0 0);
+  --muted-foreground: oklch(0.47 0 0);
+  --accent: oklch(0.925 0 0);
+  --accent-foreground: oklch(0.2 0 0);
+  --border: oklch(0.2 0 0 / 0.1);
+  --input: oklch(0.2 0 0 / 0.18);
+  --ring: oklch(0.2 0 0 / 0.55);
+
+  /* ---- Signal: the one color ---------------------------------------- */
+  --signal: oklch(0.2 0 0);             /* small fills: count, glyph    */
+  --signal-foreground: oklch(0.99 0 0); /* text on a signal fill        */
+  --signal-text: oklch(0.2 0 0);        /* signal as text on paper      */
+  --destructive: oklch(0.5 0.13 25);         /* confirm dialogs only         */
+
+  --sidebar: oklch(0.955 0 0);
+  --sidebar-foreground: oklch(0.2 0 0);
+  --sidebar-primary: oklch(0.2 0 0);
+  --sidebar-primary-foreground: oklch(0.99 0 0);
+  --sidebar-accent: oklch(0.2 0 0 / 0.07);
+  --sidebar-accent-foreground: oklch(0.2 0 0);
+  --sidebar-border: oklch(0.2 0 0 / 0.1);
+  --sidebar-ring: oklch(0.2 0 0 / 0.55);
+
+  --chart-1: oklch(0.2 0 0);
+  --chart-2: oklch(0.6 0 0);
+  --chart-3: oklch(0.47 0 0);
+  --chart-4: oklch(0.66 0 0);
+  --chart-5: oklch(0.82 0 0);
+
+  /* ---- Elevation ----------------------------------------------------- */
+  --elev-card: 0 1px 2px oklch(0 0 0 / 0.04);
+  --elev-float: 0 1px 2px oklch(0 0 0 / 0.05), 0 12px 32px -8px oklch(0 0 0 / 0.14);
+
+  /* ---- Run states ---------------------------------------------------- */
+  /* Told apart by glyph shape, not hue. Waiting is the only solid glyph.
+     First level groups them: Needs you (waiting) · Working (queued,
+     starting, running) · Resting (idle, sleeping) · Ended (failed,
+     interrupted, expired).                                               */
+  --state-queued: oklch(0.54 0 0);
+  --state-starting: oklch(0.2 0 0);
+  --state-running: oklch(0.2 0 0);
+  --state-waiting: oklch(0.2 0 0);
+  --state-waiting-foreground: oklch(0.99 0 0);
+  --state-idle: oklch(0.47 0 0);
+  --state-sleeping: oklch(0.54 0 0);
+  --state-failed: oklch(0.2 0 0);
+  --state-interrupted: oklch(0.47 0 0);
+  --state-expired: oklch(0.54 0 0);
+
+  /* Advisor severity: by weight. nit = faint outline, concern = strong outline, blocker = ink fill */
+  --severity-nit: oklch(0.47 0 0);
+  --severity-concern: oklch(0.2 0 0);
+  --severity-blocker: oklch(0.2 0 0);
+
+  /* Diff & code */
+  --diff-add: oklch(0.45 0.11 150);
+  --diff-add-bg: oklch(0.955 0.035 150);
+  --diff-del: oklch(0.50 0.16 25);
+  --diff-del-bg: oklch(0.955 0.025 25);
+  --code: oklch(0.965 0 0);
+}
+
+.dark {
+  --background: oklch(0.178 0 0);
+  --foreground: oklch(0.955 0 0);
+  --card: oklch(0.212 0 0);
+  --card-foreground: oklch(0.955 0 0);
+  --popover: oklch(0.245 0 0);
+  --popover-foreground: oklch(0.955 0 0);
+  --primary: oklch(0.955 0 0);
+  --primary-foreground: oklch(0.178 0 0);
+  --secondary: oklch(0.265 0 0);
+  --secondary-foreground: oklch(0.955 0 0);
+  --muted: oklch(0.245 0 0);
+  --muted-foreground: oklch(0.715 0 0);
+  --accent: oklch(0.285 0 0);
+  --accent-foreground: oklch(0.955 0 0);
+  --border: oklch(1 0 0 / 0.08);
+  --input: oklch(1 0 0 / 0.16);
+  --ring: oklch(0.955 0 0 / 0.6);
+
+  --signal: oklch(0.955 0 0);
+  --signal-foreground: oklch(0.178 0 0);
+  --signal-text: oklch(0.955 0 0);
+  --destructive: oklch(0.72 0.11 25);
+
+  --sidebar: oklch(0.14 0 0);
+  --sidebar-foreground: oklch(0.955 0 0);
+  --sidebar-primary: oklch(0.955 0 0);
+  --sidebar-primary-foreground: oklch(0.178 0 0);
+  --sidebar-accent: oklch(1 0 0 / 0.07);
+  --sidebar-accent-foreground: oklch(0.955 0 0);
+  --sidebar-border: oklch(1 0 0 / 0.08);
+  --sidebar-ring: oklch(0.955 0 0 / 0.6);
+
+  --chart-1: oklch(0.955 0 0);
+  --chart-2: oklch(0.6 0 0);
+  --chart-3: oklch(0.715 0 0);
+  --chart-4: oklch(0.52 0 0);
+  --chart-5: oklch(0.36 0 0);
+
+  --elev-card: inset 0 1px 0 oklch(1 0 0 / 0.03);
+  --elev-float: inset 0 1px 0 oklch(1 0 0 / 0.05), 0 16px 40px -12px oklch(0 0 0 / 0.6);
+
+  --state-queued: oklch(0.66 0 0);
+  --state-starting: oklch(0.955 0 0);
+  --state-running: oklch(0.955 0 0);
+  --state-waiting: oklch(0.955 0 0);
+  --state-waiting-foreground: oklch(0.178 0 0);
+  --state-idle: oklch(0.715 0 0);
+  --state-sleeping: oklch(0.66 0 0);
+  --state-failed: oklch(0.955 0 0);
+  --state-interrupted: oklch(0.715 0 0);
+  --state-expired: oklch(0.66 0 0);
+
+  --severity-nit: oklch(0.715 0 0);
+  --severity-concern: oklch(0.955 0 0);
+  --severity-blocker: oklch(0.955 0 0);
+
+  --diff-add: oklch(0.78 0.12 150);
+  --diff-add-bg: oklch(0.27 0.035 150);
+  --diff-del: oklch(0.76 0.12 25);
+  --diff-del-bg: oklch(0.27 0.04 25);
+  --code: oklch(0.158 0 0);
+}
+
+/* ---- Tailwind v4 mapping --------------------------------------------- */
+@theme inline {
+  --text-xs: var(--fs-xs);     --text-xs--line-height: var(--lh-xs);
+  --text-sm: var(--fs-sm);     --text-sm--line-height: var(--lh-sm);
+  --text-base: var(--fs-base); --text-base--line-height: var(--lh-base);
+  --text-md: var(--fs-md);     --text-md--line-height: var(--lh-md);
+  --text-lg: var(--fs-lg);     --text-lg--line-height: var(--lh-lg);
+  --text-xl: var(--fs-xl);     --text-xl--line-height: var(--lh-xl);
+  --text-2xl: var(--fs-2xl);   --text-2xl--line-height: var(--lh-2xl);
+
+  --radius-sm: calc(var(--radius) - 8px);
+  --radius-md: calc(var(--radius) - 4px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  --shadow-card: var(--elev-card);
+  --shadow-float: var(--elev-float);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-signal: var(--signal);
+  --color-signal-foreground: var(--signal-foreground);
+  --color-signal-text: var(--signal-text);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+
+  --color-state-queued: var(--state-queued);
+  --color-state-starting: var(--state-starting);
+  --color-state-running: var(--state-running);
+  --color-state-waiting: var(--state-waiting);
+  --color-state-waiting-foreground: var(--state-waiting-foreground);
+  --color-state-idle: var(--state-idle);
+  --color-state-sleeping: var(--state-sleeping);
+  --color-state-failed: var(--state-failed);
+  --color-state-interrupted: var(--state-interrupted);
+  --color-state-expired: var(--state-expired);
+  --color-severity-nit: var(--severity-nit);
+  --color-severity-concern: var(--severity-concern);
+  --color-severity-blocker: var(--severity-blocker);
+  --color-diff-add: var(--diff-add);
+  --color-diff-add-bg: var(--diff-add-bg);
+  --color-diff-del: var(--diff-del);
+  --color-diff-del-bg: var(--diff-del-bg);
+  --color-code: var(--code);
+}

@@ -150,6 +150,7 @@ not yet limited to the server's proxy.
 | `internal/hostapi` | what the server asks of a host, and the sync stream of runs and events |
 | `internal/fleet` | the server's hosts, join tokens, mirrored runs, routing of every action to its host |
 | `web/` | web interface: React, Vite, shadcn/ui, AI Elements |
+| `design/` | design spec, tokens, mark and reference mocks for the web interface |
 | `sandbox/` | default sandbox image |
 | `spike/` | the experiments that answered the open questions, with results |
 

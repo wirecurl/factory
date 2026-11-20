@@ -6,6 +6,7 @@ import type {
   Attachment,
   ConfigOption,
   FactoryEvent,
+  Limits,
   Permission,
   Port,
   Question,
@@ -31,19 +32,24 @@ export type Item =
       joined?: boolean
     }
   | { kind: "assistant"; key: string; text: string }
-  | { kind: "thought"; key: string; text: string; done: boolean }
-  | { kind: "tool"; key: string; tool: Tool }
+  | { kind: "thought"; key: string; text: string; done: boolean; started: string; last: string }
+  | { kind: "tool"; key: string; tool: Tool; started: string; last: string }
   | { kind: "plan"; key: string; entries: PlanEntry[] }
-  | { kind: "permission"; key: string; request: Permission; resolved?: Resolved }
-  | { kind: "question"; key: string; request: Question; resolved?: Resolved }
+  | { kind: "permission"; key: string; request: Permission; time: string; resolved?: Resolved; resolvedAt?: string }
+  | { kind: "question"; key: string; request: Question; time: string; resolved?: Resolved; resolvedAt?: string }
   | { kind: "notice"; key: string; text: string; tone: "info" | "warn" | "error"; time: string }
-
-export interface Limits {
-  status?: string
-  rateLimitType?: string
-  resetsAt?: number
-  unifiedWindows?: Record<string, { utilization?: number; resetsAt?: number; status?: string }>
-}
+  // The end of a turn: how long it took and what it used.
+  | {
+      kind: "turn"
+      key: string
+      outcome: "done" | "stopped" | "ended" | "failed"
+      time: string
+      ms?: number
+      tokens?: number
+      context?: number
+      cost?: { amount: number; currency: string }
+      message?: string
+    }
 
 export interface RunView {
   items: Item[]
@@ -62,6 +68,8 @@ export interface RunView {
   steering: boolean
   completedTurns: number
   configError?: string
+  // when each open turn started, and the session cost at that moment
+  turnStarts: Record<number, { time: string; cost?: number }>
 }
 
 export const emptyView: RunView = {
@@ -75,6 +83,7 @@ export const emptyView: RunView = {
   ports: [],
   steering: false,
   completedTurns: 0,
+  turnStarts: {},
 }
 
 function replaceAt<T>(list: T[], i: number, item: T): T[] {
@@ -125,14 +134,15 @@ function step(prev: RunView, e: FactoryEvent): RunView {
     case "sandbox.started":
       v.awake = true
       v.ports = []
-      notice(d.resumed ? "Sandbox woke up on the run's work state" : "Sandbox started")
+      notice(d.resumed ? "Sandbox woke up" : "Sandbox started")
       break
     case "sandbox.stopped":
       v.awake = false
       v.ports = []
       v.openTurns = []
       v.openRequests = []
-      notice(`Sandbox went to sleep: ${d.reason ?? "stopped"}`)
+      v.turnStarts = {}
+      notice(d.reason ? `Went to sleep: ${d.reason}` : "Went to sleep")
       break
     case "session.started":
       v.agent = d.agent
@@ -140,6 +150,7 @@ function step(prev: RunView, e: FactoryEvent): RunView {
       break
     case "turn.started":
       v.openTurns = [...v.openTurns, d.turn]
+      v.turnStarts = { ...v.turnStarts, [d.turn]: { time: e.time, cost: v.usage?.cost?.amount } }
       break
     case "user.message":
       push({
@@ -162,9 +173,9 @@ function step(prev: RunView, e: FactoryEvent): RunView {
       break
     case "agent.thought.delta":
       if (last?.kind === "thought" && !last.done) {
-        v.items = replaceAt(v.items, v.items.length - 1, { ...last, text: last.text + (d.text ?? "") })
+        v.items = replaceAt(v.items, v.items.length - 1, { ...last, text: last.text + (d.text ?? ""), last: e.time })
       } else {
-        push({ kind: "thought", key, text: d.text ?? "", done: false })
+        push({ kind: "thought", key, text: d.text ?? "", done: false, started: e.time, last: e.time })
       }
       break
     case "tool.started":
@@ -173,9 +184,9 @@ function step(prev: RunView, e: FactoryEvent): RunView {
       const i = v.items.findIndex((it) => it.kind === "tool" && it.tool.id === tool.id)
       if (i >= 0) {
         const it = v.items[i] as Extract<Item, { kind: "tool" }>
-        v.items = replaceAt(v.items, i, { ...it, tool: mergeTool(it.tool, tool) })
+        v.items = replaceAt(v.items, i, { ...it, tool: mergeTool(it.tool, tool), last: e.time })
       } else {
-        push({ kind: "tool", key, tool })
+        push({ kind: "tool", key, tool, started: e.time, last: e.time })
       }
       break
     }
@@ -197,11 +208,11 @@ function step(prev: RunView, e: FactoryEvent): RunView {
     }
     case "permission.requested":
       v.openRequests = [...v.openRequests, d.id]
-      push({ kind: "permission", key, request: d as Permission })
+      push({ kind: "permission", key, request: d as Permission, time: e.time })
       break
     case "question.requested":
       v.openRequests = [...v.openRequests, d.id]
-      push({ kind: "question", key, request: d as Question })
+      push({ kind: "question", key, request: d as Question, time: e.time })
       break
     case "request.resolved": {
       const r = d as Resolved
@@ -210,7 +221,7 @@ function step(prev: RunView, e: FactoryEvent): RunView {
       for (let j = v.items.length - 1; j >= 0; j--) {
         const it = v.items[j]
         if ((it.kind === "permission" || it.kind === "question") && it.request.id === r.id && !it.resolved) {
-          v.items = replaceAt(v.items, j, { ...it, resolved: r })
+          v.items = replaceAt(v.items, j, { ...it, resolved: r, resolvedAt: e.time })
           break
         }
       }
@@ -240,16 +251,33 @@ function step(prev: RunView, e: FactoryEvent): RunView {
       v.limits = d
       break
     case "turn.completed":
+    case "turn.failed": {
+      const start = v.turnStarts[d.turn]
+      const { [d.turn]: _, ...rest } = v.turnStarts
+      v.turnStarts = rest
       v.openTurns = v.openTurns.filter((t) => t !== d.turn)
       v.completedTurns++
-      if (d.stopReason === "cancelled") notice("Stopped", "warn")
-      else if (d.stopReason && d.stopReason !== "end_turn") notice(`Turn ended: ${d.stopReason}`, "warn")
+      const u = d.usage ?? {}
+      const used = (u.inputTokens ?? 0) + (u.outputTokens ?? 0) + (u.cachedReadTokens ?? 0) + (u.cachedWriteTokens ?? 0)
+      const cost = v.usage?.cost
+      const spent = cost && start?.cost !== undefined && cost.amount >= start.cost ? cost.amount - start.cost : cost?.amount
+      push({
+        kind: "turn",
+        key,
+        time: e.time,
+        outcome:
+          e.type === "turn.failed" ? "failed"
+          : d.stopReason === "cancelled" ? "stopped"
+          : d.stopReason && d.stopReason !== "end_turn" ? "ended"
+          : "done",
+        message: e.type === "turn.failed" ? (d.message ?? "The turn failed") : d.stopReason,
+        ms: start ? Date.parse(e.time) - Date.parse(start.time) : undefined,
+        tokens: used || undefined,
+        context: v.usage && v.usage.size > 0 ? v.usage.used / v.usage.size : undefined,
+        cost: cost && spent !== undefined ? { amount: spent, currency: cost.currency } : undefined,
+      })
       break
-    case "turn.failed":
-      v.openTurns = v.openTurns.filter((t) => t !== d.turn)
-      v.completedTurns++
-      notice(d.message ?? "Turn failed", "error")
-      break
+    }
   }
   // An open thought is closed by the end of a turn as well.
   if (v.openTurns.length === 0) {

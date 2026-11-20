@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Factory v2 – Run view</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/78f13c5433cf2b0b5f5066f4ce07bbe4">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Sans:wght@400;500;600&family=Fira+Code:wght@400;500&display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div class="fx {{themeCls}}" style="display: flex; flex-wrap: wrap; min-height: 100vh; align-items: stretch; background: var(--sidebar)">
+  <div style="flex: 0 0 240px">
+    <dc-import name="Shell2" active="run" theme="{{theme}}" hint-size="240px,900px"></dc-import>
+  </div>
+
+  <main class="panel" style="flex: 999 1 560px; min-width: 0; margin: 8px 8px 8px 0; display: flex; flex-direction: column">
+
+    <!-- Run header -->
+    <header style="min-height: 60px; padding: 10px 12px 10px 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+      <h1 class="trunc" style="font-size: 16px; line-height: 24px; font-weight: 600">Migrate auth to passkeys</h1>
+      <span class="tag" style="color: var(--foreground)"><svg class="glyph st-waiting" style="width: 12px; height: 12px" viewBox="0 0 16 16" aria-hidden="true"><path class="g2" d="M5.5 2h5A3.5 3.5 0 0 1 14 5.5v5a3.5 3.5 0 0 1-3.5 3.5h-5A3.5 3.5 0 0 1 2 10.5v-5A3.5 3.5 0 0 1 5.5 2zM7.2 4.6h1.6v4.2H7.2zM7.2 9.9h1.6v1.6H7.2z"></path></svg>Waiting for you</span>
+      <span class="muted trunc" style="font-size: 13px">acme/api</span>
+      <span style="flex: 1 1 0"></span>
+      <div style="position: relative">
+        <button class="btn btn-soft" onClick="{{toggleSandbox}}" aria-expanded="{{sandboxOpen}}">
+          <svg class="glyph" style="width: 14px; height: 14px" viewBox="0 0 16 16" aria-hidden="true"><path class="g1" d="M5.5 2.5h5a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3h-5a3 3 0 0 1-3-3v-5a3 3 0 0 1 3-3z"></path><path class="g2" d="M6.6 5.2h2.8a1.4 1.4 0 0 1 1.4 1.4v2.8a1.4 1.4 0 0 1-1.4 1.4H6.6a1.4 1.4 0 0 1-1.4-1.4V6.6a1.4 1.4 0 0 1 1.4-1.4z"></path></svg>
+          Sandbox on fab-02
+          <span class="muted tnum" style="font-weight: 400">sleeps in 25:48</span>
+          <svg class="ic ic-sm muted" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"></path></svg>
+        </button>
+        <sc-if value="{{sandboxOpen}}" hint-placeholder-val="{{false}}">
+          <div style="position: absolute; right: 0; top: 40px; z-index: 5; width: 328px; padding: 18px; border-radius: 20px; background: var(--popover); border: 1px solid var(--border); box-shadow: var(--elev-float); display: flex; flex-direction: column; gap: 14px">
+            <div style="display: flex; flex-direction: column; gap: 2px"><span style="font-weight: 600">Running in a sandbox</span><span class="muted" style="font-size: 13px; line-height: 18px">Sleeps after 30 minutes without activity. Your work is kept.</span></div>
+            <div style="display: grid; grid-template-columns: 96px minmax(0, 1fr); row-gap: 8px; font-size: 13px; line-height: 18px">
+              <span class="muted">Machine</span><span>fab-02</span>
+              <span class="muted">Isolation</span><span>gVisor <span class="muted">· user-space kernel</span></span>
+              <span class="muted">Branch</span><span class="mono trunc">factory/passkeys</span>
+              <span class="muted">Started</span><span class="tnum">09:02 today</span>
+              <span class="muted">Sleeps in</span><span class="tnum">25:48</span>
+            </div>
+            <div style="display: flex; flex-wrap: wrap; gap: 6px">
+              <button class="btn btn-soft">Sleep now</button>
+              <button class="btn btn-soft" disabled style="opacity: .4; cursor: default">Wake</button>
+              <span style="flex: 1 1 0"></span>
+              <button class="btn btn-danger">Delete run</button>
+            </div>
+          </div>
+        </sc-if>
+      </div>
+    </header>
+
+    <div style="flex: 1 1 auto; display: flex; flex-wrap: wrap; align-items: stretch; min-height: 0">
+
+      <!-- Conversation -->
+      <section aria-label="Conversation" style="flex: 1 1 480px; min-width: 0; display: flex; flex-direction: column; align-items: center">
+        <div style="width: 100%; max-width: 660px; flex: 1 1 auto; padding: 4px 24px 20px; display: flex; flex-direction: column; gap: 20px">
+
+          <!-- lifecycle marker -->
+          <div class="muted tnum" style="text-align: center; font-size: 12px; line-height: 16px">Sandbox started · 09:02</div>
+
+          <!-- user message -->
+          <div style="align-self: flex-end; max-width: 84%; display: flex; flex-direction: column; align-items: flex-end; gap: 6px">
+            <div style="display: flex; gap: 6px">
+              <div style="width: 96px; height: 64px; border-radius: 12px; border: 1px solid var(--border); background: var(--muted); display: flex; align-items: flex-end; padding: 6px"><span class="muted" style="font-size: 11px">login.png</span></div>
+              <div style="width: 96px; height: 64px; border-radius: 12px; border: 1px solid var(--border); background: var(--muted); display: flex; align-items: flex-end; padding: 6px"><span class="muted" style="font-size: 11px">settings.png</span></div>
+            </div>
+            <div style="background: var(--secondary); border-radius: 20px 20px 6px 20px; padding: 10px 16px">
+              <p class="prose" style="text-wrap: pretty">Replace password login with passkeys. Keep the magic link as a fallback. Current screens attached.</p>
+            </div>
+          </div>
+
+          <!-- thinking -->
+          <button class="btn btn-ghost" style="align-self: flex-start; height: 24px; padding: 0 8px; margin: -6px 0 -10px -8px; font-weight: 400">Thought for 8 seconds<svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+
+          <!-- agent text -->
+          <p class="prose" style="text-wrap: pretty">I'll add passkey sign-in next to the existing magic links, then switch the login form over. Passwords are removed in the last step, once everything else works.</p>
+
+          <!-- plan -->
+          <div class="card" style="padding: 14px 16px 10px; display: flex; flex-direction: column; gap: 6px">
+            <div style="display: flex; align-items: center; gap: 10px; padding-bottom: 4px">
+              <span style="font-weight: 600; flex: 1 1 0">Plan</span>
+              <span class="muted tnum" style="font-size: 13px">2 of 5</span>
+              <span class="meter" style="width: 56px"><i style="width: 40%"></i></span>
+            </div>
+            <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column">
+              <li class="muted" style="display: flex; align-items: center; gap: 10px; min-height: 32px"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" style="fill: currentColor; stroke: none"></circle><path d="M8 12.5l2.7 2.7L16 9.6" style="stroke: var(--card); stroke-width: 2.2"></path></svg>Understand the current login flow</li>
+              <li class="muted" style="display: flex; align-items: center; gap: 10px; min-height: 32px"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" style="fill: currentColor; stroke: none"></circle><path d="M8 12.5l2.7 2.7L16 9.6" style="stroke: var(--card); stroke-width: 2.2"></path></svg>Add passkeys to the database</li>
+              <li style="display: flex; align-items: center; gap: 10px; min-height: 32px; font-weight: 500"><svg class="ic spin" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"></path></svg>Build registration and sign-in</li>
+              <li style="display: flex; align-items: center; gap: 10px; min-height: 32px"><svg class="ic muted" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" style="stroke-width: 1.6"></circle></svg>Switch the login form to passkeys</li>
+              <li style="display: flex; align-items: center; gap: 10px; min-height: 32px"><svg class="ic muted" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" style="stroke-width: 1.6"></circle></svg>Update the end-to-end tests</li>
+            </ul>
+          </div>
+
+          <!-- activity: tool calls grouped, human label first -->
+          <div class="card" style="overflow: hidden">
+            <button class="li" style="width: 100%; border-left: 0; border-right: 0; border-bottom: 0; border-top: 0; background: none; text-align: left; cursor: pointer; min-height: 46px; padding: 8px 14px">
+              <svg class="ic muted" viewBox="0 0 24 24" role="img" aria-label="Done"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>
+              <span class="trunc" style="flex: 1 1 0">Read the session and login code</span>
+              <span class="muted" style="font-size: 13px">3 files</span>
+              <svg class="ic ic-sm muted" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+            </button>
+            <button class="li" style="width: 100%; border-left: 0; border-right: 0; border-bottom: 0; background: none; text-align: left; cursor: pointer; min-height: 46px; padding: 8px 14px">
+              <svg class="ic muted" viewBox="0 0 24 24" role="img" aria-label="Done"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>
+              <span class="trunc" style="flex: 1 1 0">Edited <span class="mono">schema.prisma</span></span>
+              <span class="mono tnum"><span class="t-add">+9</span> <span class="t-del">−1</span></span>
+              <svg class="ic ic-sm muted" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+            </button>
+            <button class="li" style="width: 100%; border-left: 0; border-right: 0; border-bottom: 0; background: none; text-align: left; cursor: pointer; min-height: 56px; padding: 8px 14px">
+              <svg class="ic spin" viewBox="0 0 24 24" role="img" aria-label="Running"><path d="M12 3a9 9 0 1 0 9 9"></path></svg>
+              <span style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column">
+                <span class="trunc" style="font-weight: 500">Running the auth tests</span>
+                <span class="mono muted trunc">pnpm vitest run src/auth</span>
+              </span>
+              <span class="tnum" style="font-size: 13px">4 of 7 · 14s</span>
+              <svg class="ic ic-sm muted" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg>
+            </button>
+          </div>
+
+          <!-- advisor -->
+          <div class="card" style="padding: 16px; display: flex; flex-direction: column; gap: 12px">
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
+              <div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column">
+                <span style="font-weight: 600">Second opinion</span>
+                <span class="muted" style="font-size: 13px; line-height: 18px">Codex reviewed the last step</span>
+              </div>
+              <span class="badge badge-line" style="color: var(--foreground)">Concern</span>
+            </div>
+            <p class="prose" style="text-wrap: pretty">The sign-in challenge never expires, so an old response could be replayed. Keep it on the server for 5 minutes and delete it after the first use.</p>
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px">
+              <button class="btn btn-soft">Send to Claude</button>
+              <button class="btn btn-ghost">Dismiss</button>
+              <span style="flex: 1 1 0"></span>
+              <span class="muted tnum" style="font-size: 12px">gpt-5-codex · $0.03</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- dock: blocking request sits on the composer -->
+        <div style="width: 100%; max-width: 660px; padding: 0 24px 20px; display: flex; flex-direction: column; gap: 10px">
+          <div role="alert" style="border-radius: 24px; background: var(--card); border: 1px solid var(--input); box-shadow: var(--elev-float)">
+            <div style="padding: 16px 18px 0; display: flex; align-items: center; gap: 8px; font-size: 13px; line-height: 18px">
+              <svg class="glyph st-waiting" style="width: 14px; height: 14px" viewBox="0 0 16 16" aria-hidden="true"><path class="g2" d="M5.5 2h5A3.5 3.5 0 0 1 14 5.5v5a3.5 3.5 0 0 1-3.5 3.5h-5A3.5 3.5 0 0 1 2 10.5v-5A3.5 3.5 0 0 1 5.5 2zM7.2 4.6h1.6v4.2H7.2zM7.2 9.9h1.6v1.6H7.2z"></path></svg>
+              <span style="flex: 1 1 0; font-weight: 500">Waiting for your OK</span>
+              <span class="muted tnum">4 min</span>
+            </div>
+            <div style="padding: 10px 18px 18px; display: flex; flex-direction: column; gap: 12px">
+              <div style="display: flex; flex-direction: column; gap: 4px">
+                <h2 style="font-size: 17px; line-height: 24px; font-weight: 600">Run the database migration?</h2>
+                <p class="muted" style="font-size: 13px; line-height: 18px">Adds the passkeys table to the database inside the sandbox.</p>
+              </div>
+              <div class="code trunc" style="padding: 9px 12px">pnpm prisma migrate deploy</div>
+              <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+                <button class="btn btn-primary btn-lg">Allow once<span class="kbd">↵</span></button>
+                <button class="btn btn-soft btn-lg">Always allow migrations</button>
+                <span style="flex: 1 1 0"></span>
+                <button class="btn btn-ghost btn-lg">Deny</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- composer -->
+          <div style="border: 1px solid var(--border); border-radius: 24px; background: var(--card); padding: 14px 10px 10px 16px; display: flex; flex-direction: column; gap: 10px">
+            <label for="steer" class="vh">Message to the agent</label>
+            <textarea id="steer" rows="1" placeholder="Steer Claude while it works" style="display: block; width: 100%; resize: none; border: 0; outline: 0; background: transparent; padding: 0; font-size: 15px; line-height: 24px"></textarea>
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: -6px">
+              <button class="btn btn-ghost btn-icon" aria-label="Add images"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></button>
+              <button class="btn btn-ghost" aria-label="Model, effort and mode">Opus<span class="muted" style="font-weight: 400">·</span>High effort<span class="muted" style="font-weight: 400">·</span>Asks first<svg class="ic ic-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10l5 5 5-5"></path></svg></button>
+              <span class="muted" style="font-size: 12px; display: inline-flex; align-items: center; gap: 6px"><span class="kbd">/</span>commands</span>
+              <span style="flex: 1 1 0"></span>
+              <button class="btn btn-soft btn-icon btn-lg" aria-label="Stop the agent"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect class="icf" x="7" y="7" width="10" height="10" rx="2.5"></rect></svg></button>
+              <button class="btn btn-primary btn-icon btn-lg" aria-label="Send"><svg class="ic" style="stroke-width: 2.4" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"></path></svg></button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Workspace -->
+      <section aria-label="Workspace" style="flex: 1 1 440px; min-width: 0; margin: 0 12px 12px 0; background: var(--card); border: 1px solid var(--border); border-radius: 20px; box-shadow: var(--elev-card); display: flex; flex-direction: column; overflow: hidden">
+        <div style="padding: 10px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px">
+          <div class="seg">
+            <button class="{{tabChanges}}" onClick="{{showChanges}}">Changes<span class="tnum" style="opacity: .6">4</span></button>
+            <button class="{{tabFiles}}" onClick="{{showFiles}}">Files</button>
+            <button class="{{tabPreview}}" onClick="{{showPreview}}">Preview</button>
+          </div>
+          <span style="flex: 1 1 0"></span>
+          <span class="mono tnum"><span class="t-add">+131</span> <span class="t-del">−22</span></span>
+          <button class="btn btn-soft">Open pull request</button>
+        </div>
+
+        <sc-if value="{{isChanges}}" hint-placeholder-val="{{true}}">
+          <div style="display: flex; flex-direction: column">
+            <div style="padding: 0 8px 8px; display: flex; flex-direction: column; gap: 2px">
+              <sc-for list="{{files}}" as="f" hint-placeholder-count="4">
+                <button class="nav {{f.on}}" style="font-weight: 400">
+                  <span style="color: var(--foreground); font-weight: 500">{{f.name}}</span>
+                  <span class="muted trunc" style="flex: 1 1 0; font-size: 13px">{{f.dir}}</span>
+                  <span class="muted" style="font-size: 12px">{{f.kind}}</span>
+                  <span class="mono tnum" style="width: 64px; text-align: right"><span class="t-add">{{f.add}}</span> <span class="t-del">{{f.del}}</span></span>
+                </button>
+              </sc-for>
+            </div>
+
+            <div style="padding: 10px 16px 8px; display: flex; align-items: baseline; gap: 8px; border-top: 1px solid var(--border)">
+              <span style="font-weight: 500">login.ts</span><span class="muted" style="font-size: 13px">Sign-in now starts a passkey check</span>
+            </div>
+            <div class="code" style="margin: 0 12px 12px; padding: 8px 0; overflow-x: auto">
+              <div class="dl"><span class="ln">18</span><span class="sg"> </span><span>  const &#123; email &#125; = await req.json();</span></div>
+              <div class="dl del"><span class="ln">19</span><span class="sg">−</span><span>  const &#123; password &#125; = body;</span></div>
+              <div class="dl del"><span class="ln">20</span><span class="sg">−</span><span>  const user = await verifyPassword(email, password);</span></div>
+              <div class="dl del"><span class="ln">21</span><span class="sg">−</span><span>  if (!user) return unauthorized();</span></div>
+              <div class="dl add"><span class="ln">19</span><span class="sg">+</span><span>  const options = await startAuthentication(email);</span></div>
+              <div class="dl add"><span class="ln">20</span><span class="sg">+</span><span>  await challenges.put(email, options.challenge);</span></div>
+              <div class="dl add"><span class="ln">21</span><span class="sg">+</span><span>  return Response.json(options);</span></div>
+              <div class="dl"><span class="ln">22</span><span class="sg"> </span><span>&#125;</span></div>
+            </div>
+
+            <div style="padding: 10px 16px 8px; display: flex; align-items: baseline; gap: 8px; border-top: 1px solid var(--border)">
+              <span style="font-weight: 500">webauthn.ts</span><span class="muted" style="font-size: 13px">New file</span>
+            </div>
+            <div class="code" style="margin: 0 12px 12px; padding: 8px 0; overflow-x: auto">
+              <div class="dl add"><span class="ln">1</span><span class="sg">+</span><span>import &#123; verifyRegistrationResponse &#125; from "@simplewebauthn/server";</span></div>
+              <div class="dl add"><span class="ln">2</span><span class="sg">+</span><span> </span></div>
+              <div class="dl add"><span class="ln">3</span><span class="sg">+</span><span>export async function register(req: Request) &#123;</span></div>
+              <div class="dl add"><span class="ln">4</span><span class="sg">+</span><span>  const session = await requireSession(req);</span></div>
+              <div class="dl add"><span class="ln">5</span><span class="sg">+</span><span>  const result = await verifyRegistrationResponse(&#123;</span></div>
+              <div class="dl add"><span class="ln">6</span><span class="sg">+</span><span>    response: await req.json(),</span></div>
+              <div class="dl add"><span class="ln">7</span><span class="sg">+</span><span>    expectedChallenge: session.challenge,</span></div>
+              <div class="dl add"><span class="ln">8</span><span class="sg">+</span><span>    expectedOrigin: env.ORIGIN,</span></div>
+              <div class="dl add"><span class="ln">9</span><span class="sg">+</span><span>  &#125;);</span></div>
+              <div class="dl add"><span class="ln">10</span><span class="sg">+</span><span>  if (!result.verified) return unauthorized();</span></div>
+              <div class="dl muted"><span class="ln"> </span><span class="sg"> </span><span>76 more lines</span></div>
+            </div>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{isFiles}}" hint-placeholder-val="{{false}}">
+          <div style="display: flex; flex-wrap: wrap; align-items: stretch; flex: 1 1 auto; border-top: 1px solid var(--border)">
+            <div style="flex: 0 0 208px; padding: 8px; display: flex; flex-direction: column; gap: 2px">
+              <sc-for list="{{tree}}" as="t" hint-placeholder-count="9">
+                <button class="nav {{t.on}}" style="font-weight: 400; padding-left: {{t.pad}}">
+                  <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="{{t.d}}"></path><path class="icf" d="{{t.f}}"></path></svg>
+                  <span class="trunc" style="flex: 1 1 0; color: var(--foreground)">{{t.name}}</span>
+                  <span class="muted" style="font-size: 12px">{{t.kind}}</span>
+                </button>
+              </sc-for>
+            </div>
+            <div style="flex: 999 1 260px; min-width: 0; padding: 8px 12px 12px 0; display: flex; flex-direction: column; gap: 8px">
+              <div style="display: flex; align-items: baseline; gap: 8px; padding: 6px 4px 0"><span style="font-weight: 500">schema.prisma</span><span class="muted" style="font-size: 13px">prisma</span></div>
+              <div class="code" style="padding: 8px 0; overflow-x: auto; flex: 1 1 auto">
+                <div class="dl"><span class="ln">36</span><span>model User &#123;</span></div>
+                <div class="dl"><span class="ln">37</span><span>  id        String    @id @default(cuid())</span></div>
+                <div class="dl"><span class="ln">38</span><span>  email     String    @unique</span></div>
+                <div class="dl"><span class="ln">39</span><span>  createdAt DateTime  @default(now())</span></div>
+                <div class="dl"><span class="ln">40</span><span>  links     MagicLink[]</span></div>
+                <div class="dl"><span class="ln">41</span><span>  sessions  Session[]</span></div>
+                <div class="dl"><span class="ln">42</span><span>  passkeys  Passkey[]</span></div>
+                <div class="dl"><span class="ln">43</span><span>&#125;</span></div>
+                <div class="dl"><span class="ln">44</span><span> </span></div>
+                <div class="dl"><span class="ln">45</span><span>model Passkey &#123;</span></div>
+                <div class="dl"><span class="ln">46</span><span>  id         String  @id</span></div>
+                <div class="dl"><span class="ln">47</span><span>  publicKey  Bytes</span></div>
+                <div class="dl"><span class="ln">48</span><span>  counter    Int     @default(0)</span></div>
+                <div class="dl"><span class="ln">49</span><span>  userId     String</span></div>
+                <div class="dl"><span class="ln">50</span><span>&#125;</span></div>
+              </div>
+            </div>
+          </div>
+        </sc-if>
+
+        <sc-if value="{{isPreview}}" hint-placeholder-val="{{false}}">
+          <div style="display: flex; flex-direction: column; flex: 1 1 auto">
+            <div style="padding: 0 12px 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px">
+              <span class="tag" style="background: var(--foreground); color: var(--background)">Web app<span class="tnum" style="opacity: .7">3000</span></span>
+              <span class="tag">Prisma Studio<span class="tnum">5555</span></span>
+              <span class="tag">Debugger<span class="tnum">9229</span>· sandbox only</span>
+            </div>
+            <div style="padding: 0 12px 10px; display: flex; align-items: center; gap: 6px">
+              <button class="btn btn-ghost btn-icon" aria-label="Reload preview"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.5-5.8M20 4v5h-5"></path></svg></button>
+              <div class="mono trunc muted" style="flex: 1 1 0; height: 32px; padding: 0 14px; display: flex; align-items: center; border-radius: 999px; background: var(--muted)">3000--passkeys.fab-02.factory.acme.dev/login</div>
+              <div class="seg"><button class="on">Desktop</button><button>Phone</button></div>
+              <button class="btn btn-ghost btn-icon" aria-label="Open in a new tab"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 5h5v5M19 5l-8 8M11 7H6v11h11v-5"></path></svg></button>
+            </div>
+            <div role="img" aria-label="Embedded preview of the app's sign-in page" style="flex: 1 1 auto; min-height: 560px; margin: 0 12px 12px; border-radius: 12px; background: #ffffff; display: flex; align-items: center; justify-content: center">
+              <div style="width: 280px; display: flex; flex-direction: column; gap: 14px; color: #18181b">
+                <div style="font-size: 20px; line-height: 28px; font-weight: 600; text-align: center">Sign in to Acme</div>
+                <div style="height: 40px; border-radius: 10px; background: #18181b; color: #ffffff; display: flex; align-items: center; justify-content: center; font-weight: 500">Continue with a passkey</div>
+                <div style="text-align: center; font-size: 13px; color: #52525b">Email me a magic link instead</div>
+              </div>
+            </div>
+          </div>
+        </sc-if>
+      </section>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"tab":{"editor":"enum","options":["changes","files","preview"],"default":"changes"},"sandboxMenu":{"editor":"boolean","default":false},"$preview":{"width":1440,"height":1400}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const st = this.state || {};
+    const tab = st.tab || this.props.tab || 'changes';
+    const sandboxOpen = typeof st.sandbox === 'boolean' ? st.sandbox : !!this.props.sandboxMenu;
+    const kind = { M: 'changed', A: 'new' };
+    const file = (k, name, dir, add, del, on) => ({ kind: kind[k], name, dir, add: '+' + add, del: '−' + del, on: on ? 'on' : '' });
+    const DIR = 'M3 7a2 2 0 0 1 2-2h4.200l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z';
+    const FILE = 'M7 3.500h6.500L18 8v11a1.500 1.500 0 0 1-1.500 1.500h-9.500A1.500 1.500 0 0 1 5.500 19V5A1.500 1.500 0 0 1 7 3.500z';
+    const node = (depth, name, dir, k, on) => ({ name, d: dir ? '' : FILE, f: dir ? DIR : '', kind: kind[k] || '', pad: (10 + depth * 14) + 'px', on: on ? 'on' : '' });
+    return {
+      theme,
+      themeCls: theme === 'dark' ? 'dark' : '',
+      sandboxOpen,
+      toggleSandbox: () => this.setState({ sandbox: !sandboxOpen }),
+      isChanges: tab === 'changes', isFiles: tab === 'files', isPreview: tab === 'preview',
+      tabChanges: tab === 'changes' ? 'on' : '', tabFiles: tab === 'files' ? 'on' : '', tabPreview: tab === 'preview' ? 'on' : '',
+      showChanges: () => this.setState({ tab: 'changes' }),
+      showFiles: () => this.setState({ tab: 'files' }),
+      showPreview: () => this.setState({ tab: 'preview' }),
+      files: [
+        file('M', 'login.ts', 'src/auth', 9, 21, true),
+        file('A', 'webauthn.ts', 'src/auth', 86, 0),
+        file('M', 'schema.prisma', 'prisma', 9, 1),
+        file('A', 'migration.sql', 'prisma/migrations', 27, 0)
+      ],
+      tree: [
+        node(0, 'prisma', true),
+        node(1, 'migrations', true),
+        node(1, 'schema.prisma', false, 'M', true),
+        node(0, 'src', true),
+        node(1, 'auth', true),
+        node(2, 'login.ts', false, 'M'),
+        node(2, 'magic-link.ts', false),
+        node(2, 'session.ts', false),
+        node(2, 'webauthn.ts', false, 'A'),
+        node(1, 'db.ts', false),
+        node(0, 'package.json', false, 'M')
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>

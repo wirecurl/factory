@@ -1,28 +1,30 @@
-import { useMemo, useState } from "react"
-import { ImagePlusIcon, SquareIcon, XIcon } from "lucide-react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { ArrowUpIcon, CaretDownIcon, PlusIcon, StopIcon, XIcon } from "@phosphor-icons/react"
 import { toast } from "sonner"
 
 import {
   PromptInput,
-  PromptInputBody,
-  PromptInputButton,
-  PromptInputFooter,
-  PromptInputHeader,
   PromptInputProvider,
-  PromptInputSelect,
-  PromptInputSelectContent,
-  PromptInputSelectItem,
-  PromptInputSelectTrigger,
-  PromptInputSelectValue,
-  PromptInputSubmit,
   PromptInputTextarea,
-  PromptInputTools,
   usePromptInputAttachments,
   usePromptInputController,
 } from "@/components/ai-elements/prompt-input"
+import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import type { AgentCommand, ConfigOption, ImageUpload } from "@/lib/api"
 import { prepareImage } from "@/lib/images"
+import { modeLabels } from "@/lib/states"
 import { cn } from "@/lib/utils"
+
+import { Kbd } from "./bits"
 
 const order = ["model", "thought_level", "mode"]
 
@@ -31,13 +33,101 @@ function rank(o: ConfigOption) {
   return i < 0 ? order.length : i
 }
 
+export function selectOptions(options: ConfigOption[]) {
+  return options.filter((o) => o.type === "select" && (o.options?.length ?? 0) > 0).sort((a, b) => rank(a) - rank(b))
+}
+
+// choiceLabel names an option's current value the way the picker shows it:
+// "Opus", "High effort", "Asks first".
+export function choiceLabel(o: ConfigOption, value = o.currentValue): string {
+  const c = o.options?.find((c) => c.value === value)
+  const name = c?.name ?? value
+  switch (o.category) {
+    case "model":
+      return name.replace(/\s*\(.*\)$/, "").replace(/\s+\d+(\.\d+)*$/, "")
+    case "thought_level":
+      return value === "default" ? "Default effort" : `${name} effort`
+    case "mode":
+      return modeLabels[value] ?? name
+  }
+  return name
+}
+
+function choiceName(o: ConfigOption, value: string, name: string): string {
+  return o.category === "mode" ? (modeLabels[value] ?? name) : name
+}
+
+// An extra group in the picker that is not an agent option, such as the
+// machine of a new run.
+export interface PickerGroup {
+  id: string
+  label: string
+  value: string
+  choices: { value: string; name: string; disabled?: boolean }[]
+  onChange: (v: string) => void
+}
+
+// ConfigPicker is one menu for model, effort and mode, plus any extra
+// groups. Its trigger shows the current choices.
+export function ConfigPicker({
+  options,
+  onConfig,
+  groups = [],
+  trigger,
+}: {
+  options: ConfigOption[]
+  onConfig: (id: string, value: string) => void
+  groups?: PickerGroup[]
+  trigger: ReactNode
+}) {
+  const selects = selectOptions(options)
+  if (selects.length === 0 && groups.length === 0) return null
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-72">
+        {selects.map((o, i) => (
+          <div key={o.id}>
+            {i > 0 && <DropdownMenuSeparator />}
+            <DropdownMenuLabel className="px-3 font-medium text-muted-foreground text-sm">{o.name}</DropdownMenuLabel>
+            <DropdownMenuRadioGroup value={o.currentValue} onValueChange={(v) => onConfig(o.id, v)}>
+              {o.options!.map((c) => (
+                <DropdownMenuRadioItem key={c.value} value={c.value} title={c.description}>
+                  {choiceName(o, c.value, c.name)}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </div>
+        ))}
+        {groups.map((g, i) => (
+          <div key={g.id}>
+            {(selects.length > 0 || i > 0) && <DropdownMenuSeparator />}
+            <DropdownMenuLabel className="px-3 font-medium text-muted-foreground text-sm">{g.label}</DropdownMenuLabel>
+            <DropdownMenuRadioGroup value={g.value} onValueChange={g.onChange}>
+              {g.choices.map((c) => (
+                <DropdownMenuRadioItem key={c.value} value={c.value} disabled={c.disabled}>
+                  {c.name}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </div>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
 export interface ComposerProps {
+  variant: "home" | "run"
   options: ConfigOption[]
   commands: AgentCommand[]
   busy?: boolean
   disabled?: boolean
-  placeholder?: string
+  placeholder: string
   autoFocus?: boolean
+  // home: the label of the profile pill, such as "Claude Code · Opus"
+  profile?: string
+  groups?: PickerGroup[]
   onSubmit: (text: string, images: ImageUpload[]) => Promise<unknown>
   onStop?: () => void
   onConfig: (id: string, value: string) => void
@@ -56,38 +146,68 @@ function AttachedPictures() {
   const { files, remove } = usePromptInputAttachments()
   if (files.length === 0) return null
   return (
-    <PromptInputHeader className="gap-2 px-3 pt-3">
+    <div className="flex flex-wrap gap-1.5">
       {files.map((f) => (
         <div key={f.id} className="group relative">
-          <img src={f.url} alt={f.filename ?? "picture"} className="size-16 rounded-md border object-cover" />
+          <img src={f.url} alt={f.filename ?? "picture"} className="h-16 w-24 rounded-sm border object-cover" />
           <button
             type="button"
             aria-label={`Remove ${f.filename ?? "picture"}`}
             onClick={() => remove(f.id)}
-            className="absolute -top-1.5 -right-1.5 flex size-5 items-center justify-center rounded-full border bg-background opacity-80 shadow-sm hover:opacity-100"
+            className="absolute -top-1.5 -right-1.5 flex size-5 cursor-pointer items-center justify-center rounded-full bg-foreground text-background opacity-90 hover:opacity-100"
           >
-            <XIcon className="size-3" />
+            <XIcon weight="bold" className="size-3" />
           </button>
         </div>
       ))}
-    </PromptInputHeader>
+    </div>
   )
 }
 
-function AddPicture({ disabled }: { disabled?: boolean }) {
+function AddPictures({ disabled, variant }: { disabled?: boolean; variant: "home" | "run" }) {
   const { openFileDialog } = usePromptInputAttachments()
   return (
-    <PromptInputButton tooltip="Add pictures (or paste, or drop them here)" disabled={disabled} onClick={openFileDialog}>
-      <ImagePlusIcon className="size-4" />
-    </PromptInputButton>
+    <Button
+      type="button"
+      variant={variant === "home" ? "secondary" : "ghost"}
+      size={variant === "home" ? "icon-lg" : "icon"}
+      aria-label="Add images"
+      title="Add images, or paste or drop them"
+      disabled={disabled}
+      onClick={openFileDialog}
+    >
+      <PlusIcon weight="bold" />
+    </Button>
   )
 }
 
-function ComposerInner({ options, commands, busy, disabled, placeholder, autoFocus, onSubmit, onStop, onConfig }: ComposerProps) {
+function ComposerInner({
+  variant,
+  options,
+  commands,
+  busy,
+  disabled,
+  placeholder,
+  autoFocus,
+  profile,
+  groups,
+  onSubmit,
+  onStop,
+  onConfig,
+}: ComposerProps) {
   const { textInput, attachments } = usePromptInputController()
   const [sending, setSending] = useState(false)
   const [pick, setPick] = useState(0)
+  const box = useRef<HTMLDivElement>(null)
   const text = textInput.value
+
+  // The plus in the sidebar asks Home to focus its composer.
+  useEffect(() => {
+    if (variant !== "home") return
+    const focus = () => box.current?.querySelector("textarea")?.focus()
+    window.addEventListener("factory:new-run", focus)
+    return () => window.removeEventListener("factory:new-run", focus)
+  }, [variant])
 
   // Slash commands are offered while the first word is being typed.
   const slash = /^\/(\S*)$/.exec(text)
@@ -101,12 +221,14 @@ function ComposerInner({ options, commands, busy, disabled, placeholder, autoFoc
     setPick(0)
   }
 
-  const selects = options.filter((o) => o.type === "select" && (o.options?.length ?? 0) > 0).sort((a, b) => rank(a) - rank(b))
+  const selects = selectOptions(options)
+  const canSend = !disabled && !sending && (text.trim() !== "" || attachments.files.length > 0)
+  const home = variant === "home"
 
   return (
-    <div className="relative">
+    <div className="relative" ref={box}>
       {matches.length > 0 && (
-        <div className="absolute inset-x-0 bottom-full z-20 mb-2 overflow-hidden rounded-lg border bg-popover shadow-md">
+        <div className="absolute inset-x-0 bottom-full z-20 mb-2 overflow-hidden rounded-lg border bg-popover p-1.5 shadow-float">
           {matches.map((c, i) => (
             <button
               key={c.name}
@@ -115,10 +237,10 @@ function ComposerInner({ options, commands, busy, disabled, placeholder, autoFoc
                 e.preventDefault()
                 choose(c)
               }}
-              className={cn("flex w-full items-baseline gap-3 px-3 py-2 text-left text-sm", i === pick % matches.length && "bg-accent")}
+              className={cn("flex w-full cursor-pointer items-baseline gap-3 rounded-full px-3 py-1.5 text-left", i === pick % matches.length && "bg-accent")}
             >
-              <span className="font-mono">/{c.name}</span>
-              {c.description && <span className="truncate text-muted-foreground text-xs">{c.description}</span>}
+              <span className="mono">/{c.name}</span>
+              {c.description && <span className="truncate text-muted-foreground text-sm">{c.description}</span>}
             </button>
           ))}
         </div>
@@ -130,6 +252,10 @@ function ComposerInner({ options, commands, busy, disabled, placeholder, autoFoc
         maxFiles={10}
         maxFileSize={40 * 1024 * 1024}
         onError={(e) => toast.error(e.message)}
+        className={cn(
+          "rounded-xl border bg-card",
+          home ? "px-3.5 pt-4.5 pb-3 pl-4.5 shadow-float" : "px-2.5 pt-3.5 pb-2.5 pl-4",
+        )}
         onSubmit={async ({ text, files }) => {
           const t = text.trim()
           // Throwing keeps what was typed and attached; returning would clear it.
@@ -151,12 +277,18 @@ function ComposerInner({ options, commands, busy, disabled, placeholder, autoFoc
           }
         }}
       >
-        <AttachedPictures />
-        <PromptInputBody>
+        <div className={cn("flex w-full flex-col", home ? "gap-3.5" : "gap-2.5")}>
+          <AttachedPictures />
+          <label className="sr-only" htmlFor={`composer-${variant}`}>{home ? "Task" : "Message to the agent"}</label>
           <PromptInputTextarea
+            id={`composer-${variant}`}
             autoFocus={autoFocus}
             disabled={disabled}
-            placeholder={placeholder ?? (busy ? "Send a message; the agent takes it into its current work" : "Message the agent, or / for commands")}
+            placeholder={placeholder}
+            className={cn(
+              "w-full placeholder:text-muted-foreground",
+              home ? "min-h-12 text-lg tracking-[-.01em]" : "text-md",
+            )}
             onKeyDown={(e) => {
               if (matches.length === 0) return
               if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -170,35 +302,54 @@ function ComposerInner({ options, commands, busy, disabled, placeholder, autoFoc
               }
             }}
           />
-        </PromptInputBody>
-        <PromptInputFooter>
-          <PromptInputTools className="flex-wrap">
-            <AddPicture disabled={disabled} />
-            {selects.map((o) => (
-              <PromptInputSelect key={o.id} value={o.currentValue} onValueChange={(v) => onConfig(o.id, v)}>
-                <PromptInputSelectTrigger className="h-8 text-xs" title={o.description ?? o.name}>
-                  {o.category !== "model" && <span className="text-muted-foreground">{o.name}</span>}
-                  <PromptInputSelectValue />
-                </PromptInputSelectTrigger>
-                <PromptInputSelectContent>
-                  {o.options!.map((c) => (
-                    <PromptInputSelectItem key={c.value} value={c.value} title={c.description}>
-                      {c.name}
-                    </PromptInputSelectItem>
-                  ))}
-                </PromptInputSelectContent>
-              </PromptInputSelect>
-            ))}
-          </PromptInputTools>
-          <div className="flex items-center gap-1">
-            {busy && onStop && (
-              <PromptInputButton tooltip="Stop the agent" variant="outline" onClick={onStop}>
-                <SquareIcon className="size-4" />
-              </PromptInputButton>
+          <div className={cn("flex flex-wrap items-center", home ? "-ml-1 gap-2" : "-ml-1.5 gap-1.5")}>
+            <AddPictures disabled={disabled} variant={variant} />
+            {home ? (
+              <ConfigPicker
+                options={options}
+                onConfig={onConfig}
+                groups={groups}
+                trigger={
+                  <Button type="button" variant="secondary" size="lg" disabled={disabled}>
+                    {profile}
+                    <CaretDownIcon weight="bold" className="size-3.5 text-muted-foreground" />
+                  </Button>
+                }
+              />
+            ) : (
+              <ConfigPicker
+                options={options}
+                onConfig={onConfig}
+                groups={groups}
+                trigger={
+                  <Button type="button" variant="ghost" aria-label="Model, effort and mode" disabled={disabled}>
+                    {selects.map((o, i) => (
+                      <span key={o.id} className="inline-flex items-center gap-1.5">
+                        {i > 0 && <span className="font-normal text-muted-foreground">·</span>}
+                        {choiceLabel(o)}
+                      </span>
+                    ))}
+                    <CaretDownIcon weight="bold" className="size-3.5" />
+                  </Button>
+                }
+              />
             )}
-            <PromptInputSubmit status={sending ? "submitted" : "ready"} disabled={disabled || (!text.trim() && attachments.files.length === 0)} />
+            {!home && commands.length > 0 && (
+              <span className="inline-flex items-center gap-1.5 text-muted-foreground text-xs">
+                <Kbd>/</Kbd>commands
+              </span>
+            )}
+            <span className="flex-1" />
+            {busy && onStop && (
+              <Button type="button" variant="secondary" size="icon-lg" aria-label="Stop the agent" onClick={onStop}>
+                <StopIcon weight="fill" />
+              </Button>
+            )}
+            <Button type="submit" size="icon-lg" aria-label={home ? "Start run" : "Send"} disabled={!canSend}>
+              <ArrowUpIcon weight="bold" />
+            </Button>
           </div>
-        </PromptInputFooter>
+        </div>
       </PromptInput>
     </div>
   )

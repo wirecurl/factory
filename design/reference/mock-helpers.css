@@ -1,0 +1,100 @@
+
+/* ==========================================================================
+   Mockup helpers for v2 (not part of the token deliverable).
+   .btn = Button, .badge = Badge, .card = Card, .seg = Tabs/ToggleGroup,
+   .li = Item, .tile = clickable Card.
+   ========================================================================== */
+*{box-sizing:border-box}
+.fx{--font-sans:"Fira Sans",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;--font-mono:"Fira Code",ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-family:var(--font-sans);font-size:var(--fs-base);line-height:var(--lh-base);color:var(--foreground);background:var(--background);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+/* Resets carry zero specificity (:where) so component classes always win. */
+:where(.fx) :where(button,input,textarea,select){font:inherit;color:inherit;margin:0}
+:where(.fx) :where(h1,h2,h3,p){margin:0}
+:where(.fx) :where(a){color:inherit;text-decoration:none}
+.mono{font-family:var(--font-mono);font-size:12.5px;line-height:1.5}
+.tnum{font-variant-numeric:tabular-nums}
+.muted{color:var(--muted-foreground)}
+.tx-signal{color:var(--signal-text)}
+.trunc{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+
+.h-hero{font-size:var(--fs-2xl);line-height:var(--lh-2xl);font-weight:600;letter-spacing:-.015em}
+.h-page{font-size:var(--fs-xl);line-height:var(--lh-xl);font-weight:600;letter-spacing:-.01em}
+.h-sec{font-size:var(--fs-md);line-height:var(--lh-md);font-weight:600}
+.sec,.eyebrow{font-size:var(--fs-sm);line-height:var(--lh-sm);font-weight:500;color:var(--muted-foreground)}
+.fig{font-size:var(--fs-2xl);line-height:var(--lh-2xl);font-weight:600;letter-spacing:-.015em;font-variant-numeric:tabular-nums}
+.prose{font-size:var(--fs-md);line-height:var(--lh-md)}
+.prose code,.icode{font-family:var(--font-mono);font-size:.86em;background:var(--muted);padding:2px 5px;border-radius:6px}
+
+/* Icons: few and sturdy. 2px strokes, filled where the shape allows. */
+.ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ic-sm{width:14px;height:14px}
+.icf{fill:currentColor;stroke:none}
+/* State glyphs: the frame is the sandbox, the block is the work. */
+.glyph{width:16px;height:16px;flex:none;overflow:visible}
+.g1{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.g2{fill:currentColor;fill-rule:evenodd;stroke:none}
+.dash .g1{stroke-dasharray:1.6 2.4}
+.spin{animation:fx-spin 1.1s linear infinite;transform-origin:50% 50%;transform-box:fill-box}
+.pulse{animation:fx-pulse 1.8s ease-in-out infinite}
+@keyframes fx-spin{to{transform:rotate(360deg)}}
+@keyframes fx-pulse{0%,100%{opacity:1}50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.spin,.pulse{animation:none}}
+
+.st-queued{color:var(--state-queued)}.st-starting{color:var(--state-starting)}.st-running{color:var(--state-running)}
+.st-waiting{color:var(--state-waiting)}.st-idle{color:var(--state-idle)}.st-sleeping{color:var(--state-sleeping)}
+.st-failed{color:var(--state-failed)}.st-interrupted{color:var(--state-interrupted)}.st-expired{color:var(--state-expired)}
+.t-add{color:var(--diff-add)}.t-del{color:var(--diff-del)}
+
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:var(--fs-sm);line-height:var(--lh-sm);font-weight:500;white-space:nowrap}
+.badge{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 9px;border-radius:999px;font-size:var(--fs-xs);line-height:1;font-weight:600;white-space:nowrap}
+.badge-signal{background:var(--signal);color:var(--signal-foreground)}
+.badge-ink{background:var(--foreground);color:var(--background)}
+.badge-line{box-shadow:inset 0 0 0 1px var(--input);color:var(--muted-foreground)}
+.tag{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 10px;border-radius:999px;font-size:var(--fs-xs);line-height:1;font-weight:500;white-space:nowrap;color:var(--muted-foreground);background:var(--muted)}
+.av{width:24px;height:24px;border-radius:50%;background:var(--accent);font-size:10px;font-weight:600;letter-spacing:.02em;display:inline-flex;align-items:center;justify-content:center;flex:none;text-transform:uppercase}
+.sep{width:1px;height:16px;background:var(--border);flex:none}
+.kbd{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 5px;border-radius:6px;box-shadow:inset 0 0 0 1px currentColor;font-size:11px;line-height:1;font-weight:500;opacity:.6}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:var(--control-h-sm);padding:0 14px;border-radius:999px;border:0;background:transparent;font-size:var(--fs-sm);line-height:1;font-weight:500;white-space:nowrap;cursor:pointer;transition:background .15s,opacity .15s}
+.btn:focus-visible,.nav:focus-visible,.tile:focus-visible,.input:focus-visible,.seg button:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.btn-lg{height:var(--control-h);padding:0 16px;font-size:var(--fs-base)}
+.btn-primary{background:var(--primary);color:var(--primary-foreground)}
+.btn-primary:hover{opacity:.88}
+.btn-soft{background:var(--secondary);color:var(--secondary-foreground)}
+.btn-soft:hover{background:var(--accent)}
+.btn-ghost{color:var(--muted-foreground)}
+.btn-ghost:hover{background:var(--secondary);color:var(--foreground)}
+.btn-danger{color:var(--foreground);box-shadow:inset 0 0 0 1px var(--input)}
+.btn-danger:hover{background:var(--secondary)}
+.btn-icon{width:var(--control-h-sm);padding:0}
+.btn-lg.btn-icon{width:var(--control-h)}
+
+.card{background:var(--card);border:1px solid var(--border);border-radius:20px;box-shadow:var(--elev-card)}
+.panel{background:var(--background);border:1px solid var(--border);border-radius:24px}
+.li{display:flex;align-items:center;gap:12px;min-height:var(--row-h);padding:10px 16px}
+.li + .li{border-top:1px solid var(--border)}
+a.li:hover,button.li:hover{background:var(--muted)}
+.tile{display:flex;flex-direction:column;gap:10px;padding:16px;border-radius:20px;background:var(--card);border:1px solid var(--border);box-shadow:var(--elev-card);text-align:left;cursor:pointer;transition:background .15s,box-shadow .15s;min-width:0}
+.tile:hover{background:var(--muted)}
+.tile.on{box-shadow:0 0 0 1.5px var(--foreground)}
+.nav{display:flex;align-items:center;gap:10px;height:var(--row-h-compact);padding:0 12px;border-radius:999px;color:var(--muted-foreground);font-weight:500;border:0;background:none;width:100%;text-align:left;cursor:pointer}
+.nav:hover,.nav.on{background:var(--sidebar-accent);color:var(--sidebar-accent-foreground)}
+.seg{display:inline-flex;background:var(--muted);border-radius:999px;padding:3px;gap:2px}
+.seg button{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 12px;border-radius:999px;border:0;background:none;color:var(--muted-foreground);font-size:var(--fs-sm);font-weight:500;cursor:pointer;white-space:nowrap}
+.seg button.on{background:var(--card);color:var(--foreground);box-shadow:0 1px 2px oklch(0 0 0 / .12)}
+.dark .seg button.on{background:var(--accent);box-shadow:inset 0 1px 0 oklch(1 0 0 / .06)}
+.input{height:var(--control-h);width:100%;border:1px solid transparent;border-radius:999px;background:var(--muted);padding:0 14px;font-size:var(--fs-base)}
+.input::placeholder,.fx textarea::placeholder{color:var(--muted-foreground)}
+.meter{height:6px;border-radius:3px;background:var(--accent);overflow:hidden;min-width:0;display:block}
+.meter>i{display:block;height:100%;border-radius:3px;background:var(--muted-foreground)}
+.meter>i.crit{background:var(--foreground)}
+.ring{width:36px;height:36px;flex:none;transform:rotate(-90deg)}
+.ring circle{fill:none;stroke-width:4;stroke-linecap:round}
+.ring .trk{stroke:var(--accent)}
+.ring .val{stroke:currentColor}
+.code{background:var(--code);border-radius:12px;font-family:var(--font-mono);font-size:12.5px;line-height:1.6}
+.dl{display:flex;padding:0 14px;white-space:pre;min-width:max-content}
+.dl .ln{width:30px;flex:none;color:var(--muted-foreground);opacity:.6;user-select:none}
+.dl .sg{width:16px;flex:none}
+.dl.add{background:var(--diff-add-bg)}.dl.add .sg{color:var(--diff-add)}
+.dl.del{background:var(--diff-del-bg)}.dl.del .sg{color:var(--diff-del)}

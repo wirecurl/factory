@@ -1,39 +1,39 @@
-import { CheckCircle2Icon, CircleIcon, ListTodoIcon, LoaderCircleIcon } from "lucide-react"
+import { useState } from "react"
+import { CaretRightIcon, CheckIcon, CircleNotchIcon } from "@phosphor-icons/react"
 
-import { Conversation, ConversationContent, ConversationEmptyState, ConversationScrollButton } from "@/components/ai-elements/conversation"
-import { Message, MessageContent, MessageResponse } from "@/components/ai-elements/message"
-import { Reasoning, ReasoningContent, ReasoningTrigger } from "@/components/ai-elements/reasoning"
-import { Shimmer } from "@/components/ai-elements/shimmer"
+import { Conversation, ConversationContent, ConversationScrollButton } from "@/components/ai-elements/conversation"
+import { MessageResponse } from "@/components/ai-elements/message"
 import { attachmentURL } from "@/lib/api"
 import type { Item, PlanEntry, RunView } from "@/lib/run-view"
 import { cn } from "@/lib/utils"
 
-import { clock } from "./format"
-import { PermissionRequest, QuestionRequest } from "./requests"
-import { ToolCard } from "./tool-card"
+import { Empty, Meter, Reveal } from "./bits"
+import { clock, money, tokens, took } from "./format"
+import { StateGlyph } from "./glyph"
+import { ToolGroup, type GroupItem } from "./tool-card"
 
-function PlanCard({ entries }: { entries: PlanEntry[] }) {
+function Plan({ entries }: { entries: PlanEntry[] }) {
   const done = entries.filter((e) => e.status === "completed").length
   return (
-    <div className="rounded-lg border p-3">
-      <div className="mb-2 flex items-center gap-2 font-medium text-sm">
-        <ListTodoIcon className="size-4 text-muted-foreground" />
-        Plan
-        <span className="font-normal text-muted-foreground text-xs">
-          {done} of {entries.length} done
-        </span>
+    <div className="flex flex-col gap-1.5 rounded-lg border bg-card px-4 pt-3.5 pb-2.5 shadow-card">
+      <div className="flex items-center gap-2.5 pb-1">
+        <span className="flex-1 font-semibold">Plan</span>
+        <span className="text-muted-foreground text-sm tnum">{done} of {entries.length}</span>
+        <Meter value={entries.length ? (done / entries.length) * 100 : 0} className="w-14" />
       </div>
-      <ul className="space-y-1.5 text-sm">
+      <ul className="flex flex-col">
         {entries.map((e, i) => (
-          <li key={i} className="flex items-start gap-2">
+          <li key={i} className={cn("flex min-h-8 items-center gap-2.5", e.status === "completed" && "text-muted-foreground", e.status === "in_progress" && "font-medium")}>
             {e.status === "completed" ? (
-              <CheckCircle2Icon className="mt-0.5 size-4 shrink-0 text-green-600" />
+              <span key="done" className="flex size-4 shrink-0 animate-pop items-center justify-center rounded-full bg-current">
+                <CheckIcon weight="bold" className="size-2.5 text-card" />
+              </span>
             ) : e.status === "in_progress" ? (
-              <LoaderCircleIcon className="mt-0.5 size-4 shrink-0 animate-spin text-blue-600" />
+              <CircleNotchIcon weight="bold" className="size-4 shrink-0 animate-spin" />
             ) : (
-              <CircleIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+              <span className="size-3.5 shrink-0 rounded-full border-[1.6px] border-muted-foreground m-px" />
             )}
-            <span className={cn(e.status === "completed" && "text-muted-foreground line-through")}>{e.content}</span>
+            {e.content}
           </li>
         ))}
       </ul>
@@ -41,85 +41,162 @@ function PlanCard({ entries }: { entries: PlanEntry[] }) {
   )
 }
 
-function ChatItem({ item, run, owner, view, last }: { item: Item; run: string; owner: string; view: RunView; last: boolean }) {
+function Thought({ item }: { item: Extract<Item, { kind: "thought" }> }) {
+  const [open, setOpen] = useState(false)
+  const ms = Date.parse(item.last) - Date.parse(item.started)
+  const label = item.done ? (ms >= 1000 ? `Thought for ${took(ms, true)}` : "Thought briefly") : "Thinking"
+  return (
+    <div className="-my-1.5 flex flex-col gap-1.5">
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className={cn("-ml-2 inline-flex h-6 cursor-pointer items-center gap-1.5 self-start rounded-full px-2 text-muted-foreground text-sm transition-colors duration-(--duration-quick) hover:bg-secondary hover:text-foreground", !item.done && "animate-state-pulse")}
+      >
+        {label}
+        <CaretRightIcon weight="bold" className={cn("size-3.5 transition-transform duration-(--duration-base)", open && "rotate-90")} />
+      </button>
+      <Reveal open={open}>
+        <p className="whitespace-pre-wrap border-l-2 pl-3 text-muted-foreground text-sm">{item.text}</p>
+      </Reveal>
+    </div>
+  )
+}
+
+function UserMessage({ item, run }: { item: Extract<Item, { kind: "user" }>; run: string }) {
+  return (
+    <div className="flex max-w-[84%] flex-col items-end gap-1.5 self-end">
+      {item.images && item.images.length > 0 && (
+        <div className="flex flex-wrap justify-end gap-1.5">
+          {item.images.map((img) => (
+            <a key={img.id} href={attachmentURL(run, img.id)} target="_blank" rel="noreferrer" title={img.name}>
+              <img src={attachmentURL(run, img.id)} alt={img.name ?? "picture"} loading="lazy" className="h-16 w-24 rounded-sm border bg-muted object-cover" />
+            </a>
+          ))}
+        </div>
+      )}
+      {item.text && (
+        <div className="rounded-[20px_20px_6px_20px] bg-secondary px-4 py-2.5">
+          <p className="whitespace-pre-wrap text-pretty text-md">{item.text}</p>
+        </div>
+      )}
+      <span className="text-muted-foreground text-xs tnum">
+        {[item.owner, clock(item.time), item.joined && "sent while the agent worked"].filter(Boolean).join(" · ")}
+      </span>
+    </div>
+  )
+}
+
+function Line({ children, strong }: { children: React.ReactNode; strong?: boolean }) {
+  return (
+    <div className={cn("flex items-center justify-center gap-1.5 text-center text-xs tnum", strong ? "text-foreground" : "text-muted-foreground")}>
+      {children}
+    </div>
+  )
+}
+
+function TurnLine({ item }: { item: Extract<Item, { kind: "turn" }> }) {
+  const parts: string[] = []
+  const t = item.ms !== undefined ? took(item.ms) : undefined
+  switch (item.outcome) {
+    case "done":
+      parts.push(t ? `Done in ${t}` : "Done")
+      break
+    case "stopped":
+      parts.push(t ? `Stopped after ${t}` : "Stopped")
+      break
+    case "ended":
+      parts.push(`Ended: ${item.message}`)
+      break
+    case "failed":
+      parts.push(item.message ?? "The turn failed")
+  }
+  if (item.outcome !== "failed") {
+    if (item.tokens) parts.push(`${tokens(item.tokens)} tokens`)
+    if (item.context !== undefined) parts.push(`${Math.round(item.context * 100)}% context`)
+    if (item.cost && item.cost.amount > 0) parts.push(money(item.cost.amount, item.cost.currency))
+  }
+  return (
+    <Line strong={item.outcome === "failed"}>
+      {item.outcome === "failed" && <StateGlyph state="failed" size={12} />}
+      {parts.join(" · ")}
+    </Line>
+  )
+}
+
+type Block =
+  | { kind: "group"; key: string; items: GroupItem[] }
+  | { kind: "item"; key: string; item: Item }
+
+// blocks groups consecutive tool calls and answered requests into one card.
+// The open request is not in the stream; it is docked above the composer.
+function blocks(items: Item[], open?: string): Block[] {
+  const out: Block[] = []
+  // A question is also a tool call of its own; the question says more.
+  const asked = new Set(items.flatMap((it) => (it.kind === "question" && it.request.toolId ? [it.request.toolId] : [])))
+  for (const it of items) {
+    if ((it.kind === "permission" || it.kind === "question") && it.key === open) continue
+    if (it.kind === "tool" && asked.has(it.tool.id)) continue
+    if (it.kind === "tool" || it.kind === "permission" || it.kind === "question") {
+      const last = out[out.length - 1]
+      if (last?.kind === "group") last.items.push(it)
+      else out.push({ kind: "group", key: it.key, items: [it] })
+    } else {
+      out.push({ kind: "item", key: it.key, item: it })
+    }
+  }
+  return out
+}
+
+function ChatItem({ item, run, animating }: { item: Item; run: string; animating: boolean }) {
   switch (item.kind) {
     case "user":
-      return (
-        <Message from="user">
-          <MessageContent>
-            {item.images && item.images.length > 0 && (
-              <div className="flex flex-wrap justify-end gap-2">
-                {item.images.map((img) => (
-                  <a key={img.id} href={attachmentURL(run, img.id)} target="_blank" rel="noreferrer" title={img.name}>
-                    <img
-                      src={attachmentURL(run, img.id)}
-                      alt={img.name ?? "picture"}
-                      loading="lazy"
-                      className="max-h-48 max-w-64 rounded-md border object-contain"
-                    />
-                  </a>
-                ))}
-              </div>
-            )}
-            {item.text && <div className="whitespace-pre-wrap">{item.text}</div>}
-          </MessageContent>
-          <div className="ml-auto text-muted-foreground text-xs">
-            {item.owner && `${item.owner} · `}
-            {clock(item.time)}
-            {item.joined && " · sent while the agent was working"}
-          </div>
-        </Message>
-      )
+      return <UserMessage item={item} run={run} />
     case "assistant":
       return (
-        <Message from="assistant">
-          <MessageContent>
-            <MessageResponse isAnimating={last && view.openTurns.length > 0}>{item.text}</MessageResponse>
-          </MessageContent>
-        </Message>
-      )
-    case "thought":
-      return (
-        <Reasoning isStreaming={!item.done} defaultOpen={false} className="mb-0">
-          <ReasoningTrigger />
-          <ReasoningContent>{item.text}</ReasoningContent>
-        </Reasoning>
-      )
-    case "tool":
-      return <ToolCard tool={item.tool} />
-    case "plan":
-      return <PlanCard entries={item.entries} />
-    case "permission":
-      return <PermissionRequest run={run} owner={owner} request={item.request} resolved={item.resolved} live={view.awake} />
-    case "question":
-      return <QuestionRequest run={run} owner={owner} request={item.request} resolved={item.resolved} live={view.awake} />
-    case "notice":
-      return (
-        <div
-          className={cn(
-            "text-center text-xs",
-            item.tone === "error" ? "text-destructive" : item.tone === "warn" ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground",
-          )}
-        >
-          {item.text} · {clock(item.time)}
+        <div className="prose-agent">
+          <MessageResponse isAnimating={animating}>{item.text}</MessageResponse>
         </div>
       )
+    case "thought":
+      return <Thought item={item} />
+    case "plan":
+      return <Plan entries={item.entries} />
+    case "notice":
+      return <Line strong={item.tone !== "info"}>{item.text} · {clock(item.time)}</Line>
+    case "turn":
+      return <TurnLine item={item} />
+    default:
+      return null
   }
 }
 
-export function Chat({ run, owner, view }: { run: string; owner: string; view: RunView }) {
-  const working = view.openTurns.length > 0 && view.openRequests.length === 0
+export function Chat({ run, view, openKey, footer, width = "max-w-165" }: { run: string; view: RunView; openKey?: string; footer?: React.ReactNode; width?: string }) {
+  const working = view.openTurns.length > 0 && !openKey
+  const list = blocks(view.items, openKey)
   return (
-    <Conversation className="min-h-0">
-      <ConversationContent className="mx-auto w-full max-w-3xl gap-5 px-4 py-6">
-        {view.items.length === 0 ? (
-          <ConversationEmptyState title="Nothing here yet" description="The run's conversation appears here as it happens." />
+    <Conversation className="min-h-0 w-full flex-1">
+      <ConversationContent className={cn("mx-auto flex w-full flex-col gap-5 px-6 pt-1 pb-5", width)}>
+        {list.length === 0 ? (
+          <Empty title="Nothing here yet">The conversation appears here as it happens.</Empty>
         ) : (
-          view.items.map((item, i) => (
-            <ChatItem key={item.key} item={item} run={run} owner={owner} view={view} last={i === view.items.length - 1} />
+          list.map((b, i) => (
+            <div key={b.key} className="flex animate-enter flex-col">
+              {b.kind === "group" ? (
+                <ToolGroup items={b.items} />
+              ) : (
+                <ChatItem item={b.item} run={run} animating={i === list.length - 1 && view.openTurns.length > 0} />
+              )}
+            </div>
           ))
         )}
-        {working && <Shimmer className="text-sm">Working…</Shimmer>}
+        {working && (
+          <div className="flex animate-enter items-center gap-2 text-muted-foreground text-sm">
+            <StateGlyph state="running" size={14} label={false} />
+            Working
+          </div>
+        )}
+        {footer}
       </ConversationContent>
       <ConversationScrollButton />
     </Conversation>

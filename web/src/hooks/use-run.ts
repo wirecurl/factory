@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { createContext, createElement, useContext, useEffect, useRef, useState, type ReactNode } from "react"
 
 import { api, eventsURL, type FactoryEvent, type Run } from "@/lib/api"
 import { apply, emptyView, type RunView } from "@/lib/run-view"
@@ -65,8 +65,31 @@ export function usePolled<T>(load: () => Promise<T>, intervalMs: number, deps: u
   return { data, error, refresh: () => setTick((n) => n + 1) }
 }
 
-export function useRuns() {
-  return usePolled<Run[]>(api.runs, 3000)
+interface RunsState {
+  data?: Run[]
+  error?: string
+  refresh: () => void
+}
+
+const RunsContext = createContext<RunsState>({ refresh: () => {} })
+
+// RunsProvider polls the list of runs once for the whole interface.
+export function RunsProvider({ children }: { children: ReactNode }) {
+  return createElement(RunsContext.Provider, { value: usePolled<Run[]>(api.runs, 3000) }, children)
+}
+
+export function useRuns(): RunsState {
+  return useContext(RunsContext)
+}
+
+// useNow re-renders at an interval, for anything that ticks.
+export function useNow(intervalMs = 1000): number {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), intervalMs)
+    return () => clearInterval(t)
+  }, [intervalMs])
+  return now
 }
 
 export function useRun(id: string) {
@@ -74,16 +97,27 @@ export function useRun(id: string) {
 }
 
 const ownerKey = "factory.owner"
+const ownerEvent = "factory:owner"
 
 // The person using this page. There is no sign-in yet; the name is what
 // Factory records as the one who triggered a run or answered a request.
+// Every user of the hook sees a change at once.
 export function useOwner(): [string, (name: string) => void] {
   const [owner, setOwner] = useState(() => localStorage.getItem(ownerKey) ?? "")
+  useEffect(() => {
+    const sync = () => setOwner(localStorage.getItem(ownerKey) ?? "")
+    window.addEventListener(ownerEvent, sync)
+    window.addEventListener("storage", sync)
+    return () => {
+      window.removeEventListener(ownerEvent, sync)
+      window.removeEventListener("storage", sync)
+    }
+  }, [])
   return [
     owner,
     (name: string) => {
       localStorage.setItem(ownerKey, name)
-      setOwner(name)
+      window.dispatchEvent(new Event(ownerEvent))
     },
   ]
 }

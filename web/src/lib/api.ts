@@ -44,10 +44,22 @@ export interface AgentCommand {
   hint?: string
 }
 
+// Limits are the subscription limits the agent reports, such as the
+// five-hour and the weekly window. Utilization is a fraction, resetsAt in
+// seconds since the epoch.
+export interface Limits {
+  status?: string
+  rateLimitType?: string
+  resetsAt?: number
+  unifiedWindows?: Record<string, { utilization?: number; resetsAt?: number; status?: string }>
+}
+
 export interface Catalog {
   agent: { name: string; version: string }
   options: ConfigOption[]
   commands: AgentCommand[]
+  limits?: Limits
+  limitsAt?: string
   updated: string
 }
 

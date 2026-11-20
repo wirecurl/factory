@@ -1,70 +1,251 @@
+import { useEffect, useState, type ReactNode } from "react"
 import { Link, useLocation, useRoute } from "wouter"
-import { FactoryIcon, LayoutDashboardIcon, PlusIcon, ServerIcon, SettingsIcon } from "lucide-react"
+import { useTheme } from "next-themes"
+import { CaretUpDownIcon, HouseIcon, ListIcon, MagnifyingGlassIcon, PlusIcon, SlidersHorizontalIcon } from "@phosphor-icons/react"
 
+import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { useHosts } from "@/hooks/use-hosts"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { useLayout } from "@/hooks/use-layout"
 import { useOwner, useRuns } from "@/hooks/use-run"
+import type { Catalog, Run } from "@/lib/api"
+import { bucket, viewState } from "@/lib/states"
 import { cn } from "@/lib/utils"
 
-import { StateBadge, ago, runTitle } from "./format"
+import { Avatar, Count, Kbd, Ring, Segmented } from "./bits"
+import { resetsAt, runTitle } from "./format"
+import { Mark, StateGlyph } from "./glyph"
 
-export function Sidebar() {
-  const { data: runs, error } = useRuns()
-  const [, params] = useRoute("/runs/:id")
-  const [owner, setOwner] = useOwner()
-  const sorted = (runs ?? []).slice().sort((a, b) => b.updated.localeCompare(a.updated))
-  const waiting = sorted.filter((r) => r.state === "waiting").length
-  const { snapshot } = useHosts()
-  const offline = (snapshot?.hosts ?? []).filter((h) => !h.removed && !h.connected).length
-  const [location] = useLocation()
-  const item = (href: string, icon: React.ReactNode, label: string, extra?: React.ReactNode) => (
-    <Link href={href} className={cn("flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-sidebar-accent",
-      (location === href || (href !== "/" && location.startsWith(href))) && "bg-sidebar-accent font-medium")}>
-      {icon} {label} {extra}
+const navRow =
+  "flex h-(--row-h-compact) w-full cursor-pointer items-center gap-2.5 rounded-full px-3 font-medium text-muted-foreground transition-colors duration-(--duration-quick) hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+const navOn = "bg-sidebar-accent text-sidebar-accent-foreground"
+
+function NavLink({ href, icon, label, active }: { href: string; icon: ReactNode; label: string; active: boolean }) {
+  return (
+    <Link href={href} className={cn(navRow, active && navOn)} aria-current={active ? "page" : undefined}>
+      {icon}
+      <span className="flex-1">{label}</span>
     </Link>
   )
+}
+
+function RunLink({ run, active }: { run: Run; active: boolean }) {
   return (
-    <aside className="flex w-72 shrink-0 flex-col border-r bg-sidebar text-sidebar-foreground">
-      <div className="flex items-center gap-2 px-4 py-3">
-        <FactoryIcon className="size-5" />
-        <span className="font-semibold">Factory</span>
-        <Button asChild size="sm" variant="outline" className="ml-auto">
-          <Link href="/new">
-            <PlusIcon /> New run
-          </Link>
-        </Button>
+    <Link href={`/runs/${run.id}`} className={cn(navRow, "animate-enter font-normal", active && navOn)}>
+      <StateGlyph state={viewState(run)} />
+      <span className="flex-1 truncate text-sidebar-foreground">{runTitle(run)}</span>
+    </Link>
+  )
+}
+
+export function newRun(navigate: (to: string) => void) {
+  navigate("/")
+  // Home focuses its composer; it may already be open.
+  requestAnimationFrame(() => window.dispatchEvent(new Event("factory:new-run")))
+}
+
+// Usage shows the subscription windows the agent last reported.
+function Usage({ catalog }: { catalog?: Catalog }) {
+  const w = catalog?.limits?.unifiedWindows
+  const rows = [
+    w?.five_hour && { label: "of 5 hours", ...w.five_hour },
+    w?.seven_day && { label: "of this week", ...w.seven_day },
+  ].filter(Boolean) as { label: string; utilization?: number; resetsAt?: number }[]
+  if (rows.length === 0) return null
+  return (
+    <div className="flex animate-enter flex-col gap-2.5 rounded-lg bg-sidebar-accent p-3.5">
+      {rows.map((r) => {
+        const p = Math.round((r.utilization ?? 0) * 100)
+        return (
+          <div key={r.label} className="flex items-center gap-2.5">
+            <Ring value={p} />
+            <div className="flex min-w-0 flex-col">
+              <span className="font-medium text-sm tnum">
+                {p}% <span className="font-normal text-muted-foreground">{r.label}</span>
+              </span>
+              {r.resetsAt && <span className="text-muted-foreground text-xs tnum">resets {resetsAt(r.resetsAt)}</span>}
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function UserMenu() {
+  const [owner, setOwner] = useOwner()
+  const { theme, setTheme } = useTheme()
+  const { layout, set, reset } = useLayout()
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button type="button" className={cn(navRow, "-mt-2 h-10")}>
+          <Avatar name={owner} />
+          <span className="flex-1 truncate text-left text-sidebar-foreground">{owner || "Who are you?"}</span>
+          <CaretUpDownIcon weight="bold" className="size-3.5" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent side="top" align="start" className="w-72">
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="owner" className="font-medium text-muted-foreground text-sm">Your name</label>
+          <Input id="owner" value={owner} placeholder="Recorded on runs and answers" onChange={(e) => setOwner(e.target.value)} />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <span className="font-medium text-muted-foreground text-sm">Appearance</span>
+          <Segmented
+            label="Appearance"
+            value={(theme ?? "dark") as "dark" | "light" | "system"}
+            onChange={setTheme}
+            options={[
+              { value: "dark", label: "Dark" },
+              { value: "light", label: "Light" },
+              { value: "system", label: "System" },
+            ]}
+          />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <span className="font-medium text-muted-foreground text-sm">Content width</span>
+          <Segmented
+            label="Content width"
+            value={layout.width}
+            onChange={(width) => set({ width })}
+            options={[
+              { value: "narrow", label: "Narrow" },
+              { value: "wide", label: "Wide" },
+              { value: "full", label: "Full" },
+            ]}
+          />
+        </div>
+        <p className="text-muted-foreground text-xs">
+          Drag the edges of the sidebar and the workspace to resize them. Saved in this browser for {owner || "you"}.
+        </p>
+        <Button variant="ghost" size="sm" className="-ml-3 self-start" onClick={reset}>Reset layout</Button>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+function Search({ open, onOpenChange, runs }: { open: boolean; onOpenChange: (o: boolean) => void; runs: Run[] }) {
+  const [, navigate] = useLocation()
+  const go = (to: string) => {
+    onOpenChange(false)
+    navigate(to)
+  }
+  return (
+    <CommandDialog open={open} onOpenChange={onOpenChange} title="Search" description="Find a run or a page">
+      <Command>
+        <CommandInput placeholder="Search runs and pages" />
+        <CommandList>
+          <CommandEmpty>Nothing found.</CommandEmpty>
+          <CommandGroup heading="Runs">
+            {runs.map((r) => (
+              <CommandItem key={r.id} value={`${runTitle(r)} ${r.id} ${r.owner}`} onSelect={() => go(`/runs/${r.id}`)}>
+                <StateGlyph state={viewState(r)} />
+                <span className="truncate">{runTitle(r)}</span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+          <CommandGroup heading="Pages">
+            <CommandItem onSelect={() => go("/")}>Home</CommandItem>
+            <CommandItem onSelect={() => go("/runs")}>Runs</CommandItem>
+            <CommandItem onSelect={() => go("/settings/hosts")}>Hosts</CommandItem>
+            <CommandItem onSelect={() => go("/settings/sandboxes")}>Sandboxes and runs</CommandItem>
+            <CommandItem onSelect={() => go("/settings/lifetimes")}>Lifetime defaults</CommandItem>
+            <CommandItem onSelect={() => go("/settings/server")}>Server and network</CommandItem>
+          </CommandGroup>
+        </CommandList>
+      </Command>
+    </CommandDialog>
+  )
+}
+
+// Sidebar: mark, search and new run; navigation; the runs that need the
+// user; up to three working runs; usage and the user at the bottom.
+// Resting and ended runs live on the Runs page.
+export function Sidebar({ catalog, width }: { catalog?: Catalog; width: number }) {
+  const { data: runs } = useRuns()
+  const [location, navigate] = useLocation()
+  const [, params] = useRoute("/runs/:id")
+  const [searching, setSearching] = useState(false)
+  const sorted = (runs ?? []).slice().sort((a, b) => b.updated.localeCompare(a.updated))
+  const needs = sorted.filter((r) => bucket(r) === "needs-you")
+  const working = sorted.filter((r) => bucket(r) === "working")
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault()
+        setSearching((s) => !s)
+      }
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [])
+
+  const section = (path: string) => (path === "/" ? location === "/" : location.startsWith(path))
+
+  return (
+    <aside aria-label="Primary" style={{ width }} className="flex shrink-0 flex-col gap-4.5 overflow-y-auto bg-sidebar pt-3.5 pr-0.5 pb-2.5 pl-2.5 text-sidebar-foreground">
+      <div className="flex h-9 items-center gap-2 pl-2">
+        <Link href="/" aria-label="Home" className="inline-flex shrink-0 rounded-full">
+          <Mark />
+        </Link>
+        <button
+          type="button"
+          onClick={() => setSearching(true)}
+          className="flex h-8 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-full bg-sidebar-accent pr-2 pl-3 text-muted-foreground hover:text-sidebar-accent-foreground"
+        >
+          <MagnifyingGlassIcon weight="bold" className="size-3.5" />
+          <span className="flex-1 text-left">Search</span>
+          <Kbd>⌘K</Kbd>
+        </button>
+        <button
+          type="button"
+          aria-label="New run"
+          onClick={() => newRun(navigate)}
+          className="inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-primary text-primary-foreground hover:opacity-88"
+        >
+          <PlusIcon weight="bold" className="size-4" />
+        </button>
       </div>
-      <div className="space-y-0.5 px-2 pb-2">
-        {item("/", <LayoutDashboardIcon className="size-4" />, "Overview")}
-        {item("/hosts", <ServerIcon className="size-4" />, "Hosts",
-          offline > 0 && <span className="ml-auto rounded-full bg-red-500 px-1.5 font-medium text-[10px] text-white">{offline} offline</span>)}
-        {item("/settings", <SettingsIcon className="size-4" />, "Settings")}
-      </div>
-      <div className="px-4 pt-2 pb-1 font-medium text-muted-foreground text-xs">Runs</div>
-      {waiting > 0 && (
-        <div className="mx-3 mb-2 rounded-md bg-amber-100 px-3 py-1.5 text-amber-900 text-xs dark:bg-amber-950 dark:text-amber-200">
-          {waiting} {waiting === 1 ? "run needs" : "runs need"} an answer
+
+      <nav className="flex flex-col gap-0.5">
+        <NavLink href="/" label="Home" active={section("/")} icon={<HouseIcon weight="fill" className="size-4" />} />
+        <NavLink href="/runs" label="Runs" active={location === "/runs"} icon={<ListIcon weight="bold" className="size-4" />} />
+        <NavLink href="/settings" label="Settings" active={section("/settings")} icon={<SlidersHorizontalIcon weight="bold" className="size-4" />} />
+      </nav>
+
+      {needs.length > 0 && (
+        <div className="flex flex-col gap-0.5">
+          <div className="flex h-7 items-center gap-2 px-3">
+            <span className="flex-1 font-medium text-muted-foreground text-sm">Needs you</span>
+            <Count n={needs.length} />
+          </div>
+          {needs.map((r) => <RunLink key={r.id} run={r} active={params?.id === r.id} />)}
         </div>
       )}
-      <nav className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-        {error && <div className="p-2 text-destructive text-xs">{error}</div>}
-        {runs && runs.length === 0 && <div className="p-2 text-muted-foreground text-sm">No runs yet.</div>}
-        {sorted.map((r) => (
-          <Link key={r.id} href={`/runs/${r.id}`}
-            className={cn("block rounded-md px-2 py-2 hover:bg-sidebar-accent", params?.id === r.id && "bg-sidebar-accent")}>
-            <div className="truncate text-sm">{runTitle(r)}</div>
-            <div className="mt-1 flex items-center gap-2 text-muted-foreground text-xs">
-              <StateBadge state={r.state} className="h-5 px-1.5 text-[11px]" />
-              <span className="truncate">{r.owner} · {ago(r.updated)}</span>
+
+      <div className="flex flex-col gap-0.5">
+        {working.length > 0 && (
+          <>
+            <div className="flex h-7 items-center px-3">
+              <span className="font-medium text-muted-foreground text-sm">Working</span>
             </div>
-          </Link>
-        ))}
-      </nav>
-      <div className="space-y-2 border-t p-3">
-        <label className="block text-muted-foreground text-xs" htmlFor="owner">You are</label>
-        <Input id="owner" value={owner} placeholder="Your name" onChange={(e) => setOwner(e.target.value)} className="h-8" />
+            {working.slice(0, 3).map((r) => <RunLink key={r.id} run={r} active={params?.id === r.id} />)}
+          </>
+        )}
+        <Link href="/runs" className={cn(navRow, "font-normal")}>
+          <span className="w-4" />
+          <span className="flex-1">All runs</span>
+          <span className="text-xs tnum">{runs?.length ?? ""}</span>
+        </Link>
       </div>
+
+      <span className="flex-1" />
+      <Usage catalog={catalog} />
+      <UserMenu />
+      <Search open={searching} onOpenChange={setSearching} runs={sorted} />
     </aside>
   )
 }
