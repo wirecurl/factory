@@ -181,6 +181,9 @@ type TurnRequest struct {
 	// Kit replaces the agent's managed files when not null; an empty one
 	// removes them, so it is sent even when empty.
 	Kit map[string]string `json:"kit"`
+	// Advisor, with AdvisorSet, becomes the run's advisor; nil removes it.
+	Advisor    *event.Advisor `json:"advisor,omitempty"`
+	AdvisorSet bool           `json:"advisorSet,omitempty"`
 }
 
 func (h *Host) turn(w http.ResponseWriter, r *http.Request) {
@@ -204,6 +207,7 @@ func (h *Host) turn(w http.ResponseWriter, r *http.Request) {
 	}
 	o.Prompt, o.Images, o.Config, o.IdleTimeout, o.Keep = req.Prompt, req.Images, req.Config, req.IdleTimeout, req.Keep
 	o.Credential, o.Env, o.Profile, o.Roles, o.Kit = req.Credential, req.Env, req.Profile, req.Roles, req.Kit
+	o.Advisor, o.SetAdvisor = req.Advisor, req.AdvisorSet
 	if req.Owner != "" {
 		o.Owner = req.Owner
 	}

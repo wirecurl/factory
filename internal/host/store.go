@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -62,11 +63,17 @@ type Run struct {
 	// profile id, such as an advisor.
 	Roles map[string]string `json:"roles,omitempty"`
 	// Kit holds the files the agent gets as managed settings, by path.
-	Kit        map[string]string `json:"kit,omitempty"`
-	Created    time.Time         `json:"created"`
-	Updated    time.Time         `json:"updated"`
-	ExpiresAt  *time.Time        `json:"expiresAt,omitempty"`
-	ExpiredWhy string            `json:"expiredWhy,omitempty"`
+	Kit map[string]string `json:"kit,omitempty"`
+	// Advisor reviews the work after turns; AdvisorSession is its agent
+	// session, continued in every sandbox; Nits are its smaller notes,
+	// waiting for the next message from a person.
+	Advisor        *event.Advisor `json:"advisor,omitempty"`
+	AdvisorSession string         `json:"advisorSession,omitempty"`
+	Nits           []string       `json:"nits,omitempty"`
+	Created        time.Time      `json:"created"`
+	Updated        time.Time      `json:"updated"`
+	ExpiresAt      *time.Time     `json:"expiresAt,omitempty"`
+	ExpiredWhy     string         `json:"expiredWhy,omitempty"`
 }
 
 // copy returns the record with its own Config, so a caller can read it while
@@ -77,6 +84,12 @@ func (r *Run) copy() Run {
 	c.Env = maps.Clone(r.Env)
 	c.Roles = maps.Clone(r.Roles)
 	c.Kit = maps.Clone(r.Kit)
+	c.Nits = slices.Clone(r.Nits)
+	if r.Advisor != nil {
+		a := *r.Advisor
+		a.Config = maps.Clone(r.Advisor.Config)
+		c.Advisor = &a
+	}
 	return c
 }
 

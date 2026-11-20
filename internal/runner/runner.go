@@ -50,6 +50,8 @@ type session struct {
 	steering bool
 	images   bool // the agent accepts pictures in a prompt
 
+	adv *advisor // reads along when the run has one
+
 	mu       sync.Mutex
 	nextReq  int
 	requests map[string]*request
@@ -109,6 +111,8 @@ func Run(ctx context.Context, in io.Reader, out, errw io.Writer) error {
 	}
 	defer client.Close()
 	s := &session{ctx: ctx, em: em, client: client, requests: map[string]*request{}}
+	s.adv = &advisor{ctx: ctx, em: em, errw: errw, cwd: start.Cwd}
+	defer s.adv.close()
 
 	// While an existing session loads, the agent replays its history. Those
 	// events are already in the run's log, so they are dropped here.
@@ -294,6 +298,8 @@ func (s *session) serve(cmds <-chan event.Command) error {
 				s.cancel(&queue)
 			case "answer":
 				s.answer(c)
+			case "advise":
+				go s.adv.review(c)
 			case "config":
 				go func() {
 					for _, id := range configOrder(c.Config) {

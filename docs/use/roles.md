@@ -5,10 +5,6 @@ A role is what an agent is in a run. There are two:
 - **Worker**: does the work. Every run has one.
 - **Advisor**: reads along while the worker works and gives a second opinion, possibly with another model or provider.
 
-::: info The advisor is being built
-Advisor profiles, their settings and the choice per run are in place, so you can prepare them. Advisors do not join runs yet.
-:::
-
 ## Standing instructions
 
 Each role has instructions every agent of that role gets, before its profile's own. Read and change them at the top of each role's list under **Settings → Agent profiles**.
@@ -18,13 +14,17 @@ Each role has instructions every agent of that role gets, before its profile's o
 
 Factory's texts follow its updates until you change them; **Reset to Factory's text** brings them back.
 
-## How the advisor will work
+## How the advisor works
 
-- It gets the new part of the run's log after each turn (or when the work is done), including the worker's reasoning and tool calls.
-- It may only read; its rights deny editing.
-- Each note has a severity: **nit** (passed on at the next pause), **concern** (reaches the worker while it works; the worker decides), **blocker** (interrupts).
-- It stays quiet when the work is on track, never repeats itself, and does not restart a worker a person has stopped.
-- Its notes appear in the conversation as cards, with model and cost.
+- **When**: after each turn the worker finishes. With the cadence **end**, only after turns a person started, not after the ones the advisor started itself. A turn a person cancelled is not reviewed.
+- **What it reads**: everything since its last look, as text: messages, the worker's thinking, tool calls with the files they changed and the output of failed ones, plans, and how each turn ended. Because it reads text, the advisor's agent and model are independent of the worker's.
+- **Where**: in a second agent session in the same sandbox, so it can open files to check a point. It can only read: its tools are Read, Glob and Grep, and Factory turns down anything else it asks for. Its session continues across sandboxes, so it remembers what it already said.
+- **What it says**: up to three notes per round, each a **nit**, **concern** or **blocker**, or nothing when the work is on track. Strictness decides how much: *relaxed* leaves nits out, *strict* also comments on tests, naming and edge cases.
+- **What happens with the notes**:
+  - **Concerns and blockers** go to the worker at once, as a turn of their own, marked as coming from the advisor. The worker weighs them and may disagree. That turn's review starts no further turn, so the two cannot loop.
+  - **Nits** wait for the next message from a person and go along with it to the worker, without changing the message in the conversation.
+- **In the conversation**: a line while it reviews, then a card with its notes by severity, or a line that it has nothing to add.
+- **Credential**: the advisor uses the run's credential.
 
 ## Turning roles on and off
 

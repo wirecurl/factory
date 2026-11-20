@@ -34,6 +34,10 @@ const (
 	TurnCompleted   = "turn.completed"
 	TurnFailed      = "turn.failed"
 	Unknown         = "agent.unknown"
+	// The advisor: a second, read-only session that reviews the work.
+	AdvisorStarted = "advisor.started"
+	AdvisorNotes   = "advisor.notes"
+	AdvisorFailed  = "advisor.failed"
 )
 
 // Event is one entry in a run's append-only log. Seq is gapless per run and
@@ -200,4 +204,40 @@ type Command struct {
 	// ForwardKey, in start, lets the host reach the sandbox's ports through
 	// ForwardPort. Only the host knows it.
 	ForwardKey string `json:"forwardKey,omitempty"`
+	// Advisor, in advise, is who reviews; Text is what they read.
+	Advisor *Advisor `json:"advisor,omitempty"`
+}
+
+// Advisor is an advisor profile as a run uses it.
+type Advisor struct {
+	Profile string            `json:"profile"`
+	Name    string            `json:"name"`
+	Agent   []string          `json:"agent,omitempty"`
+	Config  map[string]string `json:"config,omitempty"`
+	// Instructions are the advisor role's standing text with the profile's
+	// own; they become the advisor's system prompt.
+	Instructions string `json:"instructions"`
+	// Cadence is "turn" (after every turn) or "end" (after turns a person
+	// started); Strictness is relaxed, normal or strict.
+	Cadence    string `json:"cadence,omitempty"`
+	Strictness string `json:"strictness,omitempty"`
+	// SessionID continues the advisor's earlier session.
+	SessionID string `json:"sessionId,omitempty"`
+}
+
+// Note is one piece of advice: nit, concern or blocker.
+type Note struct {
+	Severity string `json:"severity"`
+	Text     string `json:"text"`
+}
+
+// Notes is what the advisor said about a turn.
+type Notes struct {
+	Turn      int             `json:"turn"`
+	Notes     []Note          `json:"notes"`
+	Advisor   string          `json:"advisor"` // the profile's name
+	SessionID string          `json:"sessionId,omitempty"`
+	Usage     json.RawMessage `json:"usage,omitempty"`
+	// Text is the advisor's whole answer, for the record.
+	Text string `json:"text,omitempty"`
 }

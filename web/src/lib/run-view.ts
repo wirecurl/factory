@@ -30,6 +30,18 @@ export type Item =
       turn?: number
       time: string
       joined?: boolean
+      advisor?: boolean
+    }
+  // The advisor's review of a turn.
+  | {
+      kind: "advice"
+      key: string
+      turn: number
+      advisor?: string
+      state: "reviewing" | "done" | "failed"
+      notes: { severity: "nit" | "concern" | "blocker"; text: string }[]
+      message?: string
+      time: string
     }
   | { kind: "assistant"; key: string; text: string }
   | { kind: "thought"; key: string; text: string; done: boolean; started: string; last: string }
@@ -171,8 +183,26 @@ function step(prev: RunView, e: FactoryEvent): RunView {
         turn: d.turn,
         time: e.time,
         joined: v.openTurns.length > 1,
+        advisor: d.advisor,
       })
       break
+    case "advisor.started":
+      push({ kind: "advice", key, turn: d.turn, advisor: d.advisor, state: "reviewing", notes: [], time: e.time })
+      break
+    case "advisor.notes":
+    case "advisor.failed": {
+      const i = v.items.findLastIndex((it) => it.kind === "advice" && it.turn === d.turn && it.state === "reviewing")
+      const done = {
+        state: e.type === "advisor.notes" ? ("done" as const) : ("failed" as const),
+        notes: d.notes ?? [],
+        message: d.message,
+        advisor: d.advisor,
+        time: e.time,
+      }
+      if (i >= 0) v.items = replaceAt(v.items, i, { ...(v.items[i] as Extract<Item, { kind: "advice" }>), ...done, advisor: d.advisor ?? (v.items[i] as Extract<Item, { kind: "advice" }>).advisor })
+      else push({ kind: "advice", key, turn: d.turn, ...done })
+      break
+    }
     case "agent.message.delta":
       if (last?.kind === "assistant") {
         v.items = replaceAt(v.items, v.items.length - 1, { ...last, text: last.text + (d.text ?? "") })

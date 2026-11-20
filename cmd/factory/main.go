@@ -32,6 +32,7 @@ import (
 	"factory/internal/auth"
 	"factory/internal/certs"
 	"factory/internal/egress"
+	"factory/internal/event"
 	"factory/internal/fleet"
 	"factory/internal/host"
 	"factory/internal/inspect"
@@ -304,6 +305,19 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 			}
 		}
 		return library.Kit(in)
+	}
+	// An advisor gets its role's standing text and its profile's own as
+	// its system prompt, and reviews with the run's credential.
+	fl.Advisor = func(id string) *event.Advisor {
+		p, err := profiles.Pick(id, profile.Advisor)
+		if err != nil || p.Role != profile.Advisor {
+			return nil
+		}
+		text := lib.Role(profile.Advisor).Text
+		if p.Instructions != "" {
+			text += "\n\n" + p.Instructions
+		}
+		return &event.Advisor{Profile: p.ID, Name: p.Name, Config: p.Config, Instructions: text, Cadence: p.Cadence, Strictness: p.Strictness}
 	}
 	// The agent gets a placeholder in the variable its credential's kind
 	// uses; the exit puts in the real secret.

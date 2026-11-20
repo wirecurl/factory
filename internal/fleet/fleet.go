@@ -71,6 +71,8 @@ type Fleet struct {
 	// PreviewURL, when set, is the public address of a run's port. Hosts
 	// report ports without one; the server knows where it publishes them.
 	PreviewURL func(key string, port int) string
+	// Advisor makes an advisor profile into what a run's host needs.
+	Advisor func(profile string) *event.Advisor
 	// Credentials, when set, picks the credential a run's agent uses: the
 	// one with this id, or the default. It returns the credential's id and
 	// the placeholders the agent gets in the sandbox.

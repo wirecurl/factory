@@ -93,6 +93,14 @@ func fakeRunner() {
 				emit(event.TurnCompleted, map[string]any{"turn": n, "stopReason": "cancelled"})
 			}
 			hanging = nil
+		case "advise":
+			// The advisor objects once to work on a task that asks for it.
+			notes := []event.Note{}
+			if strings.Contains(c.Text, "please object") {
+				notes = append(notes, event.Note{Severity: "concern", Text: "the tests are missing"}, event.Note{Severity: "nit", Text: "name it better"})
+			}
+			emit(event.AdvisorStarted, map[string]any{"turn": c.Turn})
+			emit(event.AdvisorNotes, event.Notes{Turn: c.Turn, Notes: notes, Advisor: c.Advisor.Name, SessionID: "advisor-1"})
 		case "close":
 			return
 		}

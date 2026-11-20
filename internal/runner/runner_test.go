@@ -127,6 +127,9 @@ func fakeAgent() {
 			promptID = m.ID
 			promptN++
 			switch text {
+			case "review":
+				notify(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Looked at it.\n- **CONCERN:** the tests were not run\n  after the change.\nNIT: rename x"}}`)
+				finish("end_turn")
 			case "hang":
 			case "slow":
 				n := promptN
@@ -528,5 +531,34 @@ func TestRunnerRequiresStartFirst(t *testing.T) {
 	err := Run(context.Background(), strings.NewReader(`{"type":"prompt","text":"x"}`+"\n"), io.Discard, io.Discard)
 	if err == nil {
 		t.Fatal("a prompt before start was accepted")
+	}
+}
+
+func TestAdvisorReviewsInASessionOfItsOwn(t *testing.T) {
+	s := startSession(t, event.Command{})
+	s.until(event.SessionStarted)
+	s.send(event.Command{Type: "advise", Turn: 3, Text: "review", Advisor: &event.Advisor{Profile: "p1", Name: "Advisor", Agent: []string{os.Args[0]}, Instructions: "be brief"}})
+	got := s.until(event.AdvisorNotes)
+	var n event.Notes
+	_ = json.Unmarshal(got.Data, &n)
+	if n.Turn != 3 || n.Advisor != "Advisor" || n.SessionID == "" || len(n.Notes) != 2 ||
+		n.Notes[0] != (event.Note{Severity: "concern", Text: "the tests were not run\n  after the change."}) || n.Notes[1].Severity != "nit" {
+		t.Fatalf("notes = %s", got.Data)
+	}
+	// The advisor's own text is not the worker's.
+	for _, e := range s.close() {
+		if e.Type == event.MessageDelta && strings.Contains(string(e.Data), "Looked at it") {
+			t.Fatal("the advisor's answer appeared as the worker's message")
+		}
+	}
+}
+
+func TestParseNotes(t *testing.T) {
+	if n := ParseNotes("Nothing to add; the work is on track."); len(n) != 0 {
+		t.Fatalf("silence = %v", n)
+	}
+	n := ParseNotes("BLOCKER — this deletes prod data\nconcern: x\nnit: a\nnit: b\nnit: c\nnit: d")
+	if len(n) != maxNotes || n[0].Severity != "blocker" || n[0].Text != "this deletes prod data" {
+		t.Fatalf("notes = %v", n)
 	}
 }

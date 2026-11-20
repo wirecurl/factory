@@ -55,6 +55,11 @@ type TurnOptions struct {
 	// stored with the run and applied again in every new sandbox.
 	Config map[string]string
 	Out    io.Writer // optional mirror of the run's events from now on
+	// Advisor, with SetAdvisor, becomes the run's advisor; nil removes it.
+	// FromAdvisor marks a turn the advisor started with its notes.
+	Advisor     *event.Advisor
+	SetAdvisor  bool
+	FromAdvisor bool
 }
 
 // Manager owns the live sandboxes of this process. A sandbox serves any
@@ -124,6 +129,7 @@ type sandbox struct {
 	fwdKey  string
 	ip      string
 	touched time.Time
+	adv     advising
 }
 
 type turn struct {
@@ -198,6 +204,7 @@ func (sb *sandbox) record(e event.Event) {
 		_, _ = sb.mirror.Write(b)
 	}
 	sb.m.Store.changed(sb.run.ID)
+	sb.note(e)
 }
 
 func (sb *sandbox) send(c event.Command) {
@@ -312,6 +319,12 @@ func (m *Manager) Prompt(ctx context.Context, o TurnOptions) (Run, <-chan error,
 		sb.idleTimer.Stop()
 	}
 	sb.mirror = o.Out
+	if o.SetAdvisor {
+		run.Advisor = o.Advisor
+	}
+	if !o.FromAdvisor {
+		sb.adv.base = o
+	}
 	run.Turns++
 	if len(sb.open) == 0 {
 		run.State = StateRunning
@@ -331,8 +344,18 @@ func (m *Manager) Prompt(ctx context.Context, o TurnOptions) (Run, <-chan error,
 	if len(atts) > 0 {
 		msg["images"] = atts
 	}
+	text := o.Prompt
+	if o.FromAdvisor {
+		msg["advisor"] = true
+		if sb.adv.followUp == nil {
+			sb.adv.followUp = map[int]bool{}
+		}
+		sb.adv.followUp[t.n] = true
+	} else {
+		text = sb.withNitsLocked(text)
+	}
 	sb.record(event.New(event.UserMessage, msg))
-	sb.send(event.Command{Type: "prompt", Text: o.Prompt, Images: imgs, Turn: t.n})
+	sb.send(event.Command{Type: "prompt", Text: text, Images: imgs, Turn: t.n})
 	limit := o.MaxRuntime
 	if limit <= 0 {
 		limit = m.turnLimit()
@@ -516,6 +539,9 @@ func (m *Manager) SetRoles(runID string, roles map[string]string) (Run, error) {
 		sb.mu.Lock()
 		defer sb.mu.Unlock()
 		sb.run.Roles = maps.Clone(roles)
+		if roles["advisor"] == "" {
+			sb.run.Advisor = nil
+		}
 		return sb.run.copy(), m.Store.Save(sb.run)
 	}
 	run, err := m.Store.Load(runID)
@@ -523,6 +549,9 @@ func (m *Manager) SetRoles(runID string, roles map[string]string) (Run, error) {
 		return Run{}, err
 	}
 	run.Roles = maps.Clone(roles)
+	if roles["advisor"] == "" {
+		run.Advisor = nil
+	}
 	return run.copy(), m.Store.Save(run)
 }
 
@@ -769,6 +798,13 @@ func (sb *sandbox) handle(e event.Event) {
 		save = true
 	case event.PreviewPorts:
 		e.Data = sb.withURLs(e.Data)
+	case event.AdvisorNotes, event.AdvisorFailed:
+		sb.record(e)
+		sb.adviseDoneLocked(e)
+		if !sb.busy() && !sb.adv.busy {
+			sb.armIdleLocked(false)
+		}
+		return
 	case event.RequestResolved:
 		var d event.Resolved
 		_ = json.Unmarshal(e.Data, &d)
@@ -782,8 +818,9 @@ func (sb *sandbox) handle(e event.Event) {
 	sb.record(e)
 	if e.Type == event.TurnCompleted || e.Type == event.TurnFailed {
 		var d struct {
-			Turn    int    `json:"turn"`
-			Message string `json:"message"`
+			Turn       int    `json:"turn"`
+			Message    string `json:"message"`
+			StopReason string `json:"stopReason"`
 		}
 		_ = json.Unmarshal(e.Data, &d)
 		failure := ""
@@ -801,7 +838,12 @@ func (sb *sandbox) handle(e event.Event) {
 			if !sb.busy() {
 				sb.endBusyLocked(failure)
 				t.done <- err
-				sb.armIdleLocked(false)
+				if failure == "" {
+					sb.maybeAdviseLocked(d.Turn, d.StopReason)
+				}
+				if !sb.adv.busy {
+					sb.armIdleLocked(false)
+				}
 				return
 			}
 			if save {

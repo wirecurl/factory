@@ -408,7 +408,10 @@ Arbeitsstand, Zugangsdaten, Events, Vorschau und MCP-Anbindung in einem Stück.
    automatisch erzeugter Adresse.
 4. **Übersicht und Einstellungen (steht, 2026-11-20):** Startseite, Agentenprofile (je Rolle Agent, Optionen,
    Zugangsdaten; Standard je Rolle; Auswahl im Composer), Zugangsdaten und Netzwerk in der Oberfläche.
-5. **Advisor:** zweite Sitzung im Runner (Abschnitt 5.1), zuerst mit Claude, dann mit Codex.
+5. **Advisor (steht, 2026-11-21):** zweite, nur lesende Sitzung im Runner (Werkzeuge Read, Glob, Grep; Rollen-
+   und Profiltext als System-Prompt), nach jedem Zug mit dem Verlauf als Text. Bedenken und Blocker gehen als eigener
+   Zug an den Worker (einmal je Zug eines Menschen), Kleinigkeiten mit der nächsten Nachricht. Offen: Codex als
+   Advisor mit eigenem Zugang.
 6. **Zentrale und Hosts trennen** (Abschnitt 3.1). Steht seit 2026-11-20: eigene Verbindung mit Zertifikaten,
    Beitritt per Einmal-Befehl, Sperren, Live-Ansicht jeder Verbindung, Läufe und Event-Log zentral gespiegelt,
    Vorschau über die Zentrale, Einstellungen über die Oberfläche. Seit 2026-11-20 auch Zugangsdaten zentral mit

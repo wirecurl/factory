@@ -94,6 +94,14 @@ func (f *Fleet) lend(want, had string) (string, map[string]string, error) {
 	return f.Credentials(want)
 }
 
+// advisor is the run's advisor from its roles, nil for none.
+func (f *Fleet) advisor(roles map[string]string) *event.Advisor {
+	if f.Advisor == nil || roles["advisor"] == "" {
+		return nil
+	}
+	return f.Advisor(roles["advisor"])
+}
+
 // kit builds a run's managed files; nil leaves the host's as they are.
 func (f *Fleet) kit(profile string) map[string]string {
 	if f.Kit == nil {
@@ -116,6 +124,7 @@ func (f *Fleet) Start(ctx context.Context, hostID string, req hostapi.TurnReques
 		return host.Run{}, err
 	}
 	req.Kit = f.kit(req.Profile)
+	req.Advisor, req.AdvisorSet = f.advisor(req.Roles), true
 	id := host.NewRunID()
 	req.NewID = id
 	if _, _, err := f.Store.SaveUploads(id, req.Images); err != nil {
@@ -144,6 +153,7 @@ func (f *Fleet) Send(ctx context.Context, runID string, req hostapi.TurnRequest)
 	}
 	// Profile changes reach the run with its next sandbox.
 	req.Kit = f.kit(run.Profile)
+	req.Advisor, req.AdvisorSet = f.advisor(run.Roles), true
 	if _, _, err := f.Store.SaveUploads(runID, req.Images); err != nil {
 		return host.Run{}, err
 	}

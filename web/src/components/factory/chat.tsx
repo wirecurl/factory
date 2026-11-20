@@ -63,7 +63,50 @@ function Thought({ item }: { item: Extract<Item, { kind: "thought" }> }) {
   )
 }
 
+const severityStyle: Record<string, string> = {
+  blocker: "text-state-failed",
+  concern: "text-state-waiting",
+  nit: "text-muted-foreground",
+}
+
+// Advice is the advisor's review of a turn: nothing when the work is on
+// track, otherwise its notes by severity.
+function Advice({ item }: { item: Extract<Item, { kind: "advice" }> }) {
+  const who = item.advisor ?? "Advisor"
+  if (item.state === "reviewing") {
+    return (
+      <Line>
+        <StateGlyph state="running" size={12} label={false} /> {who} is reviewing turn {item.turn}
+      </Line>
+    )
+  }
+  if (item.state === "failed") return <Line>{who} could not review turn {item.turn}: {item.message} · {clock(item.time)}</Line>
+  if (item.notes.length === 0) return <Line>{who}: nothing to add to turn {item.turn} · {clock(item.time)}</Line>
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3 shadow-card">
+      <span className="text-muted-foreground text-xs">{who} on turn {item.turn} · {clock(item.time)}</span>
+      {item.notes.map((n, i) => (
+        <div key={i} className="flex gap-2.5 text-sm">
+          <span className={cn("w-16 shrink-0 font-medium text-xs uppercase leading-5 tracking-wide", severityStyle[n.severity])}>{n.severity}</span>
+          <p className="min-w-0 flex-1 whitespace-pre-wrap text-pretty">{n.text}</p>
+        </div>
+      ))}
+      <span className="text-muted-foreground text-xs">
+        {item.notes.some((n) => n.severity !== "nit") ? "Concerns and blockers went to the agent as a turn of their own; nits go with your next message." : "Nits go with your next message."}
+      </span>
+    </div>
+  )
+}
+
 function UserMessage({ item, run }: { item: Extract<Item, { kind: "user" }>; run: string }) {
+  if (item.advisor) {
+    return (
+      <div className="flex flex-col gap-1 border-l-2 pl-3 text-sm">
+        <span className="text-muted-foreground text-xs">{item.owner ?? "Advisor"} to the agent · {clock(item.time)}</span>
+        <p className="whitespace-pre-wrap text-pretty text-muted-foreground">{item.text}</p>
+      </div>
+    )
+  }
   return (
     <div className="flex max-w-[84%] flex-col items-end gap-1.5 self-end">
       {item.images && item.images.length > 0 && (
@@ -162,6 +205,8 @@ function ChatItem({ item, run, animating }: { item: Item; run: string; animating
       return <Thought item={item} />
     case "plan":
       return <Plan entries={item.entries} />
+    case "advice":
+      return <Advice item={item} />
     case "notice":
       return <Line strong={item.tone !== "info"}>{item.text} · {clock(item.time)}</Line>
     case "turn":

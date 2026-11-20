@@ -496,3 +496,58 @@ func TestPortsArePublishedUnderTheRunsKey(t *testing.T) {
 		t.Fatalf("dial while asleep: %v", err)
 	}
 }
+
+func TestAdvisorReviewsAndFollowsUpOnce(t *testing.T) {
+	m, _ := newTestManager(t, awake(DefaultSettings()))
+	o := newRun("ada")
+	o.Advisor, o.SetAdvisor = &event.Advisor{Profile: "p1", Name: "Advisor"}, true
+	run, err := prompt(t, m, o, "please object")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The concern starts a turn of its own; reviewing that one starts no
+	// further turn.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		types := eventTypes(readEvents(t, m.Store, run.ID))
+		if count(types, event.AdvisorNotes) == 2 && count(types, event.TurnCompleted) == 2 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("events = %v", types)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	var follow map[string]any
+	for _, e := range readEvents(t, m.Store, run.ID) {
+		if e.Type == event.UserMessage && strings.Contains(string(e.Data), `"advisor":true`) {
+			_ = json.Unmarshal(e.Data, &follow)
+		}
+	}
+	if follow == nil || follow["owner"] != "Advisor" || !strings.Contains(follow["text"].(string), "CONCERN: the tests are missing") {
+		t.Fatalf("follow-up = %v", follow)
+	}
+	stored, _ := m.Store.Load(run.ID)
+	if stored.AdvisorSession != "advisor-1" || len(stored.Nits) != 1 || stored.Turns != 2 {
+		t.Fatalf("run = %+v", stored)
+	}
+	// The nit goes with the person's next message, and only to the agent.
+	if _, err := prompt(t, m, TurnOptions{RunID: run.ID}, "next"); err != nil {
+		t.Fatal(err)
+	}
+	var agentSaw, logged string
+	for _, e := range readEvents(t, m.Store, run.ID) {
+		if e.Type == event.MessageDelta {
+			agentSaw = string(e.Data)
+		}
+		if e.Type == event.UserMessage {
+			logged = string(e.Data)
+		}
+	}
+	if !strings.Contains(agentSaw, "name it better") || strings.Contains(logged, "name it better") {
+		t.Fatalf("agent saw %s; log has %s", agentSaw, logged)
+	}
+	if stored, _ := m.Store.Load(run.ID); len(stored.Nits) != 0 {
+		t.Fatalf("nits left: %v", stored.Nits)
+	}
+}
