@@ -1,0 +1,256 @@
+package hostapi
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"time"
+
+	"factory/internal/event"
+	"factory/internal/host"
+)
+
+// Client calls one host. Errors that mean something keep their sentinel:
+// host.ErrNotBusy, host.ErrNoRequest, host.ErrNoPreview, host.ErrAsleep and
+// *host.PortError.
+type Client struct {
+	HTTP *http.Client
+	Host string // only for messages
+}
+
+// RemoteError is a host's answer that is not one of the known sentinels.
+type RemoteError struct {
+	Status int
+	Code   string
+	Msg    string
+}
+
+func (e *RemoteError) Error() string { return e.Msg }
+
+func (c *Client) do(ctx context.Context, method, path string, body, out any) error {
+	var rd io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		rd = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, "http://host"+path, rd)
+	if err != nil {
+		return err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	res, err := c.HTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode >= 300 {
+		return readError(res)
+	}
+	if out == nil {
+		_, _ = io.Copy(io.Discard, res.Body)
+		return nil
+	}
+	if raw, ok := out.(*[]byte); ok {
+		*raw, err = io.ReadAll(res.Body)
+		return err
+	}
+	return json.NewDecoder(res.Body).Decode(out)
+}
+
+func readError(res *http.Response) error {
+	var e apiError
+	b, _ := io.ReadAll(io.LimitReader(res.Body, 1<<16))
+	if json.Unmarshal(b, &e) != nil || e.Error == "" {
+		e.Error = fmt.Sprintf("host answered %s", res.Status)
+	}
+	switch e.Code {
+	case CodeNotBusy:
+		return host.ErrNotBusy
+	case CodeNoRequest:
+		return host.ErrNoRequest
+	case CodeNoPreview:
+		return host.ErrNoPreview
+	case CodeAsleep:
+		return host.ErrAsleep
+	case CodePort:
+		return &host.PortError{Msg: e.Error}
+	}
+	return &RemoteError{Status: res.StatusCode, Code: e.Code, Msg: e.Error}
+}
+
+func runPath(id string, rest string) string { return "/v1/runs/" + url.PathEscape(id) + rest }
+
+func (c *Client) Info(ctx context.Context) (Info, error) {
+	var in Info
+	return in, c.do(ctx, "GET", "/v1/info", nil, &in)
+}
+
+func (c *Client) PutSettings(ctx context.Context, s host.Settings) error {
+	return c.do(ctx, "PUT", "/v1/settings", s, nil)
+}
+
+func (c *Client) Turn(ctx context.Context, id string, req TurnRequest) (host.Run, error) {
+	var run host.Run
+	return run, c.do(ctx, "POST", runPath(id, "/turns"), req, &run)
+}
+
+func (c *Client) Cancel(ctx context.Context, id string) error {
+	return c.do(ctx, "POST", runPath(id, "/cancel"), nil, nil)
+}
+
+func (c *Client) Answer(ctx context.Context, id, request string, a event.Answer, by string) error {
+	return c.do(ctx, "POST", runPath(id, "/requests/"+url.PathEscape(request)), AnswerRequest{Answer: a, By: by}, nil)
+}
+
+func (c *Client) SetConfig(ctx context.Context, id string, cfg map[string]string) (host.Run, error) {
+	var run host.Run
+	return run, c.do(ctx, "PUT", runPath(id, "/config"), cfg, &run)
+}
+
+func (c *Client) Update(ctx context.Context, id string, req UpdateRequest) (host.Run, error) {
+	var run host.Run
+	return run, c.do(ctx, "PATCH", runPath(id, ""), req, &run)
+}
+
+func (c *Client) Delete(ctx context.Context, id string) (host.Run, error) {
+	var run host.Run
+	return run, c.do(ctx, "DELETE", runPath(id, ""), nil, &run)
+}
+
+func (c *Client) Wake(ctx context.Context, id string) (host.Run, error) {
+	var run host.Run
+	return run, c.do(ctx, "POST", runPath(id, "/sandbox"), nil, &run)
+}
+
+func (c *Client) Sleep(ctx context.Context, id, reason string) error {
+	return c.do(ctx, "DELETE", runPath(id, "/sandbox?reason="+url.QueryEscape(reason)), nil, nil)
+}
+
+func (c *Client) Inspect(ctx context.Context, id string, args ...string) ([]byte, error) {
+	var out []byte
+	return out, c.do(ctx, "POST", runPath(id, "/inspect"), args, &out)
+}
+
+func (c *Client) GC(ctx context.Context, dryRun bool) ([]host.Action, error) {
+	var out []host.Action
+	q := ""
+	if dryRun {
+		q = "?dryRun=1"
+	}
+	return out, c.do(ctx, "POST", "/v1/gc"+q, nil, &out)
+}
+
+// Dial opens a connection to a port in one of the host's sandboxes.
+func (c *Client) Dial(ctx context.Context, key string, port int) (net.Conn, error) {
+	pr, pw := io.Pipe()
+	// The connection outlives the dial; only the dial itself is bounded by ctx.
+	req, err := http.NewRequestWithContext(context.WithoutCancel(ctx), "POST", "http://host/v1/dial/"+url.PathEscape(key)+"/"+strconv.Itoa(port), pr)
+	if err != nil {
+		return nil, err
+	}
+	type result struct {
+		res *http.Response
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		res, err := c.HTTP.Do(req)
+		done <- result{res, err}
+	}()
+	var r result
+	select {
+	case r = <-done:
+	case <-ctx.Done():
+		pw.CloseWithError(ctx.Err())
+		go func() {
+			if r := <-done; r.res != nil {
+				r.res.Body.Close()
+			}
+		}()
+		return nil, ctx.Err()
+	}
+	if r.err != nil {
+		pw.Close()
+		return nil, r.err
+	}
+	if r.res.StatusCode != http.StatusOK {
+		defer r.res.Body.Close()
+		pw.Close()
+		return nil, readError(r.res)
+	}
+	return &streamConn{r: r.res.Body, w: pw}, nil
+}
+
+// streamConn is a connection made of a request body and a response body.
+type streamConn struct {
+	r io.ReadCloser
+	w *io.PipeWriter
+}
+
+func (s *streamConn) Read(p []byte) (int, error)  { return s.r.Read(p) }
+func (s *streamConn) Write(p []byte) (int, error) { return s.w.Write(p) }
+func (s *streamConn) Close() error {
+	s.w.Close()
+	return s.r.Close()
+}
+func (s *streamConn) CloseWrite() error                { return s.w.Close() }
+func (s *streamConn) LocalAddr() net.Addr              { return streamAddr{} }
+func (s *streamConn) RemoteAddr() net.Addr             { return streamAddr{} }
+func (s *streamConn) SetDeadline(time.Time) error      { return nil }
+func (s *streamConn) SetReadDeadline(time.Time) error  { return nil }
+func (s *streamConn) SetWriteDeadline(time.Time) error { return nil }
+
+type streamAddr struct{}
+
+func (streamAddr) Network() string { return "factory-link" }
+func (streamAddr) String() string  { return "sandbox" }
+
+// Sync follows the host's runs and events. It calls fn for each item until
+// the stream ends or fn fails.
+func (c *Client) Sync(ctx context.Context, have map[string]int64, fn func(SyncItem) error) error {
+	b, _ := json.Marshal(SyncRequest{Have: have})
+	req, err := http.NewRequestWithContext(ctx, "POST", "http://host/v1/sync", bytes.NewReader(b))
+	if err != nil {
+		return err
+	}
+	res, err := c.HTTP.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return readError(res)
+	}
+	br := bufio.NewReaderSize(res.Body, 1<<20)
+	for {
+		line, err := br.ReadBytes('\n')
+		if len(line) > 1 {
+			var item SyncItem
+			if jerr := json.Unmarshal(line, &item); jerr != nil {
+				return fmt.Errorf("sync: %w", jerr)
+			}
+			if ferr := fn(item); ferr != nil {
+				return ferr
+			}
+		}
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return errors.New("the host ended the sync")
+			}
+			return err
+		}
+	}
+}

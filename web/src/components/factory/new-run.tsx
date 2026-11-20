@@ -1,8 +1,11 @@
+import { useState } from "react"
 import { toast } from "sonner"
 import { useLocation } from "wouter"
 
 import type { Catalog } from "@/lib/api"
 import { api } from "@/lib/api"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { useHosts } from "@/hooks/use-hosts"
 import { useOwner } from "@/hooks/use-run"
 
 import { Composer } from "./composer"
@@ -12,6 +15,9 @@ export function NewRun({ catalog }: { catalog?: Catalog }) {
   const [, navigate] = useLocation()
   const [owner] = useOwner()
   const config = useConfigChoices(catalog?.options ?? [], undefined)
+  const { snapshot } = useHosts()
+  const hosts = (snapshot?.hosts ?? []).filter((h) => !h.removed)
+  const [host, setHost] = useState("auto")
   // What is shown is what the run gets: the host's last values, or what was
   // picked here. A new session would otherwise start with the agent's
   // defaults.
@@ -33,7 +39,7 @@ export function NewRun({ catalog }: { catalog?: Catalog }) {
           disabled={!owner}
           onSubmit={async (prompt, images) => {
             try {
-              const run = await api.start({ prompt, images, owner, config: chosen() })
+              const run = await api.start({ prompt, images, owner, config: chosen(), host: host === "auto" ? undefined : host })
               navigate(`/runs/${run.id}`)
             } catch (e: any) {
               toast.error(e.message)
@@ -42,6 +48,22 @@ export function NewRun({ catalog }: { catalog?: Catalog }) {
           }}
           onConfig={config.set}
         />
+        {hosts.length > 1 && (
+          <div className="flex items-center gap-2 text-sm">
+            <span className="text-muted-foreground">Run on</span>
+            <Select value={host} onValueChange={setHost}>
+              <SelectTrigger className="h-8 w-64 text-xs"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="auto">Any host (the least busy)</SelectItem>
+                {hosts.map((h) => (
+                  <SelectItem key={h.id} value={h.id} disabled={!h.connected}>
+                    {h.name}{h.connected ? ` · ${h.info?.sandboxes ?? 0} awake` : " · offline"}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
         {!catalog?.options.length && (
           <p className="text-muted-foreground text-xs">
             Model and mode can be chosen once the host has started its first sandbox.

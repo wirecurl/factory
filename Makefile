@@ -8,8 +8,10 @@ all: ui factory
 ui:
 	cd web && npm ci && npm run build
 
+VERSION ?= $(shell git describe --always --dirty 2>/dev/null || echo dev)
+
 factory:
-	CGO_ENABLED=0 go build -o bin/factory ./cmd/factory
+	CGO_ENABLED=0 go build -ldflags "-X main.buildVersion=$(VERSION)" -o bin/factory ./cmd/factory
 
 test:
 	go vet ./...

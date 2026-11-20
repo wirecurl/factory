@@ -15,6 +15,7 @@ export interface Run {
   keep: string
   idleTimeout?: string
   config?: Record<string, string>
+  host?: string
   created: string
   updated: string
   expiresAt?: string
@@ -179,6 +180,125 @@ export interface GCAction {
   error?: string
 }
 
+export interface ConnStatus {
+  kind: "control" | "data"
+  remote: string
+  since: string
+  tlsVersion: string
+  cipher: string
+  certSerial: string
+  certExpires: string
+  hostVersion: string
+  rttMillis: number
+  lastPing: string
+  pingFailures: number
+  bytesIn: number
+  bytesOut: number
+  streamsActive: number
+  maxStreams: number
+}
+
+export interface SyncStatus {
+  state: "off" | "starting" | "live" | "retrying"
+  since: string
+  runs: number
+  events: number
+  lastEvent?: string
+  lastTick?: string
+  lastError?: string
+}
+
+export interface DialState {
+  kind: string
+  state: "connecting" | "connected" | "waiting"
+  since: string
+  attempts: number
+  lastError?: string
+  nextAttempt?: string
+}
+
+export interface HostInfo {
+  name: string
+  version: string
+  os: string
+  arch: string
+  cpus: number
+  memTotal: number
+  memFree: number
+  diskFree: number
+  diskTotal: number
+  load1: number
+  docker: string
+  runtime: string
+  image: string
+  imageReady: boolean
+  sandboxes: number
+  runs: number
+  started: string
+  time: string
+  errors?: string[]
+  extra?: { link?: DialState[] }
+}
+
+export interface HostView {
+  id: string
+  name: string
+  local?: boolean
+  created: string
+  certSerial: string
+  certFingerprint: string
+  certExpires: string
+  removed?: string
+  removedWhy?: string
+  lastSeen?: string
+  connected: boolean
+  conns: ConnStatus[]
+  sync: SyncStatus
+  info?: HostInfo
+  infoAt?: string
+  infoError?: string
+  runs: number
+}
+
+export interface LinkEvent {
+  time: string
+  host?: string
+  kind?: string
+  what: string
+  detail?: string
+}
+
+export interface HostsSnapshot {
+  time: string
+  hosts: HostView[]
+  log: LinkEvent[]
+}
+
+export interface JoinToken {
+  hash: string
+  name: string
+  created: string
+  expires: string
+  usedBy?: string
+  used?: string
+}
+
+export interface ServerInfo {
+  version: string
+  apiAddr: string
+  linkListen: string
+  caFingerprint: string
+  previewAddr?: string
+  dataDir: string
+  binarySum: string
+}
+
+export interface ServerConfig {
+  linkPublic: string
+  previewDomain: string
+  previewScheme: "http" | "https"
+}
+
 export class APIError extends Error {
   status: number
   constructor(status: number, message: string) {
@@ -214,7 +334,7 @@ export const api = {
   agent: () => call<Catalog>("GET", "/api/agent"),
   runs: () => call<Run[]>("GET", "/api/runs"),
   run: (id: string) => call<Run>("GET", run(id)),
-  start: (body: { prompt: string; images?: ImageUpload[]; owner: string; config?: Record<string, string> }) =>
+  start: (body: { prompt: string; images?: ImageUpload[]; owner: string; host?: string; config?: Record<string, string> }) =>
     call<Run>("POST", "/api/runs", body),
   send: (id: string, prompt: string, owner: string, images?: ImageUpload[]) =>
     call<Run>("POST", `${run(id)}/turns`, { prompt, owner, images }),
@@ -233,7 +353,16 @@ export const api = {
   settings: () => call<Settings>("GET", "/api/settings"),
   saveSettings: (s: Partial<Settings>) => call<Settings>("PUT", "/api/settings", s),
   gc: (dryRun: boolean) => call<GCAction[]>("POST", `/api/gc${dryRun ? "?dryRun=1" : ""}`),
+  hosts: () => call<HostView[]>("GET", "/api/hosts"),
+  hostLog: (host?: string) => call<LinkEvent[]>("GET", `/api/hosts/log${host ? `?host=${encodeURIComponent(host)}` : ""}`),
+  tokens: () => call<JoinToken[]>("GET", "/api/hosts/tokens"),
+  newToken: (name: string) => call<{ token: JoinToken; command: string; server: string }>("POST", "/api/hosts/tokens", { name }),
+  revokeToken: (hash: string) => call<void>("DELETE", `/api/hosts/tokens/${hash}`),
+  removeHost: (id: string) => call<void>("DELETE", `/api/hosts/${encodeURIComponent(id)}`),
+  server: () => call<{ info: ServerInfo; config: ServerConfig }>("GET", "/api/server"),
+  saveServerConfig: (c: ServerConfig) => call<{ info: ServerInfo; config: ServerConfig }>("PUT", "/api/server/config", c),
 }
 
 export const eventsURL = (id: string) => `${run(id)}/events`
+export const hostsStreamURL = "/api/hosts/stream"
 export const attachmentURL = (id: string, name: string) => `${run(id)}/attachments/${encodeURIComponent(name)}`

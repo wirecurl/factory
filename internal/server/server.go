@@ -25,7 +25,10 @@ import (
 	"time"
 
 	"factory/internal/event"
+	"factory/internal/fleet"
 	"factory/internal/host"
+	"factory/internal/hostapi"
+	"factory/internal/link"
 )
 
 // The web interface is built from web/ into ui/dist (make ui). Without a
@@ -48,13 +51,26 @@ const (
 )
 
 type Server struct {
-	Manager  *host.Manager
-	Store    host.Store
-	Defaults host.TurnOptions // image, runtime, credentials, limits for new turns
-	GC       host.GCOptions
-	// Ctx bounds every turn the server starts. Turns outlive the HTTP
-	// request that started them.
+	Fleet *fleet.Fleet
+	Store host.Store // the central copy of runs and events
+	// Ctx ends the server's streams on shutdown.
 	Ctx context.Context
+	// Config holds what can change while the server runs.
+	Config *ConfigStore
+	// Info describes the server for the settings page.
+	Info ServerInfo
+}
+
+// ServerInfo is what the settings page shows about the server's setup that
+// comes from the command line.
+type ServerInfo struct {
+	Version       string `json:"version"`
+	APIAddr       string `json:"apiAddr"`
+	LinkListen    string `json:"linkListen"`
+	CAFingerprint string `json:"caFingerprint"`
+	PreviewAddr   string `json:"previewAddr,omitempty"`
+	DataDir       string `json:"dataDir"`
+	BinarySum     string `json:"binarySum"`
 }
 
 func (s *Server) Handler() http.Handler {
@@ -81,7 +97,31 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/settings", s.putSettings)
 	mux.HandleFunc("GET /api/runs/{id}/events", s.streamEvents)
 	mux.HandleFunc("POST /api/gc", s.runGC)
+	mux.HandleFunc("GET /api/server", s.getServer)
+	mux.HandleFunc("PUT /api/server/config", s.putConfigServer)
+	mux.HandleFunc("GET /api/hosts", s.listHosts)
+	mux.HandleFunc("GET /api/hosts/stream", s.streamHosts)
+	mux.HandleFunc("GET /api/hosts/log", s.hostLog)
+	mux.HandleFunc("GET /api/hosts/tokens", s.listTokens)
+	mux.HandleFunc("POST /api/hosts/tokens", s.newToken)
+	mux.HandleFunc("DELETE /api/hosts/tokens/{hash}", s.revokeToken)
+	mux.HandleFunc("DELETE /api/hosts/{id}", s.removeHost)
 	return mux
+}
+
+// status maps an error from the fleet or a host to an HTTP status.
+func status(err error) int {
+	var off *fleet.OfflineError
+	var re *hostapi.RemoteError
+	switch {
+	case errors.Is(err, fleet.ErrNoRun), errors.Is(err, host.ErrNoRequest):
+		return http.StatusNotFound
+	case errors.As(err, &off), errors.Is(err, fleet.ErrNoHost), errors.Is(err, link.ErrOffline):
+		return http.StatusServiceUnavailable
+	case errors.As(err, &re) && re.Status == http.StatusBadRequest:
+		return http.StatusBadRequest
+	}
+	return http.StatusConflict
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -114,6 +154,7 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		Prompt      string            `json:"prompt"`
 		Images      []imageUpload     `json:"images"`
 		Owner       string            `json:"owner"`
+		Host        string            `json:"host"`
 		IdleTimeout *string           `json:"idleTimeout"`
 		Keep        *string           `json:"keep"`
 		Config      map[string]string `json:"config"`
@@ -128,39 +169,37 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "body must be JSON with a prompt or pictures")
 		return
 	}
-	o := s.Defaults
-	o.Prompt = body.Prompt
-	o.Config = body.Config
-	if o.Images, err = decodeImages(body.Images); err != nil {
+	req := hostapi.TurnRequest{Prompt: body.Prompt, Config: body.Config, Owner: body.Owner}
+	if req.Images, err = decodeImages(body.Images); err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if id := r.PathValue("id"); id != "" {
-		if !runIDPattern.MatchString(id) {
-			fail(w, http.StatusBadRequest, "invalid run id")
-			return
-		}
-		o.RunID = id
-	} else if body.Owner == "" {
+	id := r.PathValue("id")
+	if id != "" && !runIDPattern.MatchString(id) {
+		fail(w, http.StatusBadRequest, "invalid run id")
+		return
+	}
+	if id == "" && body.Owner == "" {
 		fail(w, http.StatusBadRequest, "a new run needs an owner: the person who triggers it")
 		return
 	}
-	if body.Owner != "" {
-		o.Owner = body.Owner
-	}
-
-	if _, o.IdleTimeout, err = optionalDuration(body.IdleTimeout); err != nil {
+	if _, req.IdleTimeout, err = optionalDuration(body.IdleTimeout); err != nil {
 		fail(w, http.StatusBadRequest, "idleTimeout: "+err.Error())
 		return
 	}
-	if _, o.Keep, err = optionalDuration(body.Keep); err != nil {
+	if _, req.Keep, err = optionalDuration(body.Keep); err != nil {
 		fail(w, http.StatusBadRequest, "keep: "+err.Error())
 		return
 	}
 	// The turn outlives this request; its outcome is in the event stream.
-	run, _, perr := s.Manager.Prompt(s.Ctx, o)
-	if err = perr; err != nil {
-		fail(w, http.StatusConflict, err.Error())
+	var run host.Run
+	if id == "" {
+		run, err = s.Fleet.Start(r.Context(), body.Host, req)
+	} else {
+		run, err = s.Fleet.Send(r.Context(), id, req)
+	}
+	if err != nil {
+		fail(w, status(err), err.Error())
 		return
 	}
 	writeJSON(w, http.StatusAccepted, run)
@@ -241,7 +280,10 @@ func (s *Server) stopSandbox(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "invalid run id")
 		return
 	}
-	s.Manager.Stop(id, "stopped by request")
+	if err := s.Fleet.Sleep(r.Context(), id); err != nil {
+		fail(w, status(err), err.Error())
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -326,23 +368,19 @@ func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) runGC(w http.ResponseWriter, r *http.Request) {
-	o := s.GC
-	o.DryRun = r.URL.Query().Get("dryRun") != ""
-	actions, err := host.GC(r.Context(), s.Store, o)
-	if err != nil {
+	actions, err := s.Fleet.GC(r.Context(), r.URL.Query().Get("dryRun") != "")
+	if err != nil && len(actions) == 0 {
 		fail(w, http.StatusInternalServerError, err.Error())
 		return
-	}
-	if actions == nil {
-		actions = []host.Action{}
 	}
 	writeJSON(w, http.StatusOK, actions)
 }
 
-// RunGCLoop cleans up at start and then at every interval until Ctx ends.
+// RunGCLoop cleans up on every host at start and then at every interval
+// until Ctx ends.
 func (s *Server) RunGCLoop(interval time.Duration) {
 	for {
-		actions, err := host.GC(s.Ctx, s.Store, s.GC)
+		actions, err := s.Fleet.GC(s.Ctx, false)
 		if err != nil {
 			log.Printf("gc: %v", err)
 		}
@@ -409,9 +447,9 @@ func (s *Server) updateRun(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "keep: "+err.Error())
 		return
 	}
-	run, err := s.Manager.Update(id, setIdle, idle, keep)
+	run, err := s.Fleet.Update(r.Context(), id, hostapi.UpdateRequest{SetIdle: setIdle, IdleTimeout: idle, Keep: keep})
 	if err != nil {
-		fail(w, http.StatusConflict, err.Error())
+		fail(w, status(err), err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, run)
@@ -422,9 +460,9 @@ func (s *Server) deleteRun(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	run, err := s.Manager.Delete(r.Context(), id)
+	run, err := s.Fleet.Delete(r.Context(), id)
 	if err != nil {
-		fail(w, http.StatusConflict, err.Error())
+		fail(w, status(err), err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, run)
@@ -436,11 +474,9 @@ func (s *Server) wakeSandbox(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	o := s.Defaults
-	o.RunID = id
-	run, err := s.Manager.Wake(s.Ctx, o)
+	run, err := s.Fleet.Wake(r.Context(), id)
 	if err != nil {
-		fail(w, http.StatusConflict, err.Error())
+		fail(w, status(err), err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, run)
@@ -459,9 +495,14 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := s.Store.SaveSettings(set); err != nil {
+	if err := set.Validate(); err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	if err := s.Fleet.SaveSettings(r.Context(), set); err != nil {
+		// Stored, but not every host has it yet; a host gets the settings
+		// again when it connects.
+		log.Printf("settings: %v", err)
 	}
 	writeJSON(w, http.StatusOK, set)
 }
@@ -489,8 +530,8 @@ func (s *Server) cancelTurn(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := s.Manager.Cancel(id); err != nil {
-		fail(w, http.StatusConflict, err.Error())
+	if err := s.Fleet.Cancel(r.Context(), id); err != nil {
+		fail(w, status(err), err.Error())
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
@@ -512,15 +553,11 @@ func (s *Server) answerRequest(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "body must be JSON")
 		return
 	}
-	err := s.Manager.Answer(id, r.PathValue("req"), body.Answer, body.By)
-	switch {
-	case errors.Is(err, host.ErrNoRequest):
-		fail(w, http.StatusNotFound, err.Error())
-	case err != nil:
-		fail(w, http.StatusBadRequest, err.Error())
-	default:
-		w.WriteHeader(http.StatusAccepted)
+	if err := s.Fleet.Answer(r.Context(), id, r.PathValue("req"), body.Answer, body.By); err != nil {
+		fail(w, status(err), err.Error())
+		return
 	}
+	w.WriteHeader(http.StatusAccepted)
 }
 
 // putConfig sets agent options of a run, such as {"model": "opus"}. The
@@ -536,9 +573,9 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "body must be a JSON object of option ids and values")
 		return
 	}
-	run, err := s.Manager.SetConfig(id, body)
+	run, err := s.Fleet.SetConfig(r.Context(), id, body)
 	if err != nil {
-		fail(w, http.StatusConflict, err.Error())
+		fail(w, status(err), err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, run)
@@ -553,13 +590,13 @@ func (s *Server) inspect(w http.ResponseWriter, r *http.Request, args ...string)
 		fail(w, http.StatusNotFound, "no such run")
 		return
 	}
-	out, err := s.Manager.Inspect(r.Context(), id, args...)
+	out, err := s.Fleet.Inspect(r.Context(), id, args...)
 	if err != nil {
 		msg := err.Error()
 		if i := strings.LastIndex(msg, "factory: "); i >= 0 {
 			msg = msg[i+len("factory: "):] // the sandbox's own message, without the docker wrapping
 		}
-		fail(w, http.StatusConflict, msg)
+		fail(w, status(err), msg)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

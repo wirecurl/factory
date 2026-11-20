@@ -1,0 +1,250 @@
+package fleet
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"sort"
+
+	"factory/internal/event"
+	"factory/internal/host"
+	"factory/internal/hostapi"
+)
+
+// Errors of the routing itself.
+var (
+	ErrNoRun  = errors.New("no such run")
+	ErrNoHost = errors.New("no host is connected")
+)
+
+// OfflineError means the host a run lives on is not connected.
+type OfflineError struct{ Host string }
+
+func (e *OfflineError) Error() string {
+	return fmt.Sprintf("the run's host %s is not connected; its work state is there", e.Host)
+}
+
+// hostOf finds the connected host a run lives on.
+func (f *Fleet) hostOf(runID string) (*hostapi.Client, *host.Run, error) {
+	run, err := f.Store.Load(runID)
+	if err != nil {
+		return nil, nil, ErrNoRun
+	}
+	f.mu.Lock()
+	h := f.hosts[run.Host]
+	f.mu.Unlock()
+	switch {
+	case run.Host == "" || h == nil:
+		return nil, run, fmt.Errorf("run %s has no known host", runID)
+	case h.Removed != nil:
+		return nil, run, fmt.Errorf("the run's host %s was removed", h.Name)
+	case !f.Hub.Connected(run.Host):
+		return nil, run, &OfflineError{Host: h.Name}
+	}
+	return f.Client(run.Host), run, nil
+}
+
+// pick chooses the host for a new run: the one asked for, or the connected
+// host with the fewest awake sandboxes.
+func (f *Fleet) pick(want string) (string, error) {
+	views := f.Hosts()
+	if want != "" {
+		for _, v := range views {
+			if v.ID == want || v.Name == want {
+				if v.Removed != nil {
+					return "", fmt.Errorf("host %s was removed", v.Name)
+				}
+				if !v.Connected {
+					return "", fmt.Errorf("host %s is not connected", v.Name)
+				}
+				return v.ID, nil
+			}
+		}
+		return "", fmt.Errorf("no host %q", want)
+	}
+	var ok []HostView
+	for _, v := range views {
+		if v.Connected && v.Removed == nil {
+			ok = append(ok, v)
+		}
+	}
+	if len(ok) == 0 {
+		return "", ErrNoHost
+	}
+	load := func(v HostView) int {
+		if v.Info == nil {
+			return 1 << 20
+		}
+		return v.Info.Sandboxes
+	}
+	sort.SliceStable(ok, func(i, j int) bool { return load(ok[i]) < load(ok[j]) })
+	return ok[0].ID, nil
+}
+
+// Start begins a new run on a host.
+func (f *Fleet) Start(ctx context.Context, hostID string, req hostapi.TurnRequest) (host.Run, error) {
+	hid, err := f.pick(hostID)
+	if err != nil {
+		return host.Run{}, err
+	}
+	id := host.NewRunID()
+	req.NewID = id
+	if _, _, err := f.Store.SaveUploads(id, req.Images); err != nil {
+		return host.Run{}, err
+	}
+	run, err := f.Client(hid).Turn(ctx, id, req)
+	if err != nil {
+		return host.Run{}, err
+	}
+	run.Host = hid
+	// The host's own report may have arrived first and is newer.
+	if _, err := f.Store.Load(id); err != nil {
+		_ = f.Store.Put(&run)
+	}
+	return run, nil
+}
+
+// Send starts the next turn of a run.
+func (f *Fleet) Send(ctx context.Context, runID string, req hostapi.TurnRequest) (host.Run, error) {
+	c, _, err := f.hostOf(runID)
+	if err != nil {
+		return host.Run{}, err
+	}
+	if _, _, err := f.Store.SaveUploads(runID, req.Images); err != nil {
+		return host.Run{}, err
+	}
+	return c.Turn(ctx, runID, req)
+}
+
+func (f *Fleet) Cancel(ctx context.Context, runID string) error {
+	c, _, err := f.hostOf(runID)
+	if err != nil {
+		return err
+	}
+	return c.Cancel(ctx, runID)
+}
+
+func (f *Fleet) Answer(ctx context.Context, runID, request string, a event.Answer, by string) error {
+	c, _, err := f.hostOf(runID)
+	if err != nil {
+		return err
+	}
+	return c.Answer(ctx, runID, request, a, by)
+}
+
+func (f *Fleet) SetConfig(ctx context.Context, runID string, cfg map[string]string) (host.Run, error) {
+	c, _, err := f.hostOf(runID)
+	if err != nil {
+		return host.Run{}, err
+	}
+	return c.SetConfig(ctx, runID, cfg)
+}
+
+func (f *Fleet) Update(ctx context.Context, runID string, req hostapi.UpdateRequest) (host.Run, error) {
+	c, _, err := f.hostOf(runID)
+	if err != nil {
+		return host.Run{}, err
+	}
+	return c.Update(ctx, runID, req)
+}
+
+func (f *Fleet) Delete(ctx context.Context, runID string) (host.Run, error) {
+	c, _, err := f.hostOf(runID)
+	if err != nil {
+		return host.Run{}, err
+	}
+	return c.Delete(ctx, runID)
+}
+
+func (f *Fleet) Wake(ctx context.Context, runID string) (host.Run, error) {
+	c, _, err := f.hostOf(runID)
+	if err != nil {
+		return host.Run{}, err
+	}
+	return c.Wake(ctx, runID)
+}
+
+func (f *Fleet) Sleep(ctx context.Context, runID string) error {
+	c, _, err := f.hostOf(runID)
+	if err != nil {
+		return err
+	}
+	return c.Sleep(ctx, runID, "stopped by request")
+}
+
+func (f *Fleet) Inspect(ctx context.Context, runID string, args ...string) ([]byte, error) {
+	c, run, err := f.hostOf(runID)
+	if err != nil {
+		if run != nil && run.State == host.StateExpired {
+			return nil, fmt.Errorf("run %s has expired, its work state is gone", runID)
+		}
+		return nil, err
+	}
+	return c.Inspect(ctx, runID, args...)
+}
+
+// DialPort connects to a port in the sandbox of the run with this preview
+// key, on whatever host it lives.
+func (f *Fleet) DialPort(ctx context.Context, key string, port int) (net.Conn, error) {
+	f.mu.Lock()
+	if !f.keysRead {
+		f.keys = map[string]string{}
+		runs, _ := f.Store.List()
+		for _, r := range runs {
+			if r.PreviewKey != "" {
+				f.keys[r.PreviewKey] = r.ID
+			}
+		}
+		f.keysRead = true
+	}
+	runID := f.keys[key]
+	f.mu.Unlock()
+	if runID == "" {
+		return nil, host.ErrNoPreview
+	}
+	c, _, err := f.hostOf(runID)
+	if err != nil {
+		var off *OfflineError
+		if errors.As(err, &off) {
+			return nil, err
+		}
+		return nil, host.ErrAsleep
+	}
+	return c.Dial(ctx, key, port)
+}
+
+// GC cleans up on every connected host, or shows what it would do.
+func (f *Fleet) GC(ctx context.Context, dryRun bool) ([]host.Action, error) {
+	all := []host.Action{}
+	var errs []error
+	for _, v := range f.Hosts() {
+		if !v.Connected {
+			continue
+		}
+		actions, err := f.Client(v.ID).GC(ctx, dryRun)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", v.Name, err))
+			continue
+		}
+		all = append(all, actions...)
+	}
+	return all, errors.Join(errs...)
+}
+
+// SaveSettings stores the host defaults and hands them to every connected
+// host.
+func (f *Fleet) SaveSettings(ctx context.Context, set host.Settings) error {
+	if err := f.Store.SaveSettings(set); err != nil {
+		return err
+	}
+	var errs []error
+	for _, v := range f.Hosts() {
+		if v.Connected {
+			if err := f.Client(v.ID).PutSettings(ctx, set); err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", v.Name, err))
+			}
+		}
+	}
+	return errors.Join(errs...)
+}

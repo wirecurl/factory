@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"sync"
 	"time"
 
 	"factory/internal/event"
@@ -45,6 +46,9 @@ type Run struct {
 	IdleTimeout *Duration `json:"idleTimeout,omitempty"`
 	// Config holds the agent options chosen for this run, by option id.
 	Config map[string]string `json:"config,omitempty"`
+	// Host is the host the run's work state lives on. Only the central
+	// server's copy of the record has it.
+	Host string `json:"host,omitempty"`
 	// PreviewKey is the secret part of the addresses the sandbox's ports are
 	// published at. It stays the same across sandboxes.
 	PreviewKey string     `json:"previewKey,omitempty"`
@@ -62,7 +66,18 @@ func (r *Run) copy() Run {
 	return c
 }
 
-type Store struct{ Dir string }
+type Store struct {
+	Dir string
+	// Changed, when set, is told the id of every run whose record or event
+	// log changed. It must not block.
+	Changed func(runID string)
+}
+
+func (s Store) changed(id string) {
+	if s.Changed != nil {
+		s.Changed(id)
+	}
+}
 
 func (s Store) runDir(id string) string     { return filepath.Join(s.Dir, "runs", id) }
 func (s Store) EventsPath(id string) string { return filepath.Join(s.runDir(id), "events.jsonl") }
@@ -89,9 +104,15 @@ func (s Store) Load(id string) (*Run, error) {
 	return &r, json.Unmarshal(b, &r)
 }
 
-// Save writes the record atomically.
+// Save writes the record atomically and marks it as updated now.
 func (s Store) Save(r *Run) error {
 	r.Updated = time.Now().UTC()
+	return s.Put(r)
+}
+
+// Put writes the record as it is, keeping its time of update, as for a copy
+// of a record kept elsewhere.
+func (s Store) Put(r *Run) error {
 	if err := os.MkdirAll(s.runDir(r.ID), 0o700); err != nil {
 		return err
 	}
@@ -100,7 +121,11 @@ func (s Store) Save(r *Run) error {
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, filepath.Join(s.runDir(r.ID), "run.json"))
+	if err := os.Rename(tmp, filepath.Join(s.runDir(r.ID), "run.json")); err != nil {
+		return err
+	}
+	s.changed(r.ID)
+	return nil
 }
 
 func (s Store) List() ([]*Run, error) {
@@ -120,6 +145,9 @@ func (s Store) List() ([]*Run, error) {
 	sort.Slice(runs, func(i, j int) bool { return runs[i].Created.Before(runs[j].Created) })
 	return runs, nil
 }
+
+// EventCount is how many events the run's log holds.
+func (s Store) EventCount(id string) int64 { return s.eventCount(id) }
 
 // eventCount returns how many events the run's log holds, which is also the
 // next sequence number. Counting the file keeps Seq correct after a crash.
@@ -156,6 +184,46 @@ type Catalog struct {
 }
 
 func (s Store) catalogPath() string { return filepath.Join(s.Dir, "agent.json") }
+
+var catalogMu sync.Mutex
+
+// UpdateCatalog changes the stored catalog.
+func (s Store) UpdateCatalog(change func(*Catalog)) error {
+	catalogMu.Lock()
+	defer catalogMu.Unlock()
+	c := s.LoadCatalog()
+	change(&c)
+	return s.saveCatalog(c)
+}
+
+// CatalogFrom applies what an event tells about the agent to a catalog. It
+// reports whether the event was about the agent.
+func CatalogFrom(c *Catalog, e event.Event) bool {
+	switch e.Type {
+	case event.SessionStarted:
+		var d struct {
+			Agent struct {
+				Name    string `json:"name"`
+				Version string `json:"version"`
+			} `json:"agent"`
+		}
+		_ = json.Unmarshal(e.Data, &d)
+		c.Agent.Name, c.Agent.Version = d.Agent.Name, d.Agent.Version
+	case event.ConfigUpdated:
+		var d event.Config
+		_ = json.Unmarshal(e.Data, &d)
+		c.Options = d.Options
+	case event.Commands:
+		var d struct {
+			Commands []event.AgentCommand `json:"commands"`
+		}
+		_ = json.Unmarshal(e.Data, &d)
+		c.Commands = d.Commands
+	default:
+		return false
+	}
+	return true
+}
 
 func (s Store) LoadCatalog() Catalog {
 	c := Catalog{Options: []event.ConfigOption{}, Commands: []event.AgentCommand{}}

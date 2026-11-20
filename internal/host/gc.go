@@ -28,6 +28,16 @@ type GCOptions struct {
 	// data directory has this many bytes free.
 	MinFree    uint64
 	DockerRoot string
+	// HostID limits cleanup to the objects this host made. With
+	// ClaimUnlabeled it also takes objects without a host label, made
+	// before hosts had ids.
+	HostID         string
+	ClaimUnlabeled bool
+}
+
+func (o GCOptions) mine(labels map[string]string) bool {
+	h := labels[LabelHost]
+	return h == o.HostID || (h == "" && o.ClaimUnlabeled)
 }
 
 // GC brings what exists on the machine in line with the run records.
@@ -66,6 +76,9 @@ func GC(ctx context.Context, s Store, o GCOptions) ([]Action, error) {
 	}
 	live := map[string]bool{}
 	for _, c := range containers {
+		if !o.mine(c.Config.Labels) {
+			continue
+		}
 		runID := c.Config.Labels[LabelRun]
 		run := byID[runID]
 		young := now.Sub(c.Created) < o.Grace
@@ -128,7 +141,7 @@ func GC(ctx context.Context, s Store, o GCOptions) ([]Action, error) {
 		return actions, err
 	}
 	for _, v := range volumes {
-		if byID[v.Labels[LabelRun]] != nil || now.Sub(v.CreatedAt) < o.Grace {
+		if !o.mine(v.Labels) || byID[v.Labels[LabelRun]] != nil || now.Sub(v.CreatedAt) < o.Grace {
 			continue
 		}
 		name := v.Name

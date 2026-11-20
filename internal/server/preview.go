@@ -23,7 +23,10 @@ import (
 // the API, and the run's key in the address is the only access check.
 type Preview struct {
 	Domain string // with or without a port
-	Dial   func(ctx context.Context, key string, port int) (net.Conn, error)
+	// DomainFunc, when set, is asked for the domain on every request, so it
+	// can change while the server runs.
+	DomainFunc func() string
+	Dial       func(ctx context.Context, key string, port int) (net.Conn, error)
 
 	once  sync.Once
 	proxy *httputil.ReverseProxy
@@ -45,7 +48,14 @@ func stripPort(h string) string {
 // target reads the port and the run's key from a request's host.
 func (p *Preview) target(hostport string) (port int, key string, ok bool) {
 	h := strings.ToLower(strings.TrimSuffix(stripPort(hostport), "."))
-	suffix := "." + strings.ToLower(stripPort(p.Domain))
+	domain := p.Domain
+	if p.DomainFunc != nil {
+		domain = p.DomainFunc()
+	}
+	if domain == "" {
+		return 0, "", false
+	}
+	suffix := "." + strings.ToLower(stripPort(domain))
 	if !strings.HasSuffix(h, suffix) {
 		return 0, "", false
 	}

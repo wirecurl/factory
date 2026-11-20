@@ -16,6 +16,9 @@ const (
 	LabelManaged  = "factory.managed"
 	LabelRun      = "factory.run"
 	LabelDeadline = "factory.deadline" // unix seconds; containers only
+	// LabelHost names the host that made the object. Hosts that share one
+	// Docker engine leave each other's objects alone.
+	LabelHost = "factory.host"
 )
 
 // docker runs one Docker CLI command and returns its output. The CLI keeps
@@ -87,9 +90,21 @@ func managedVolumes(ctx context.Context) ([]volume, error) {
 	return vs, json.Unmarshal([]byte(out), &vs)
 }
 
-func createVolume(ctx context.Context, name, run string) error {
-	_, err := docker(ctx, "volume", "create", "--label", LabelManaged+"=true", "--label", LabelRun+"="+run, name)
+func createVolume(ctx context.Context, name, run, hostID string) error {
+	args := []string{"volume", "create", "--label", LabelManaged + "=true", "--label", LabelRun + "=" + run}
+	if hostID != "" {
+		args = append(args, "--label", LabelHost+"="+hostID)
+	}
+	_, err := docker(ctx, append(args, name)...)
 	return err
+}
+
+// hostLabel is the label arguments that mark an object as this host's.
+func hostLabel(hostID string) []string {
+	if hostID == "" {
+		return nil
+	}
+	return []string{"--label", LabelHost + "=" + hostID}
 }
 
 // DefaultRuntime prefers gVisor when the host has it.
@@ -99,4 +114,16 @@ func DefaultRuntime(ctx context.Context) string {
 		return "runsc"
 	}
 	return "runc"
+}
+
+// DockerVersion is the version of the Docker engine.
+func DockerVersion(ctx context.Context) (string, error) {
+	out, err := docker(ctx, "version", "--format", "{{.Server.Version}}")
+	return strings.TrimSpace(out), err
+}
+
+// ImageExists reports whether an image is present on this machine.
+func ImageExists(ctx context.Context, image string) bool {
+	_, err := docker(ctx, "image", "inspect", "--format", "{{.Id}}", image)
+	return err == nil
 }

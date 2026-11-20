@@ -3,7 +3,9 @@
 //	factory run     start or continue a run on this machine and stream its events
 //	factory ps      list runs and their state
 //	factory gc      clean up sandboxes, volumes and expired runs
-//	factory serve   run as a service: HTTP API, event streams, web page, periodic cleanup
+//	factory serve   run as a service: HTTP API, event streams, web page, periodic cleanup,
+//	                the link hosts connect to, and a host of its own
+//	factory host    join a server as a host, and run as one
 //	factory runner  the in-sandbox side; started by the host, not by people
 //	factory inspect the in-sandbox side of the file tree, file and diff views
 package main
@@ -25,8 +27,10 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"factory/internal/fleet"
 	"factory/internal/host"
 	"factory/internal/inspect"
+	"factory/internal/link"
 	"factory/internal/runner"
 	"factory/internal/server"
 )
@@ -40,7 +44,7 @@ func env(key, fallback string) string {
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: factory <run|serve|ps|gc|runner|inspect> [flags]")
+		fmt.Fprintln(os.Stderr, "usage: factory <run|serve|host|ps|gc|runner|inspect> [flags]")
 		os.Exit(2)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -57,6 +61,8 @@ func main() {
 		err = cmdRun(ctx, store, os.Args[2:])
 	case "serve":
 		err = cmdServe(ctx, store, os.Args[2:])
+	case "host":
+		err = cmdHost(ctx, store, os.Args[2:])
 	case "ps":
 		err = cmdPs(store)
 	case "gc":
@@ -123,7 +129,8 @@ func cmdRun(ctx context.Context, store host.Store, args []string) error {
 	// On the command line a sandbox lives for exactly one turn: no service
 	// stays behind that could put it to sleep later.
 	o.Out = os.Stdout
-	mgr := &host.Manager{Store: store, Settings: store.LoadSettings}
+	hostID, _ := hostIdentity(store)
+	mgr := &host.Manager{Store: store, Settings: store.LoadSettings, HostID: hostID}
 	run, done, err := mgr.Prompt(ctx, o)
 	if err != nil {
 		return err
@@ -166,6 +173,7 @@ func cmdPs(store host.Store) error {
 func cmdGC(ctx context.Context, store host.Store, args []string) error {
 	fs := flag.NewFlagSet("gc", flag.ExitOnError)
 	o := host.GCOptions{}
+	o.HostID, o.ClaimUnlabeled = hostIdentity(store)
 	var minFreeGB float64
 	fs.BoolVar(&o.DryRun, "dry-run", false, "report what would be cleaned up without doing it")
 	fs.DurationVar(&o.Grace, "grace", 2*time.Minute, "leave objects younger than this alone")
@@ -225,35 +233,69 @@ func publicIPv4() net.IP {
 func cmdServe(ctx context.Context, store host.Store, args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	d := host.TurnOptions{}
-	addr := fs.String("addr", "127.0.0.1:8080", "listen address; there is no authentication yet, keep it on localhost")
+	addr := fs.String("addr", "127.0.0.1:8080", "listen address of the API and web interface; there is no authentication yet, keep it on localhost")
+	linkListen := fs.String("link-addr", ":7443", "where hosts connect; this port must be reachable from the hosts")
+	linkPublic := fs.String("link-public", "", "address hosts use to reach the link port, written into join commands (default: <public IPv4>:<port>)")
+	localHost := fs.Bool("local-host", true, "run a host in this process, so this machine runs sandboxes too")
 	gcEvery := fs.Duration("gc-interval", time.Minute, "how often to clean up")
-	fs.StringVar(&d.Image, "image", env("FACTORY_IMAGE", "factory-sandbox"), "sandbox image")
-	fs.StringVar(&d.Runtime, "runtime", "", "container runtime (default: runsc if installed, else runc)")
-	fs.StringVar(&d.Credentials, "credentials", env("FACTORY_CREDENTIALS", ""), "env file with the agent credentials")
-	fs.StringVar(&d.Memory, "memory", "2g", "memory limit per sandbox")
-	fs.StringVar(&d.CPUs, "cpus", "2", "cpu limit per sandbox")
+	hostFlags(fs, &d)
 	previewAddr := fs.String("preview-addr", "", "publish the sandboxes' ports on this address, e.g. :80; it may be public (default: off)")
 	previewDomain := fs.String("preview-domain", "", "domain whose subdomains point at this machine (default: <public IPv4>.sslip.io)")
 	previewScheme := fs.String("preview-scheme", "http", "scheme of the published addresses; https when a TLS proxy is in front")
 	_ = fs.Parse(args)
-	if d.Runtime == "" {
-		d.Runtime = host.DefaultRuntime(ctx)
-	}
 	if h, _, err := net.SplitHostPort(*addr); err == nil && h != "127.0.0.1" && h != "localhost" && h != "::1" {
 		log.Printf("warning: listening on %s without authentication", *addr)
 	}
 
-	// Lifetimes are host settings, changed through the API or the web page.
-	mgr := &host.Manager{Store: store, Settings: store.LoadSettings}
-	defer mgr.Shutdown("factory service stopped")
+	// The server's own copy of runs and events lives apart from the local
+	// host's work records.
+	central := host.Store{Dir: filepath.Join(store.Dir, "central")}
+	if _, err := os.Stat(filepath.Join(central.Dir, "settings.json")); err != nil {
+		_ = central.SaveSettings(store.LoadSettings()) // first start: keep this machine's settings
+	}
+	fl, err := fleet.Open(ctx, central, filepath.Join(central.Dir, "fleet"))
+	if err != nil {
+		return err
+	}
+	ln, err := net.Listen("tcp", *linkListen)
+	if err != nil {
+		return fmt.Errorf("link: %w", err)
+	}
+	go func() {
+		<-ctx.Done()
+		ln.Close()
+	}()
+	go func() { _ = fl.Hub.Serve(ln) }()
+	_, linkPort, _ := net.SplitHostPort(ln.Addr().String())
+	public := *linkPublic
+	if public == "" {
+		ip := publicIPv4()
+		if ip == nil {
+			ip = net.IPv4(127, 0, 0, 1)
+		}
+		public = net.JoinHostPort(ip.String(), linkPort)
+	}
+
+	info := server.ServerInfo{Version: version(), APIAddr: *addr, LinkListen: ln.Addr().String(),
+		CAFingerprint: link.Fingerprint(fl.Hub.CA.Cert), DataDir: central.Dir, BinarySum: fleet.BinarySum()}
+	initial := server.Config{LinkPublic: public, PreviewScheme: *previewScheme}
 	if *previewAddr != "" {
-		domain, err := previewHost(*previewAddr, *previewDomain, *previewScheme)
-		if err != nil {
+		if initial.PreviewDomain, err = previewHost(*previewAddr, *previewDomain, *previewScheme); err != nil {
 			return err
 		}
-		mgr.PreviewDomain, mgr.PreviewScheme = domain, *previewScheme
+	}
+	cfg := server.LoadConfig(filepath.Join(central.Dir, "server.json"), initial)
+	if *previewAddr != "" {
+		fl.PreviewURL = func(key string, port int) string {
+			c := cfg.Get()
+			if c.PreviewDomain == "" {
+				return ""
+			}
+			return fmt.Sprintf("%s://%d-%s.%s/", c.PreviewScheme, port, key, c.PreviewDomain)
+		}
+		info.PreviewAddr = *previewAddr
 		ps := &http.Server{Addr: *previewAddr, ReadHeaderTimeout: 10 * time.Second,
-			Handler: &server.Preview{Domain: domain, Dial: mgr.DialPort}}
+			Handler: &server.Preview{DomainFunc: func() string { return cfg.Get().PreviewDomain }, Dial: fl.DialPort}}
 		go func() {
 			<-ctx.Done()
 			_ = ps.Close()
@@ -263,17 +305,28 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 				log.Printf("preview: %v", err)
 			}
 		}()
-		log.Printf("publishing sandbox ports at %s://<port>-<key>.%s", *previewScheme, domain)
+		log.Printf("publishing sandbox ports at %s://<port>-<key>.%s", cfg.Get().PreviewScheme, cfg.Get().PreviewDomain)
 	}
-	srv := &server.Server{Manager: mgr, Store: store, Defaults: d, Ctx: ctx,
-		GC: host.GCOptions{Grace: 2 * time.Minute, DockerRoot: "/var/lib/docker"}}
+
+	if *localHost {
+		name, _ := os.Hostname()
+		id, err := fl.AddLocal(name, net.JoinHostPort("127.0.0.1", linkPort), filepath.Join(store.Dir, "link-local"))
+		if err != nil {
+			return err
+		}
+		h := newHost(ctx, store, d, name)
+		defer h.Manager.Shutdown("factory service stopped")
+		go h.dial(ctx, id)
+	}
+
+	srv := &server.Server{Fleet: fl, Store: central, Ctx: ctx, Config: cfg, Info: info}
 	go srv.RunGCLoop(*gcEvery)
 	httpSrv := &http.Server{Addr: *addr, Handler: srv.Handler()}
 	go func() {
 		<-ctx.Done()
 		_ = httpSrv.Close()
 	}()
-	log.Printf("factory serving on http://%s (runtime %s, image %s)", *addr, d.Runtime, d.Image)
+	log.Printf("factory serving on http://%s, hosts connect to %s (join address %s)", *addr, ln.Addr(), cfg.Get().LinkPublic)
 	if err := httpSrv.ListenAndServe(); err != http.ErrServerClosed {
 		return err
 	}

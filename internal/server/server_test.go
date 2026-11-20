@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,17 +14,81 @@ import (
 	"testing/fstest"
 	"time"
 
+	"factory/internal/fleet"
 	"factory/internal/host"
+	"factory/internal/hostapi"
+	"factory/internal/link"
 )
 
-func newTestServer(t *testing.T) (*httptest.Server, host.Store) {
+// env is a server with one host behind a real link connection.
+type env struct {
+	ts        *httptest.Server
+	central   host.Store
+	hostStore host.Store
+	fleet     *fleet.Fleet
+}
+
+func newEnv(t *testing.T) *env {
 	t.Helper()
-	store := host.Store{Dir: t.TempDir()}
 	ctx, cancel := context.WithCancel(context.Background())
-	srv := &Server{Manager: &host.Manager{Store: store, Settings: store.LoadSettings}, Store: store, Ctx: ctx}
+	central := host.Store{Dir: t.TempDir()}
+	fl, err := fleet.Open(ctx, central, filepath.Join(t.TempDir(), "fleet"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go fl.Hub.Serve(ln)
+
+	h := &hostapi.Host{Ctx: ctx, Name: "test"}
+	hostStore := host.Store{Dir: t.TempDir(), Changed: h.Changed}
+	h.Store = hostStore
+	h.Manager = &host.Manager{Store: hostStore, Settings: hostStore.LoadSettings}
+	id, err := fl.AddLocal("test", ln.Addr().String(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	go (&link.Dialer{ID: id, Handler: h.Handler()}).Run(ctx)
+
+	srv := &Server{Fleet: fl, Store: central, Ctx: ctx,
+		Config: LoadConfig(filepath.Join(t.TempDir(), "server.json"), Config{LinkPublic: ln.Addr().String(), PreviewScheme: "http"})}
 	ts := httptest.NewServer(srv.Handler())
-	t.Cleanup(func() { cancel(); ts.Close() })
-	return ts, store
+	t.Cleanup(func() {
+		ts.Close()
+		ln.Close()
+		cancel()
+		// Closing connections writes the host list; let that finish before
+		// the directories go.
+		fl.Hub.Disconnect("local")
+		for i := 0; i < 200 && len(fl.Hub.Status()) > 0; i++ {
+			time.Sleep(10 * time.Millisecond)
+		}
+		time.Sleep(50 * time.Millisecond)
+	})
+	e := &env{ts: ts, central: central, hostStore: hostStore, fleet: fl}
+	e.waitFor(t, "the host is mirrored", func() bool {
+		hs := fl.Hosts()
+		return len(hs) == 1 && hs[0].Sync.State == "live"
+	})
+	return e
+}
+
+func (e *env) waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting until %s", what)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func newTestServer(t *testing.T) (*httptest.Server, host.Store) {
+	e := newEnv(t)
+	return e.ts, e.central
 }
 
 func do(t *testing.T, method, url, body string) (int, string) {
@@ -211,11 +276,17 @@ func TestEventStreamResumesAndFollows(t *testing.T) {
 }
 
 func TestRunControlsAnswerClearly(t *testing.T) {
-	ts, store := newTestServer(t)
+	e := newEnv(t)
+	ts := e.ts
 	id := "20261120-000000-abcdef"
-	if err := store.Save(&host.Run{ID: id, Owner: "ada", State: host.StateIdle}); err != nil {
+	// The run lives on the host; the server learns of it through the link.
+	if err := e.hostStore.Save(&host.Run{ID: id, Owner: "ada", State: host.StateIdle}); err != nil {
 		t.Fatal(err)
 	}
+	e.waitFor(t, "the run is mirrored", func() bool {
+		r, err := e.central.Load(id)
+		return err == nil && r.Host == "local"
+	})
 	cases := []struct {
 		method, path, body string
 		code               int
@@ -226,7 +297,6 @@ func TestRunControlsAnswerClearly(t *testing.T) {
 		{"POST", "/api/runs/" + id + "/requests/r1", `nope`, 400, "JSON"},
 		{"PUT", "/api/runs/" + id + "/config", `{}`, 400, "option ids"},
 		{"PUT", "/api/runs/" + id + "/config", `{"model":"opus"}`, 200, `"model":"opus"`},
-		{"GET", "/api/runs/" + id, "", 200, `"config":{"model":"opus"}`},
 		{"GET", "/api/runs/20261120-000000-ffffff", "", 404, "no such run"},
 		{"GET", "/api/runs/20261120-000000-ffffff/files", "", 404, "no such run"},
 		{"GET", "/api/runs/" + id + "/files/-rf", "", 400, "invalid path"},
@@ -236,6 +306,62 @@ func TestRunControlsAnswerClearly(t *testing.T) {
 		code, body := do(t, c.method, ts.URL+c.path, c.body)
 		if code != c.code || !strings.Contains(body, c.mention) {
 			t.Errorf("%s %s = %d %s, want %d mentioning %q", c.method, c.path, code, body, c.code, c.mention)
+		}
+	}
+	// The change reaches the server's copy of the run.
+	e.waitFor(t, "the option is mirrored", func() bool {
+		_, body := do(t, "GET", ts.URL+"/api/runs/"+id, "")
+		return strings.Contains(body, `"config":{"model":"opus"}`)
+	})
+
+	// Without its host, the run says where its work state is.
+	e.fleet.Hub.Disconnect("local")
+	if code, body := do(t, "POST", ts.URL+"/api/runs/"+id+"/cancel", ""); code != 503 && !strings.Contains(body, "not connected") {
+		t.Errorf("cancel while the host is away = %d %s", code, body)
+	}
+}
+
+func TestHostsAreVisibleAndJoinable(t *testing.T) {
+	e := newEnv(t)
+	e.waitFor(t, "a ping was measured", func() bool {
+		_, body := do(t, "GET", e.ts.URL+"/api/hosts", "")
+		return strings.Contains(body, `"connected":true`) && strings.Contains(body, `"kind":"data"`) && !strings.Contains(body, `"lastPing":"0001`)
+	})
+	code, body := do(t, "POST", e.ts.URL+"/api/hosts/tokens", `{"name":"box 2"}`)
+	if code != 201 || !strings.Contains(body, "factory host install --server") || !strings.Contains(body, "sha256sum -c") {
+		t.Fatalf("new token = %d %s", code, body)
+	}
+	var tok struct {
+		Command string `json:"command"`
+	}
+	_ = json.Unmarshal([]byte(body), &tok)
+	fields := strings.Fields(tok.Command)
+	flag := func(name string) string {
+		for i, f := range fields {
+			if f == name && i+1 < len(fields) {
+				return fields[i+1]
+			}
+		}
+		return ""
+	}
+	dir := t.TempDir()
+	id, err := link.Join(context.Background(), flag("--server"), flag("--fingerprint"), flag("--token"), "box 2", dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := link.Join(context.Background(), flag("--server"), flag("--fingerprint"), flag("--token"), "again", t.TempDir()); err == nil {
+		t.Fatal("a join token worked twice")
+	}
+	if code, body := do(t, "DELETE", e.ts.URL+"/api/hosts/"+id.HostID, ""); code != 204 {
+		t.Fatalf("remove = %d %s", code, body)
+	}
+	if code, _ := do(t, "DELETE", e.ts.URL+"/api/hosts/local", ""); code != 409 {
+		t.Fatal("the server's own host could be removed")
+	}
+	_, body = do(t, "GET", e.ts.URL+"/api/hosts/log", "")
+	for _, want := range []string{"joined", "removed", "connected"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("log lacks %q: %s", want, body)
 		}
 	}
 }

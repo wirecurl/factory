@@ -20,7 +20,10 @@ import (
 )
 
 type TurnOptions struct {
-	RunID       string // empty starts a new run
+	RunID string // empty starts a new run
+	// NewID, for a new run, is the id the caller chose for it. The central
+	// server picks ids so it knows the run before its host reports it.
+	NewID       string
 	Prompt      string
 	Images      []Upload // pictures sent with the prompt
 	Owner       string   // the person who triggered the run
@@ -53,6 +56,10 @@ type Manager struct {
 	// Nil means the Docker CLI; tests replace it.
 	spawn func(dockerArgs []string) *exec.Cmd
 
+	// HostID marks the containers and volumes this manager makes, so cleanup
+	// on another host sharing the Docker engine leaves them alone.
+	HostID string
+
 	// PreviewDomain, when set, publishes the ports something listens on in a
 	// sandbox at <port>-<run's preview key>.<PreviewDomain>. Serving those
 	// addresses is up to the caller, through DialPort. PreviewScheme is http
@@ -62,8 +69,6 @@ type Manager struct {
 
 	mu   sync.Mutex
 	live map[string]*sandbox
-
-	catalogMu sync.Mutex
 }
 
 func (m *Manager) settings() Settings {
@@ -173,6 +178,7 @@ func (sb *sandbox) record(e event.Event) {
 	if sb.mirror != nil {
 		_, _ = sb.mirror.Write(b)
 	}
+	sb.m.Store.changed(sb.run.ID)
 }
 
 func (sb *sandbox) send(c event.Command) {
@@ -205,7 +211,13 @@ func (m *Manager) acquire(ctx context.Context, o TurnOptions) (*sandbox, error) 
 		var run *Run
 		created := false
 		if o.RunID == "" {
-			id := NewRunID()
+			id := o.NewID
+			if id == "" {
+				id = NewRunID()
+			}
+			if _, err := m.Store.Load(id); err == nil {
+				return nil, fmt.Errorf("run %s exists already", id)
+			}
 			run = &Run{
 				ID: id, Owner: o.Owner, Image: o.Image, Runtime: o.Runtime, Keep: m.settings().Keep,
 				WorkVolume: "factory-" + id + "-work", HomeVolume: "factory-" + id + "-home",
@@ -213,7 +225,7 @@ func (m *Manager) acquire(ctx context.Context, o TurnOptions) (*sandbox, error) 
 			}
 			mergeConfig(run, o.Config)
 			for _, v := range []string{run.WorkVolume, run.HomeVolume} {
-				if err := createVolume(ctx, v, id); err != nil {
+				if err := createVolume(ctx, v, id, m.HostID); err != nil {
 					return nil, err
 				}
 			}
@@ -270,7 +282,7 @@ func (m *Manager) Prompt(ctx context.Context, o TurnOptions) (Run, <-chan error,
 	sb.mu.Lock()
 	defer sb.mu.Unlock()
 	run := sb.run
-	atts, imgs, err := m.saveUploads(run.ID, o.Images)
+	atts, imgs, err := m.Store.SaveUploads(run.ID, o.Images)
 	if err != nil {
 		return Run{}, nil, err
 	}
@@ -542,13 +554,16 @@ func (m *Manager) startSandbox(run *Run, o TurnOptions, created bool) (*sandbox,
 		"--label", LabelManaged + "=true",
 		"--label", LabelRun + "=" + run.ID,
 		"--label", LabelDeadline + "=" + strconv.FormatInt(time.Now().Add(lifetime).Unix(), 10),
+	}
+	args = append(args, hostLabel(m.HostID)...)
+	args = append(args,
 		"--runtime", run.Runtime,
 		"--memory", o.Memory, "--cpus", o.CPUs,
 		"--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-		"-v", run.WorkVolume + ":/work",
-		"-v", run.HomeVolume + ":/home/node",
-		"-v", self + ":/factory/factory:ro",
-	}
+		"-v", run.WorkVolume+":/work",
+		"-v", run.HomeVolume+":/home/node",
+		"-v", self+":/factory/factory:ro",
+	)
 	if o.Credentials != "" {
 		args = append(args, "--env-file", o.Credentials)
 	}
@@ -865,13 +880,7 @@ func (m *Manager) Shutdown(reason string) {
 }
 
 // updateCatalog changes the host's record of its agent.
-func (m *Manager) updateCatalog(change func(*Catalog)) {
-	m.catalogMu.Lock()
-	defer m.catalogMu.Unlock()
-	c := m.Store.LoadCatalog()
-	change(&c)
-	_ = m.Store.saveCatalog(c)
-}
+func (m *Manager) updateCatalog(change func(*Catalog)) { _ = m.Store.UpdateCatalog(change) }
 
 // Inspect runs "factory inspect" with args on the run's work state and
 // returns its JSON output. It uses the live sandbox when there is one, and
@@ -906,13 +915,16 @@ func (m *Manager) Inspect(ctx context.Context, runID string, args ...string) ([]
 			"--label", LabelManaged + "=true",
 			"--label", LabelRun + "=" + run.ID,
 			"--label", LabelDeadline + "=" + strconv.FormatInt(time.Now().Add(2*time.Minute).Unix(), 10),
+		}
+		dargs = append(dargs, hostLabel(m.HostID)...)
+		dargs = append(dargs,
 			"--runtime", run.Runtime, "--memory", "512m",
 			"--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-			"-v", run.WorkVolume + ":/work:ro",
-			"-v", run.HomeVolume + ":/home/node:ro",
-			"-v", self + ":/factory/factory:ro",
+			"-v", run.WorkVolume+":/work:ro",
+			"-v", run.HomeVolume+":/home/node:ro",
+			"-v", self+":/factory/factory:ro",
 			run.Image, "/factory/factory", "inspect",
-		}
+		)
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
@@ -921,4 +933,11 @@ func (m *Manager) Inspect(ctx context.Context, runID string, args ...string) ([]
 		return nil, err
 	}
 	return []byte(out), nil
+}
+
+// LiveCount is how many sandboxes are awake.
+func (m *Manager) LiveCount() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return len(m.live)
 }

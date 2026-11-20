@@ -5,13 +5,16 @@ Working name. Concept (German): [KONZEPT.md](KONZEPT.md). Nothing here is releas
 
 ## What exists
 
-One Go binary, standard library only, with a web interface embedded:
+One Go binary with a web interface embedded. Its only dependency outside the standard library is
+`golang.org/x/net/http2`, for the connections between server and hosts.
 
 | Command | What it does |
 |---|---|
 | `factory run --prompt "..."` | starts a run: fresh sandbox, agent, events as JSONL on stdout |
 | `factory run --run <id> --prompt "..."` | continues a run in a new sandbox on the same work state |
-| `factory serve` | runs as a service: HTTP API, event stream per run, web interface, cleanup every minute |
+| `factory serve` | the central server: HTTP API, event stream per run, web interface, cleanup every minute, the port hosts connect to, and a host of its own for this machine |
+| `factory host install --server ... --token ...` | makes this machine a host of a server and sets it up as a systemd service; the web interface shows the full command |
+| `factory host` | runs as a host: keeps its connections to the server open and runs sandboxes for it |
 | `factory ps` | lists runs with state and when their work state expires |
 | `factory gc [--dry-run]` | removes leftover sandboxes and volumes, expires old runs, and says why |
 | `factory runner` | the in-sandbox side, started by the host |
@@ -24,7 +27,7 @@ new sandbox on the same work state. `factory run` on the command line removes th
 
 ## Build and try
 
-Needs Linux, Docker, Go 1.24 or newer, and an image with an ACP agent (`sandbox/Dockerfile`).
+Needs Linux, Docker, Go 1.26 or newer, and an image with an ACP agent (`sandbox/Dockerfile`).
 gVisor is used when installed. The web interface needs Node 24 to build, not to run; without it the binary
 serves only the API.
 
@@ -97,6 +100,41 @@ keeps the sandbox awake; its servers end when it goes to sleep.
 Previews are plain HTTP for now. For HTTPS put a proxy that terminates TLS in front, with a wildcard
 certificate for your domain, and start with `--preview-scheme https`.
 
+## Server and hosts
+
+The server keeps a copy of every run record and the full event log of every run. Hosts hold the work state
+(the volumes) and run the sandboxes. A run stays on the host it started on.
+
+Each host keeps two connections open to the server's link port (`--link-addr`, default `:7443`): one for
+commands and events, one for previews. Both are TLS 1.3 with certificates on both sides, from an authority
+the server creates on first start. The server makes its requests to the host over these connections with
+HTTP/2, so hosts need no open port and can sit behind NAT. It pings every connection every five seconds.
+
+Adding a host: in the web interface, Hosts, "Add host". That makes a one-time token, valid for an hour, and one
+command for the new machine. The command downloads Factory from the server, checks its SHA-256, joins with the
+token and the authority's fingerprint, and installs the systemd service `factory-host`. The host makes its own
+key, which never leaves it. Removing a host closes its connections at once and refuses it from then on.
+
+Events reach the server through a sync stream per host: on every connection the server says how many events it
+has of each run, and the host sends the rest, then follows. Containers and volumes carry the id of the host
+that made them, so cleanup on one host never touches another's, even on a shared Docker engine.
+
+The Hosts page shows, live and per connection: state, round trip with its last two minutes, bytes and rate in
+each direction, open streams, address, TLS version and cipher; the state of the mirroring; the machine's CPU,
+load, memory, disk, Docker version and whether the sandbox image is there; the certificate; and a log of every
+connection, disconnection and refused attempt.
+
+| Request | What it does |
+|---|---|
+| `GET /api/hosts`, `GET /api/hosts/stream` | every host with its live state; the stream sends it every second |
+| `GET /api/hosts/log?host=` | connection log |
+| `POST /api/hosts/tokens` with `{"name"}` | a join token and the command that uses it |
+| `DELETE /api/hosts/{id}` | removes a host |
+| `GET /api/server`, `PUT /api/server/config` | the server's setup; join address, preview domain and scheme can change while it runs |
+
+Not yet: credentials are still an env file per host, each host needs the sandbox image locally, and egress is
+not yet limited to the server's proxy.
+
 ## Layout
 
 | Path | Content |
@@ -107,7 +145,10 @@ certificate for your domain, and start with `--preview-scheme https`.
 | `internal/runner` | in-sandbox side: starts the agent, translates ACP to events |
 | `internal/host` | runs, sandboxes, event log, cleanup |
 | `internal/inspect` | file tree, file and diff of a run's work state, run inside the sandbox |
-| `internal/server` | HTTP API, event stream, serves the web interface |
+| `internal/server` | HTTP API, event stream, serves the web interface, preview proxy |
+| `internal/link` | host connections: authority, join, TLS, multiplexing, measurements |
+| `internal/hostapi` | what the server asks of a host, and the sync stream of runs and events |
+| `internal/fleet` | the server's hosts, join tokens, mirrored runs, routing of every action to its host |
 | `web/` | web interface: React, Vite, shadcn/ui, AI Elements |
 | `sandbox/` | default sandbox image |
 | `spike/` | the experiments that answered the open questions, with results |

@@ -1,0 +1,606 @@
+// Package hostapi is the interface between the central server and a host.
+// The host serves it over its link connections; the server calls it with
+// Client. Paths are versioned under /v1.
+package hostapi
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"regexp"
+	"runtime"
+	"strconv"
+	"sync"
+	"time"
+
+	"factory/internal/event"
+	"factory/internal/host"
+)
+
+var runIDPattern = regexp.MustCompile(`^[0-9a-f-]{1,64}$`)
+
+// Info describes a host at one moment.
+type Info struct {
+	Name       string         `json:"name"`
+	Version    string         `json:"version"`
+	OS         string         `json:"os"`
+	Arch       string         `json:"arch"`
+	CPUs       int            `json:"cpus"`
+	MemTotal   uint64         `json:"memTotal"`
+	MemFree    uint64         `json:"memFree"`
+	DiskFree   uint64         `json:"diskFree"`
+	DiskTotal  uint64         `json:"diskTotal"`
+	Load1      float64        `json:"load1"`
+	Docker     string         `json:"docker"`
+	Runtime    string         `json:"runtime"`
+	Image      string         `json:"image"`
+	ImageReady bool           `json:"imageReady"`
+	Sandboxes  int            `json:"sandboxes"`
+	Runs       int            `json:"runs"`
+	Started    time.Time      `json:"started"`
+	Time       time.Time      `json:"time"`
+	Errors     []string       `json:"errors,omitempty"`
+	Extra      map[string]any `json:"extra,omitempty"`
+}
+
+// Host serves the host side.
+type Host struct {
+	Manager  *host.Manager
+	Store    host.Store
+	Defaults host.TurnOptions // image, runtime, credentials and limits of new sandboxes
+	GC       host.GCOptions
+	Name     string
+	Version  string
+	// Ctx bounds the turns the host starts; they outlive the request.
+	Ctx context.Context
+	// Status, when set, adds to the host's info, such as its link state.
+	Status func() map[string]any
+
+	started time.Time
+	once    sync.Once
+	subs    subscribers
+}
+
+// Changed must be wired to the host store's Changed hook.
+func (h *Host) Changed(runID string) { h.subs.mark(runID) }
+
+type apiError struct {
+	Error string `json:"error"`
+	Code  string `json:"code"`
+}
+
+// Error codes that carry meaning across the link.
+const (
+	CodeNotBusy   = "not_busy"
+	CodeNoRequest = "no_request"
+	CodeNoPreview = "no_preview"
+	CodeAsleep    = "asleep"
+	CodePort      = "port"
+	CodeNotFound  = "not_found"
+	CodeConflict  = "conflict"
+	CodeBad       = "bad_request"
+)
+
+func reply(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func fail(w http.ResponseWriter, status int, code string, err error) {
+	reply(w, status, apiError{Error: err.Error(), Code: code})
+}
+
+func (h *Host) Handler() http.Handler {
+	h.once.Do(func() { h.started = time.Now().UTC() })
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/info", h.info)
+	mux.HandleFunc("PUT /v1/settings", h.putSettings)
+	mux.HandleFunc("POST /v1/runs/{id}/turns", h.turn)
+	mux.HandleFunc("POST /v1/runs/{id}/cancel", h.cancel)
+	mux.HandleFunc("POST /v1/runs/{id}/requests/{req}", h.answer)
+	mux.HandleFunc("PUT /v1/runs/{id}/config", h.config)
+	mux.HandleFunc("PATCH /v1/runs/{id}", h.update)
+	mux.HandleFunc("DELETE /v1/runs/{id}", h.remove)
+	mux.HandleFunc("POST /v1/runs/{id}/sandbox", h.wake)
+	mux.HandleFunc("DELETE /v1/runs/{id}/sandbox", h.sleep)
+	mux.HandleFunc("POST /v1/runs/{id}/inspect", h.inspect)
+	mux.HandleFunc("POST /v1/dial/{key}/{port}", h.dial)
+	mux.HandleFunc("POST /v1/gc", h.gc)
+	mux.HandleFunc("POST /v1/sync", h.sync)
+	return mux
+}
+
+func runID(w http.ResponseWriter, r *http.Request) (string, bool) {
+	id := r.PathValue("id")
+	if !runIDPattern.MatchString(id) {
+		fail(w, http.StatusBadRequest, CodeBad, errors.New("invalid run id"))
+		return "", false
+	}
+	return id, true
+}
+
+func decode(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
+	if err := json.NewDecoder(io.LimitReader(r.Body, limit)).Decode(v); err != nil {
+		fail(w, http.StatusBadRequest, CodeBad, err)
+		return false
+	}
+	return true
+}
+
+func (h *Host) info(w http.ResponseWriter, r *http.Request) {
+	reply(w, http.StatusOK, h.collectInfo(r.Context()))
+}
+
+func (h *Host) putSettings(w http.ResponseWriter, r *http.Request) {
+	var set host.Settings
+	if !decode(w, r, &set, 1<<16) {
+		return
+	}
+	if err := h.Store.SaveSettings(set); err != nil {
+		fail(w, http.StatusBadRequest, CodeBad, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// TurnRequest starts a run (with NewID) or a turn of an existing one.
+type TurnRequest struct {
+	NewID       string            `json:"newId,omitempty"`
+	Prompt      string            `json:"prompt"`
+	Images      []host.Upload     `json:"images,omitempty"`
+	Owner       string            `json:"owner,omitempty"`
+	Config      map[string]string `json:"config,omitempty"`
+	IdleTimeout *host.Duration    `json:"idleTimeout,omitempty"`
+	Keep        *host.Duration    `json:"keep,omitempty"`
+}
+
+func (h *Host) turn(w http.ResponseWriter, r *http.Request) {
+	id, ok := runID(w, r)
+	if !ok {
+		return
+	}
+	var req TurnRequest
+	if !decode(w, r, &req, 128<<20) {
+		return
+	}
+	o := h.Defaults
+	if req.NewID != "" {
+		if req.NewID != id {
+			fail(w, http.StatusBadRequest, CodeBad, errors.New("newId must match the run in the path"))
+			return
+		}
+		o.NewID = id
+	} else {
+		o.RunID = id
+	}
+	o.Prompt, o.Images, o.Config, o.IdleTimeout, o.Keep = req.Prompt, req.Images, req.Config, req.IdleTimeout, req.Keep
+	if req.Owner != "" {
+		o.Owner = req.Owner
+	}
+	run, _, err := h.Manager.Prompt(h.Ctx, o)
+	if err != nil {
+		fail(w, http.StatusConflict, CodeConflict, err)
+		return
+	}
+	reply(w, http.StatusAccepted, run)
+}
+
+func (h *Host) cancel(w http.ResponseWriter, r *http.Request) {
+	id, ok := runID(w, r)
+	if !ok {
+		return
+	}
+	if err := h.Manager.Cancel(id); err != nil {
+		fail(w, http.StatusConflict, CodeNotBusy, err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+// AnswerRequest settles a request the agent waits on.
+type AnswerRequest struct {
+	Answer event.Answer `json:"answer"`
+	By     string       `json:"by,omitempty"`
+}
+
+func (h *Host) answer(w http.ResponseWriter, r *http.Request) {
+	id, ok := runID(w, r)
+	if !ok {
+		return
+	}
+	var req AnswerRequest
+	if !decode(w, r, &req, 1<<20) {
+		return
+	}
+	err := h.Manager.Answer(id, r.PathValue("req"), req.Answer, req.By)
+	switch {
+	case errors.Is(err, host.ErrNoRequest):
+		fail(w, http.StatusNotFound, CodeNoRequest, err)
+	case err != nil:
+		fail(w, http.StatusBadRequest, CodeBad, err)
+	default:
+		w.WriteHeader(http.StatusAccepted)
+	}
+}
+
+func (h *Host) config(w http.ResponseWriter, r *http.Request) {
+	id, ok := runID(w, r)
+	if !ok {
+		return
+	}
+	var c map[string]string
+	if !decode(w, r, &c, 1<<16) {
+		return
+	}
+	run, err := h.Manager.SetConfig(id, c)
+	if err != nil {
+		fail(w, http.StatusConflict, CodeConflict, err)
+		return
+	}
+	reply(w, http.StatusOK, run)
+}
+
+// UpdateRequest changes a run's idle timeout (when SetIdle) and retention.
+type UpdateRequest struct {
+	SetIdle     bool           `json:"setIdle"`
+	IdleTimeout *host.Duration `json:"idleTimeout,omitempty"`
+	Keep        *host.Duration `json:"keep,omitempty"`
+}
+
+func (h *Host) update(w http.ResponseWriter, r *http.Request) {
+	id, ok := runID(w, r)
+	if !ok {
+		return
+	}
+	var req UpdateRequest
+	if !decode(w, r, &req, 1<<16) {
+		return
+	}
+	run, err := h.Manager.Update(id, req.SetIdle, req.IdleTimeout, req.Keep)
+	if err != nil {
+		fail(w, http.StatusConflict, CodeConflict, err)
+		return
+	}
+	reply(w, http.StatusOK, run)
+}
+
+func (h *Host) remove(w http.ResponseWriter, r *http.Request) {
+	id, ok := runID(w, r)
+	if !ok {
+		return
+	}
+	run, err := h.Manager.Delete(r.Context(), id)
+	if err != nil {
+		fail(w, http.StatusConflict, CodeConflict, err)
+		return
+	}
+	reply(w, http.StatusOK, run)
+}
+
+func (h *Host) wake(w http.ResponseWriter, r *http.Request) {
+	id, ok := runID(w, r)
+	if !ok {
+		return
+	}
+	o := h.Defaults
+	o.RunID = id
+	run, err := h.Manager.Wake(h.Ctx, o)
+	if err != nil {
+		fail(w, http.StatusConflict, CodeConflict, err)
+		return
+	}
+	reply(w, http.StatusOK, run)
+}
+
+func (h *Host) sleep(w http.ResponseWriter, r *http.Request) {
+	id, ok := runID(w, r)
+	if !ok {
+		return
+	}
+	reason := r.URL.Query().Get("reason")
+	if reason == "" {
+		reason = "stopped by request"
+	}
+	h.Manager.Stop(id, reason)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Host) inspect(w http.ResponseWriter, r *http.Request) {
+	id, ok := runID(w, r)
+	if !ok {
+		return
+	}
+	var args []string
+	if !decode(w, r, &args, 1<<16) {
+		return
+	}
+	out, err := h.Manager.Inspect(r.Context(), id, args...)
+	if err != nil {
+		fail(w, http.StatusConflict, CodeConflict, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(out)
+}
+
+// dial connects the request to a port in a sandbox: the request body flows
+// to the port, the port's output is the response body.
+func (h *Host) dial(w http.ResponseWriter, r *http.Request) {
+	port, err := strconv.Atoi(r.PathValue("port"))
+	if err != nil {
+		fail(w, http.StatusBadRequest, CodeBad, err)
+		return
+	}
+	c, err := h.Manager.DialPort(r.Context(), r.PathValue("key"), port)
+	var pe *host.PortError
+	switch {
+	case errors.Is(err, host.ErrNoPreview):
+		fail(w, http.StatusNotFound, CodeNoPreview, err)
+		return
+	case errors.Is(err, host.ErrAsleep):
+		fail(w, http.StatusServiceUnavailable, CodeAsleep, err)
+		return
+	case errors.As(err, &pe):
+		fail(w, http.StatusBadGateway, CodePort, err)
+		return
+	case err != nil:
+		fail(w, http.StatusBadGateway, CodeConflict, err)
+		return
+	}
+	defer c.Close()
+	w.WriteHeader(http.StatusOK)
+	flusher, _ := w.(http.Flusher)
+	if flusher != nil {
+		flusher.Flush()
+	}
+	go func() {
+		_, _ = io.Copy(c, r.Body)
+		if cw, ok := c.(interface{ CloseWrite() error }); ok {
+			_ = cw.CloseWrite()
+		}
+	}()
+	buf := make([]byte, 32<<10)
+	for {
+		n, err := c.Read(buf)
+		if n > 0 {
+			if _, werr := w.Write(buf[:n]); werr != nil {
+				return
+			}
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+func (h *Host) gc(w http.ResponseWriter, r *http.Request) {
+	o := h.GC
+	o.DryRun = r.URL.Query().Get("dryRun") != ""
+	actions, err := host.GC(r.Context(), h.Store, o)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, CodeConflict, err)
+		return
+	}
+	if actions == nil {
+		actions = []host.Action{}
+	}
+	reply(w, http.StatusOK, actions)
+}
+
+// SyncRequest names, per run, how many events the server has already.
+type SyncRequest struct {
+	Have map[string]int64 `json:"have"`
+}
+
+// SyncItem is one line of the sync stream: a run record, an event, or a
+// heartbeat.
+type SyncItem struct {
+	Type  string       `json:"type"` // run, event, tick
+	Run   *host.Run    `json:"run,omitempty"`
+	Event *event.Event `json:"event,omitempty"`
+	Time  time.Time    `json:"time,omitzero"`
+}
+
+// sync streams every run record and every event the server is missing, then
+// follows changes as they happen. The run's own files are the queue: what
+// the server has not confirmed is sent again on the next sync.
+func (h *Host) sync(w http.ResponseWriter, r *http.Request) {
+	var req SyncRequest
+	if !decode(w, r, &req, 16<<20) {
+		return
+	}
+	flusher, _ := w.(http.Flusher)
+	sub := h.subs.add()
+	defer h.subs.remove(sub)
+
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	w.WriteHeader(http.StatusOK)
+	enc := json.NewEncoder(w)
+	cursors := map[string]*cursor{}
+	sent := map[string]time.Time{} // record versions already sent
+
+	send := func(id string) error {
+		run, err := h.Store.Load(id)
+		if err != nil {
+			return nil // a run being created has no record yet
+		}
+		if !run.Updated.Equal(sent[id]) {
+			if err := enc.Encode(SyncItem{Type: "run", Run: run}); err != nil {
+				return err
+			}
+			sent[id] = run.Updated
+		}
+		cur := cursors[id]
+		if cur == nil {
+			cur = &cursor{path: h.Store.EventsPath(id), skip: req.Have[id]}
+			cursors[id] = cur
+		}
+		return cur.each(func(e *event.Event) error { return enc.Encode(SyncItem{Type: "event", Event: e}) })
+	}
+
+	runs, err := h.Store.List()
+	if err != nil {
+		return
+	}
+	for _, run := range runs {
+		if err := send(run.ID); err != nil {
+			return
+		}
+	}
+	if flusher != nil {
+		flusher.Flush()
+	}
+	tick := time.NewTicker(10 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-h.Ctx.Done():
+			return
+		case <-tick.C:
+			if err := enc.Encode(SyncItem{Type: "tick", Time: time.Now().UTC()}); err != nil {
+				return
+			}
+		case <-sub.signal:
+			for _, id := range sub.take() {
+				if err := send(id); err != nil {
+					return
+				}
+			}
+		}
+		if flusher != nil {
+			flusher.Flush()
+		}
+	}
+}
+
+// cursor reads a run's event log from where it stopped.
+type cursor struct {
+	path   string
+	skip   int64 // events to pass over before sending
+	offset int64
+	seen   int64
+}
+
+func (c *cursor) each(fn func(*event.Event) error) error {
+	f, err := os.Open(c.path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	if _, err := f.Seek(c.offset, io.SeekStart); err != nil {
+		return err
+	}
+	br := bufio.NewReaderSize(f, 1<<20)
+	for {
+		line, err := br.ReadBytes('\n')
+		if err != nil {
+			return nil // a line without its end is still being written
+		}
+		c.offset += int64(len(line))
+		if len(line) <= 1 {
+			continue
+		}
+		c.seen++
+		if c.seen <= c.skip {
+			continue
+		}
+		var e event.Event
+		if json.Unmarshal(line, &e) != nil {
+			continue
+		}
+		if err := fn(&e); err != nil {
+			return err
+		}
+	}
+}
+
+// subscribers collect which runs changed for each open sync stream.
+type subscribers struct {
+	mu   sync.Mutex
+	list map[*subscriber]bool
+}
+
+type subscriber struct {
+	signal chan struct{}
+	mu     sync.Mutex
+	dirty  map[string]bool
+}
+
+func (s *subscribers) add() *subscriber {
+	sub := &subscriber{signal: make(chan struct{}, 1), dirty: map[string]bool{}}
+	s.mu.Lock()
+	if s.list == nil {
+		s.list = map[*subscriber]bool{}
+	}
+	s.list[sub] = true
+	s.mu.Unlock()
+	return sub
+}
+
+func (s *subscribers) remove(sub *subscriber) {
+	s.mu.Lock()
+	delete(s.list, sub)
+	s.mu.Unlock()
+}
+
+func (s *subscribers) mark(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for sub := range s.list {
+		sub.mu.Lock()
+		sub.dirty[id] = true
+		sub.mu.Unlock()
+		select {
+		case sub.signal <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (sub *subscriber) take() []string {
+	sub.mu.Lock()
+	defer sub.mu.Unlock()
+	ids := make([]string, 0, len(sub.dirty))
+	for id := range sub.dirty {
+		ids = append(ids, id)
+	}
+	clear(sub.dirty)
+	return ids
+}
+
+func (h *Host) collectInfo(ctx context.Context) Info {
+	in := Info{
+		Name: h.Name, Version: h.Version, OS: runtime.GOOS, Arch: runtime.GOARCH, CPUs: runtime.NumCPU(),
+		Runtime: h.Defaults.Runtime, Image: h.Defaults.Image, Started: h.started, Time: time.Now().UTC(),
+	}
+	readSystem(&in, h.Store.Dir)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if v, err := host.DockerVersion(ctx); err == nil {
+		in.Docker = v
+	} else {
+		in.Errors = append(in.Errors, "docker: "+err.Error())
+	}
+	in.ImageReady = host.ImageExists(ctx, h.Defaults.Image)
+	if !in.ImageReady {
+		in.Errors = append(in.Errors, "the sandbox image "+h.Defaults.Image+" is not on this host")
+	}
+	in.Sandboxes = h.Manager.LiveCount()
+	if runs, err := h.Store.List(); err == nil {
+		in.Runs = len(runs)
+	}
+	if h.Status != nil {
+		in.Extra = h.Status()
+	}
+	return in
+}

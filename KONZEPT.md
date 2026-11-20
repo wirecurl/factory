@@ -380,8 +380,10 @@ Arbeitsstand, Zugangsdaten, Events, Vorschau und MCP-Anbindung in einem Stück.
    automatisch erzeugter Adresse.
 4. **Übersicht und Einstellungen:** Startseite, Agentenprofile, Zugangsdaten in der Oberfläche.
 5. **Advisor:** zweite Sitzung im Runner (Abschnitt 5.1), zuerst mit Claude, dann mit Codex.
-6. **Zentrale und Hosts trennen** (Abschnitt 3.1): Verbindung, Beitritt und Sperren, Event-Log und Bilder zentral,
-   Zugangsdaten zentral mit Egress-Proxy, Caddy mit Wildcard-Zertifikaten, Vorschau über die Zentrale.
+6. **Zentrale und Hosts trennen** (Abschnitt 3.1). Steht seit 2026-11-20: eigene Verbindung mit Zertifikaten,
+   Beitritt per Einmal-Befehl, Sperren, Live-Ansicht jeder Verbindung, Läufe und Event-Log zentral gespiegelt,
+   Vorschau über die Zentrale, Einstellungen über die Oberfläche. Offen: Zugangsdaten zentral mit Egress-Proxy,
+   Sandbox-Image auf neue Hosts verteilen, Caddy mit Wildcard-Zertifikaten.
 7. **Nach außen:** MCP-Server, Webhooks, API-Schlüssel, erster Aufrufer (ein Ticket mit Umsetzungsplan startet
    einen Lauf und bekommt Stand und PR zurück).
 8. **Mehrere Personen, Git-Anbindung, Sicherung des Arbeitsstands, Härten.**
@@ -395,7 +397,6 @@ Arbeitsstand, Zugangsdaten, Events, Vorschau und MCP-Anbindung in einem Stück.
   der Sandbox, oder Docker in der Sandbox (nur mit Kata sinnvoll)?
 - Domains: welche für die Oberfläche, welche getrennte für die Vorschau, bei welchem DNS-Anbieter (für das
   Wildcard-Zertifikat).
-- Verbindung Host ↔ Zentrale: eigene Verbindung vorgeschlagen (Abschnitt 3.1), noch zu bestätigen.
 - Erstes Repo als Testfall und erster Aufrufer.
 
 ## 13. Name

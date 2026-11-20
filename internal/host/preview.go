@@ -23,9 +23,9 @@ import (
 
 // Upload is a picture sent with a prompt.
 type Upload struct {
-	MimeType string
-	Name     string
-	Data     []byte
+	MimeType string `json:"mimeType"`
+	Name     string `json:"name,omitempty"`
+	Data     []byte `json:"data"`
 }
 
 // ImageTypes are the picture formats a prompt may carry, with the file
@@ -37,13 +37,13 @@ var ImageTypes = map[string]string{
 	"image/webp": "webp",
 }
 
-// saveUploads keeps the pictures with the run's log and returns how they
+// SaveUploads keeps the pictures with the run's log and returns how they
 // appear in user.message and in the prompt.
-func (m *Manager) saveUploads(runID string, ups []Upload) ([]event.Attachment, []event.Image, error) {
+func (s Store) SaveUploads(runID string, ups []Upload) ([]event.Attachment, []event.Image, error) {
 	if len(ups) == 0 {
 		return nil, nil, nil
 	}
-	dir := filepath.Dir(m.Store.AttachmentPath(runID, "x"))
+	dir := filepath.Dir(s.AttachmentPath(runID, "x"))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, nil, err
 	}
@@ -56,7 +56,7 @@ func (m *Manager) saveUploads(runID string, ups []Upload) ([]event.Attachment, [
 		}
 		sum := sha256.Sum256(u.Data)
 		name := hex.EncodeToString(sum[:]) + "." + ext
-		if err := os.WriteFile(m.Store.AttachmentPath(runID, name), u.Data, 0o600); err != nil {
+		if err := os.WriteFile(s.AttachmentPath(runID, name), u.Data, 0o600); err != nil {
 			return nil, nil, err
 		}
 		atts = append(atts, event.Attachment{ID: name, MimeType: u.MimeType, Name: u.Name, Size: len(u.Data)})

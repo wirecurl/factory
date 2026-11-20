@@ -16,6 +16,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { api, type Catalog, type ConfigOption, type Run } from "@/lib/api"
 import type { RunView } from "@/lib/run-view"
+import { useHosts } from "@/hooks/use-hosts"
 import { useOwner, useRun, useRunView } from "@/hooks/use-run"
 
 import { Changes } from "./changes"
@@ -137,6 +138,8 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
   const { view } = useRunView(id)
   const [owner] = useOwner()
   const [tab, setTab] = useState("chat")
+  const { snapshot } = useHosts()
+  const runHost = snapshot?.hosts.find((h) => h.id === run?.host)
   // A sleeping run shows the options its last sandbox reported, or the
   // host's, with the run's own choices on top.
   const config = useConfigChoices(view.options.length ? view.options : (catalog?.options ?? []), run?.config)
@@ -154,6 +157,7 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
           {run && (
             <div className="truncate text-muted-foreground text-xs">
               {run.owner} · started {ago(run.created)} · {run.container ? "sandbox awake" : "sandbox asleep"}
+              {runHost && <> · on {runHost.name}{!runHost.connected && <span className="text-red-600"> (host offline)</span>}</>}
             </div>
           )}
         </div>

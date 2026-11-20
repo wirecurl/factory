@@ -1,0 +1,183 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime/debug"
+	"strings"
+	"time"
+
+	"factory/internal/host"
+	"factory/internal/hostapi"
+	"factory/internal/link"
+)
+
+// buildVersion is set at build time with -ldflags "-X main.buildVersion=...".
+var buildVersion string
+
+func version() string {
+	if buildVersion != "" {
+		return buildVersion
+	}
+	if bi, ok := debug.ReadBuildInfo(); ok {
+		rev, dirty := "", false
+		for _, s := range bi.Settings {
+			switch s.Key {
+			case "vcs.revision":
+				rev = s.Value
+			case "vcs.modified":
+				dirty = s.Value == "true"
+			}
+		}
+		if len(rev) > 12 {
+			rev = rev[:12]
+		}
+		if rev != "" {
+			if dirty {
+				rev += "+"
+			}
+			return rev
+		}
+	}
+	return "dev"
+}
+
+// hostFlags are the sandbox defaults of a host.
+func hostFlags(fs *flag.FlagSet, d *host.TurnOptions) {
+	fs.StringVar(&d.Image, "image", env("FACTORY_IMAGE", "factory-sandbox"), "sandbox image")
+	fs.StringVar(&d.Runtime, "runtime", "", "container runtime (default: runsc if installed, else runc)")
+	fs.StringVar(&d.Credentials, "credentials", env("FACTORY_CREDENTIALS", ""), "env file with the agent credentials")
+	fs.StringVar(&d.Memory, "memory", "2g", "memory limit per sandbox")
+	fs.StringVar(&d.CPUs, "cpus", "2", "cpu limit per sandbox")
+}
+
+type localHost struct {
+	*hostapi.Host
+	dialer *link.Dialer
+}
+
+// hostIdentity is the id this machine's sandboxes are labelled with: the
+// one from joining a server, or "local" on the server's own machine, which
+// also claims objects from before hosts had ids.
+func hostIdentity(store host.Store) (id string, claimUnlabeled bool) {
+	if ident, err := link.LoadIdentity(filepath.Join(store.Dir, "link")); err == nil {
+		return ident.HostID, false
+	}
+	return "local", true
+}
+
+// newHost builds a host on this machine's store.
+func newHost(ctx context.Context, store host.Store, d host.TurnOptions, name string) *localHost {
+	hostID, claim := hostIdentity(store)
+	if d.Runtime == "" {
+		d.Runtime = host.DefaultRuntime(ctx)
+	}
+	h := &localHost{}
+	h.Host = &hostapi.Host{Defaults: d, Name: name, Version: version(), Ctx: ctx,
+		GC: host.GCOptions{Grace: 2 * time.Minute, DockerRoot: "/var/lib/docker", HostID: hostID, ClaimUnlabeled: claim}}
+	store.Changed = h.Host.Changed
+	h.Store = store
+	h.Manager = &host.Manager{Store: store, Settings: store.LoadSettings, HostID: hostID}
+	h.Status = func() map[string]any {
+		if h.dialer == nil {
+			return nil
+		}
+		return map[string]any{"link": h.dialer.State()}
+	}
+	return h
+}
+
+func (h *localHost) dial(ctx context.Context, id *link.Identity) {
+	h.dialer = &link.Dialer{ID: id, Version: version(), Handler: h.Handler(), Logf: log.Printf}
+	h.dialer.Run(ctx)
+}
+
+func cmdHost(ctx context.Context, store host.Store, args []string) error {
+	if len(args) > 0 {
+		switch args[0] {
+		case "join":
+			_, err := hostJoin(ctx, store, args[1:], false)
+			return err
+		case "install":
+			_, err := hostJoin(ctx, store, args[1:], true)
+			return err
+		}
+	}
+	fs := flag.NewFlagSet("host", flag.ExitOnError)
+	d := host.TurnOptions{}
+	hostFlags(fs, &d)
+	_ = fs.Parse(args)
+	id, err := link.LoadIdentity(filepath.Join(store.Dir, "link"))
+	if err != nil {
+		return fmt.Errorf("this machine has not joined a server yet (factory host join): %w", err)
+	}
+	h := newHost(ctx, store, d, id.Name)
+	defer h.Manager.Shutdown("factory host stopped")
+	log.Printf("factory host %s (%s) connecting to %s", id.Name, id.HostID, id.Server)
+	h.dial(ctx, id)
+	return nil
+}
+
+// hostJoin joins a server. With install it also sets the host up as a
+// systemd service and starts it.
+func hostJoin(ctx context.Context, store host.Store, args []string, install bool) (*link.Identity, error) {
+	fs := flag.NewFlagSet("host join", flag.ExitOnError)
+	server := fs.String("server", "", "address of the server's link port, host:port")
+	fp := fs.String("fingerprint", "", "fingerprint of the server's authority, from the join command")
+	token := fs.String("token", "", "one-time join token")
+	name, _ := os.Hostname()
+	fs.StringVar(&name, "name", name, "name of this host")
+	_ = fs.Parse(args)
+	if *server == "" || *fp == "" || *token == "" {
+		return nil, errors.New("host join: --server, --fingerprint and --token are required; the web interface shows the full command")
+	}
+	if install {
+		if _, err := exec.LookPath("docker"); err != nil {
+			return nil, errors.New("Docker is not installed on this machine; install it first (https://docs.docker.com/engine/install/)")
+		}
+	}
+	dir := filepath.Join(store.Dir, "link")
+	if _, err := link.LoadIdentity(dir); err == nil {
+		return nil, fmt.Errorf("this machine has joined a server already; remove %s to join again", dir)
+	}
+	id, err := link.Join(ctx, *server, *fp, *token, name, dir)
+	if err != nil {
+		return nil, err
+	}
+	fmt.Printf("joined %s as %s (%s)\n", *server, id.Name, id.HostID)
+	if !install {
+		fmt.Println("start the host with: factory host")
+		return id, nil
+	}
+	self, _ := os.Executable()
+	unit := fmt.Sprintf(`[Unit]
+Description=Factory host
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Environment=FACTORY_STATE=%s
+ExecStart=%s host
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+`, store.Dir, self)
+	if err := os.WriteFile("/etc/systemd/system/factory-host.service", []byte(unit), 0o644); err != nil {
+		return nil, err
+	}
+	for _, c := range [][]string{{"daemon-reload"}, {"enable", "--now", "factory-host"}} {
+		if out, err := exec.Command("systemctl", c...).CombinedOutput(); err != nil {
+			return nil, fmt.Errorf("systemctl %s: %v: %s", strings.Join(c, " "), err, out)
+		}
+	}
+	fmt.Println("the host runs as the systemd service factory-host")
+	return id, nil
+}
