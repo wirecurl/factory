@@ -32,6 +32,7 @@ import (
 	"factory/internal/host"
 	"factory/internal/inspect"
 	"factory/internal/link"
+	"factory/internal/profile"
 	"factory/internal/runner"
 	"factory/internal/server"
 	"factory/internal/vault"
@@ -265,6 +266,10 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 		return err
 	}
 	defer vlt.Flush()
+	profiles, err := profile.Open(filepath.Join(central.Dir, "profiles.json"))
+	if err != nil {
+		return err
+	}
 	// The agent gets a placeholder in the variable its credential's kind
 	// uses; the exit puts in the real secret.
 	fl.Credentials = func(id string) (string, map[string]string, error) {
@@ -349,7 +354,7 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 		go h.dial(ctx, id)
 	}
 
-	srv := &server.Server{Fleet: fl, Store: central, Ctx: ctx, Config: cfg, Info: info, Vault: vlt, Egress: exit}
+	srv := &server.Server{Fleet: fl, Store: central, Ctx: ctx, Config: cfg, Info: info, Vault: vlt, Egress: exit, Profiles: profiles}
 	go srv.RunGCLoop(*gcEvery)
 	httpSrv := &http.Server{Addr: *addr, Handler: srv.Handler()}
 	go func() {

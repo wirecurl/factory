@@ -167,6 +167,21 @@ Settings, Network edits the allowlist and shows the traffic live; a refused dest
 | `GET /api/egress?run=&limit=` | the policy and the latest traffic |
 | `PUT /api/egress/policy` with `{"open", "allow"}` | changes where sandboxes may connect |
 
+## Agent profiles
+
+A profile says how an agent works: role (worker, or advisor for a second opinion), agent, its options (model,
+effort, mode and whatever else the agent offers, by option id) and the credential, or the provider's default. Each
+role has a default profile. A new run starts from the profile it names, or the default worker; options picked with
+the run go on top. The run keeps the profile's id. Settings, Agent profiles edits them; the composer on Home picks
+one. Advisor profiles also have a cadence and a strictness; advisors do not join runs yet.
+
+| Request | What it does |
+|---|---|
+| `GET /api/profiles` | every profile and the agents a profile can name |
+| `POST /api/profiles`, `PUT /api/profiles/{id}` | creates or replaces a profile |
+| `DELETE /api/profiles/{id}` | deletes one; the last worker profile stays |
+| `POST /api/runs` with `"profile"` and optionally `"credential"` | starts a run from a profile |
+
 `factory run` on its own, without a server, still takes an env file with the credential (`--credentials`) and
 gives it to the sandbox directly.
 
@@ -184,6 +199,7 @@ gives it to the sandbox directly.
 | `internal/link` | host connections: authority, join, TLS, multiplexing, measurements |
 | `internal/hostapi` | what the server asks of a host, and the sync stream of runs and events |
 | `internal/fleet` | the server's hosts, join tokens, mirrored runs, routing of every action to its host |
+| `internal/profile` | agent profiles: per role agent, options and credential |
 | `internal/vault` | the server's encrypted credentials |
 | `internal/egress` | the way out of sandboxes: gateway on the host, exit with credentials and allowlist on the server |
 | `web/` | web interface: React, Vite, shadcn/ui, AI Elements |

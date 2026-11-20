@@ -64,6 +64,8 @@ function SandboxButton({ run, host, onChange }: { run: Run; host?: HostView; onC
   const now = useNow()
   const { data: settings } = usePolled(api.settings, 60000)
   const { data: creds } = usePolled(api.credentials, 60000)
+  const { data: profiles } = usePolled(api.profiles, 60000)
+  const prof = profiles?.profiles.find((p) => p.id === run.profile)
   const cred = creds?.credentials.find((c) => c.id === run.credential) ?? creds?.credentials.find((c) => c.default)
   const [confirm, setConfirm] = useState(false)
   const state = viewState(run)
@@ -104,6 +106,7 @@ function SandboxButton({ run, host, onChange }: { run: Run; host?: HostView; onC
             items={[
               ["Machine", host ? <>{host.name}{!host.connected && <span className="text-muted-foreground"> · offline</span>}</> : "–"],
               ["Isolation", <>{iso.name} <span className="text-muted-foreground">· {iso.detail}</span></>],
+              ["Profile", prof ? prof.name : run.profile ? "a deleted profile" : "–"],
               ["Credential", cred ? <>{cred.name}{cred.id !== run.credential && <span className="text-muted-foreground"> · default</span>}</> : "none connected"],
               ["Started", <span className="tnum">{new Date(run.created).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span>],
               ...(at ? [["Sleeps in", <span className="tnum">{countdown(at - now)}</span>] as [string, React.ReactNode]] : []),
@@ -162,7 +165,11 @@ export function useConfigChoices(base: ConfigOption[], chosen: Record<string, st
     const v = local[o.id] ?? chosen?.[o.id]
     return v && o.options?.some((c) => c.value === v) ? { ...o, currentValue: v } : o
   })
-  return { options, set: (id: string, value: string) => setLocal((l) => ({ ...l, [id]: value })) }
+  return {
+    options,
+    set: (id: string, value: string) => setLocal((l) => ({ ...l, [id]: value })),
+    reset: () => setLocal({}),
+  }
 }
 
 export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {

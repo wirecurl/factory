@@ -176,6 +176,7 @@ type TurnRequest struct {
 	// uses, and the placeholders the agent gets for it.
 	Credential string            `json:"credential,omitempty"`
 	Env        map[string]string `json:"env,omitempty"`
+	Profile    string            `json:"profile,omitempty"`
 }
 
 func (h *Host) turn(w http.ResponseWriter, r *http.Request) {
@@ -198,7 +199,7 @@ func (h *Host) turn(w http.ResponseWriter, r *http.Request) {
 		o.RunID = id
 	}
 	o.Prompt, o.Images, o.Config, o.IdleTimeout, o.Keep = req.Prompt, req.Images, req.Config, req.IdleTimeout, req.Keep
-	o.Credential, o.Env = req.Credential, req.Env
+	o.Credential, o.Env, o.Profile = req.Credential, req.Env, req.Profile
 	if req.Owner != "" {
 		o.Owner = req.Owner
 	}

@@ -44,13 +44,28 @@ export function choiceLabel(o: ConfigOption, value = o.currentValue): string {
   const name = c?.name ?? value
   switch (o.category) {
     case "model":
-      return name.replace(/\s*\(.*\)$/, "").replace(/\s+\d+(\.\d+)*$/, "")
+      return value === "default" ? "Default model" : name.replace(/\s*\(.*\)$/, "").replace(/\s+\d+(\.\d+)*$/, "")
     case "thought_level":
       return value === "default" ? "Default effort" : `${name} effort`
     case "mode":
       return modeLabels[value] ?? name
   }
   return name
+}
+
+// shownOptions are the options a picker's trigger names: model, effort and
+// mode always, any other only while it is set to something else than off or
+// default, as "Ultracode".
+export function shownOptions(options: ConfigOption[]): ConfigOption[] {
+  return selectOptions(options).filter(
+    (o) => order.includes(o.category ?? "") || !["off", "default", "false", ""].includes(o.currentValue),
+  )
+}
+
+export function triggerLabel(o: ConfigOption): string {
+  if (order.includes(o.category ?? "")) return choiceLabel(o)
+  const v = o.options?.find((c) => c.value === o.currentValue)?.name ?? o.currentValue
+  return v.toLowerCase() === "on" ? o.name : `${o.name} ${v}`
 }
 
 function choiceName(o: ConfigOption, value: string, name: string): string {
@@ -73,22 +88,37 @@ export function ConfigPicker({
   options,
   onConfig,
   groups = [],
+  groupsFirst = [],
   trigger,
 }: {
   options: ConfigOption[]
   onConfig: (id: string, value: string) => void
   groups?: PickerGroup[]
+  groupsFirst?: PickerGroup[]
   trigger: ReactNode
 }) {
   const selects = selectOptions(options)
-  if (selects.length === 0 && groups.length === 0) return null
+  if (selects.length === 0 && groups.length === 0 && groupsFirst.length === 0) return null
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-72">
+      <DropdownMenuContent align="start" className="max-h-(--radix-dropdown-menu-content-available-height) w-72 overflow-y-auto">
+        {groupsFirst.map((g, i) => (
+          <div key={g.id}>
+            {i > 0 && <DropdownMenuSeparator />}
+            <DropdownMenuLabel className="px-3 font-medium text-muted-foreground text-sm">{g.label}</DropdownMenuLabel>
+            <DropdownMenuRadioGroup value={g.value} onValueChange={g.onChange}>
+              {g.choices.map((c) => (
+                <DropdownMenuRadioItem key={c.value} value={c.value} disabled={c.disabled}>
+                  {c.name}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </div>
+        ))}
         {selects.map((o, i) => (
           <div key={o.id}>
-            {i > 0 && <DropdownMenuSeparator />}
+            {(i > 0 || groupsFirst.length > 0) && <DropdownMenuSeparator />}
             <DropdownMenuLabel className="px-3 font-medium text-muted-foreground text-sm">{o.name}</DropdownMenuLabel>
             <DropdownMenuRadioGroup value={o.currentValue} onValueChange={(v) => onConfig(o.id, v)}>
               {o.options!.map((c) => (
@@ -128,6 +158,7 @@ export interface ComposerProps {
   // home: the label of the profile pill, such as "Claude Code · Opus"
   profile?: string
   groups?: PickerGroup[]
+  groupsFirst?: PickerGroup[]
   onSubmit: (text: string, images: ImageUpload[]) => Promise<unknown>
   onStop?: () => void
   onConfig: (id: string, value: string) => void
@@ -171,6 +202,7 @@ function AddPictures({ disabled, variant }: { disabled?: boolean; variant: "home
       type="button"
       variant={variant === "home" ? "secondary" : "ghost"}
       size={variant === "home" ? "icon-lg" : "icon"}
+      className="shrink-0"
       aria-label="Add images"
       title="Add images, or paste or drop them"
       disabled={disabled}
@@ -191,6 +223,7 @@ function ComposerInner({
   autoFocus,
   profile,
   groups,
+  groupsFirst,
   onSubmit,
   onStop,
   onConfig,
@@ -221,7 +254,6 @@ function ComposerInner({
     setPick(0)
   }
 
-  const selects = selectOptions(options)
   const canSend = !disabled && !sending && (text.trim() !== "" || attachments.files.length > 0)
   const home = variant === "home"
 
@@ -302,17 +334,18 @@ function ComposerInner({
               }
             }}
           />
-          <div className={cn("flex flex-wrap items-center", home ? "-ml-1 gap-2" : "-ml-1.5 gap-1.5")}>
+          <div className={cn("flex min-w-0 items-center", home ? "-ml-1 gap-2" : "-ml-1.5 gap-1.5")}>
             <AddPictures disabled={disabled} variant={variant} />
             {home ? (
               <ConfigPicker
                 options={options}
                 onConfig={onConfig}
                 groups={groups}
+                groupsFirst={groupsFirst}
                 trigger={
-                  <Button type="button" variant="secondary" size="lg" disabled={disabled}>
-                    {profile}
-                    <CaretDownIcon weight="bold" className="size-3.5 text-muted-foreground" />
+                  <Button type="button" variant="secondary" size="lg" disabled={disabled} className="min-w-0 shrink">
+                    <span className="truncate">{profile}</span>
+                    <CaretDownIcon weight="bold" className="size-3.5 shrink-0 text-muted-foreground" />
                   </Button>
                 }
               />
@@ -322,30 +355,32 @@ function ComposerInner({
                 onConfig={onConfig}
                 groups={groups}
                 trigger={
-                  <Button type="button" variant="ghost" aria-label="Model, effort and mode" disabled={disabled}>
-                    {selects.map((o, i) => (
-                      <span key={o.id} className="inline-flex items-center gap-1.5">
-                        {i > 0 && <span className="font-normal text-muted-foreground">·</span>}
-                        {choiceLabel(o)}
-                      </span>
-                    ))}
-                    <CaretDownIcon weight="bold" className="size-3.5" />
+                  <Button type="button" variant="ghost" aria-label="Model, effort and mode" disabled={disabled} className="min-w-0 shrink">
+                    <span className="truncate">
+                      {shownOptions(options).map((o, i) => (
+                        <span key={o.id}>
+                          {i > 0 && <span className="font-normal text-muted-foreground"> · </span>}
+                          {triggerLabel(o)}
+                        </span>
+                      ))}
+                    </span>
+                    <CaretDownIcon weight="bold" className="size-3.5 shrink-0" />
                   </Button>
                 }
               />
             )}
             {!home && commands.length > 0 && (
-              <span className="inline-flex items-center gap-1.5 text-muted-foreground text-xs">
+              <span className="hidden shrink-0 items-center gap-1.5 text-muted-foreground text-xs xl:inline-flex">
                 <Kbd>/</Kbd>commands
               </span>
             )}
-            <span className="flex-1" />
+            <span className="min-w-0 flex-1" />
             {busy && onStop && (
-              <Button type="button" variant="secondary" size="icon-lg" aria-label="Stop the agent" onClick={onStop}>
+              <Button type="button" variant="secondary" size="icon-lg" className="shrink-0" aria-label="Stop the agent" onClick={onStop}>
                 <StopIcon weight="fill" />
               </Button>
             )}
-            <Button type="submit" size="icon-lg" aria-label={home ? "Start run" : "Send"} disabled={!canSend}>
+            <Button type="submit" size="icon-lg" className="shrink-0" aria-label={home ? "Start run" : "Send"} disabled={!canSend}>
               <ArrowUpIcon weight="bold" />
             </Button>
           </div>

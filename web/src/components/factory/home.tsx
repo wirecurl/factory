@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react"
+import { useMemo, useState, type ReactNode } from "react"
 import { toast } from "sonner"
 import { Link, useLocation } from "wouter"
 import { CaretDownIcon } from "@phosphor-icons/react"
@@ -14,6 +14,7 @@ import { Avatar, Count, LabeledMeter, ListCard, Row, RowText, SectionLabel } fro
 import { choiceLabel, Composer, selectOptions } from "./composer"
 import { age, resetsAt, runTitle } from "./format"
 import { usageOf } from "./credentials-page"
+import { withConfig } from "./profiles-page"
 import { StateGlyph } from "./glyph"
 import { openRequest, RequestCard } from "./requests"
 import { useConfigChoices } from "./run-page"
@@ -22,12 +23,18 @@ function NewRun({ catalog }: { catalog?: Catalog }) {
   const { data: creds } = usePolled(api.credentials, 30000)
   const [, navigate] = useLocation()
   const [owner] = useOwner()
-  const config = useConfigChoices(catalog?.options ?? [], undefined)
+  const { data: profileData } = usePolled(api.profiles, 30000)
+  const workers = (profileData?.profiles ?? []).filter((p) => p.role === "worker")
+  const [picked, setPicked] = useState<string>()
+  const current = workers.find((p) => p.id === picked) ?? workers.find((p) => p.default)
+  // The run starts with the profile's choices; what is picked here goes on top.
+  const base = useMemo(() => withConfig(catalog?.options ?? [], current?.config), [catalog?.options, current?.id, current?.updated])
+  const config = useConfigChoices(base, undefined)
   const { snapshot } = useHosts()
   const hosts = (snapshot?.hosts ?? []).filter((h) => !h.removed)
   const [host, setHost] = useState("auto")
   const model = selectOptions(config.options).find((o) => o.category === "model")
-  const profile = [agentName(catalog?.agent.name), model && choiceLabel(model)].filter(Boolean).join(" · ")
+  const profile = [current?.name ?? agentName(catalog?.agent.name), model && choiceLabel(model)].filter(Boolean).join(" · ")
   // What is shown is what the run gets: the host's last values, or what was
   // picked here. A new session would otherwise start with the agent's
   // defaults.
@@ -42,6 +49,13 @@ function NewRun({ catalog }: { catalog?: Catalog }) {
         profile={profile}
         placeholder={owner ? "Describe a task. Paste screenshots if they help." : "Tell us your name first, at the bottom left"}
         disabled={!owner}
+        groupsFirst={workers.length > 1 ? [{
+          id: "profile",
+          label: "Profile",
+          value: current?.id ?? "",
+          onChange: (v) => { setPicked(v); config.reset() },
+          choices: workers.map((p) => ({ value: p.id, name: p.name })),
+        }] : []}
         groups={hosts.length > 1 ? [{
           id: "host",
           label: "Machine",
@@ -54,7 +68,7 @@ function NewRun({ catalog }: { catalog?: Catalog }) {
         }] : []}
         onSubmit={async (prompt, images) => {
           try {
-            const run = await api.start({ prompt, images, owner, config: chosen(), host: host === "auto" ? undefined : host })
+            const run = await api.start({ prompt, images, owner, config: chosen(), profile: current?.id, host: host === "auto" ? undefined : host })
             navigate(`/runs/${run.id}`)
           } catch (e: any) {
             toast.error(e.message)

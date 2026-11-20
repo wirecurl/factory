@@ -17,6 +17,7 @@ export interface Run {
   config?: Record<string, string>
   host?: string
   credential?: string
+  profile?: string
   created: string
   updated: string
   expiresAt?: string
@@ -358,6 +359,28 @@ export interface Credential {
   check?: { at: string; ok: boolean; message: string }
 }
 
+export type Role = "worker" | "advisor"
+
+export interface Profile {
+  id: string
+  name: string
+  role: Role
+  agent: string
+  config?: Record<string, string>
+  credential?: string
+  default: boolean
+  cadence?: "turn" | "end"
+  strictness?: "relaxed" | "normal" | "strict"
+  created: string
+  updated: string
+}
+
+export interface AgentKind {
+  id: string
+  name: string
+  provider: string
+}
+
 export interface EgressPolicy {
   open: boolean
   allow: string[]
@@ -431,7 +454,7 @@ export const api = {
   agent: () => call<Catalog>("GET", "/api/agent"),
   runs: () => call<Run[]>("GET", "/api/runs"),
   run: (id: string) => call<Run>("GET", run(id)),
-  start: (body: { prompt: string; images?: ImageUpload[]; owner: string; host?: string; config?: Record<string, string> }) =>
+  start: (body: { prompt: string; images?: ImageUpload[]; owner: string; host?: string; config?: Record<string, string>; profile?: string }) =>
     call<Run>("POST", "/api/runs", body),
   send: (id: string, prompt: string, owner: string, images?: ImageUpload[]) =>
     call<Run>("POST", `${run(id)}/turns`, { prompt, owner, images }),
@@ -464,6 +487,10 @@ export const api = {
     call<Credential>("PATCH", `/api/credentials/${encodeURIComponent(id)}`, body),
   removeCredential: (id: string) => call<void>("DELETE", `/api/credentials/${encodeURIComponent(id)}`),
   checkCredential: (id: string) => call<Credential>("POST", `/api/credentials/${encodeURIComponent(id)}/check`),
+  profiles: () => call<{ profiles: Profile[]; agents: AgentKind[] }>("GET", "/api/profiles"),
+  saveProfile: (p: Partial<Profile>) =>
+    p.id ? call<Profile>("PUT", `/api/profiles/${encodeURIComponent(p.id)}`, p) : call<Profile>("POST", "/api/profiles", p),
+  removeProfile: (id: string) => call<void>("DELETE", `/api/profiles/${encodeURIComponent(id)}`),
   egress: (run?: string, limit = 200) =>
     call<EgressView>("GET", `/api/egress?limit=${limit}${run ? `&run=${encodeURIComponent(run)}` : ""}`),
   saveEgressPolicy: (p: EgressPolicy) => call<EgressView>("PUT", "/api/egress/policy", p),

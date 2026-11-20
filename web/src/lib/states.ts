@@ -94,6 +94,7 @@ export const modeLabels: Record<string, string> = {
   default: "Asks first",
   acceptEdits: "Edits freely",
   plan: "Plans only",
+  auto: "Asks when risky",
   bypassPermissions: "Never asks",
   dontAsk: "Never asks",
 }

@@ -386,7 +386,8 @@ Arbeitsstand, Zugangsdaten, Events, Vorschau und MCP-Anbindung in einem Stück.
 3. **Oberfläche „Arbeiten“ (steht, 2026-11-20):** React-Oberfläche im Binary; Chat mit Freigaben, Rückfragen,
    Steering, Stopp, Modell- und Moduswahl; Bilder aus der Zwischenablage; Änderungen, Dateien, Vorschau mit
    automatisch erzeugter Adresse.
-4. **Übersicht und Einstellungen:** Startseite, Agentenprofile, Zugangsdaten in der Oberfläche.
+4. **Übersicht und Einstellungen (steht, 2026-11-20):** Startseite, Agentenprofile (je Rolle Agent, Optionen,
+   Zugangsdaten; Standard je Rolle; Auswahl im Composer), Zugangsdaten und Netzwerk in der Oberfläche.
 5. **Advisor:** zweite Sitzung im Runner (Abschnitt 5.1), zuerst mit Claude, dann mit Codex.
 6. **Zentrale und Hosts trennen** (Abschnitt 3.1). Steht seit 2026-11-20: eigene Verbindung mit Zertifikaten,
    Beitritt per Einmal-Befehl, Sperren, Live-Ansicht jeder Verbindung, Läufe und Event-Log zentral gespiegelt,

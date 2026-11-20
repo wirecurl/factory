@@ -36,8 +36,10 @@ type TurnOptions struct {
 	// next sandbox on.
 	Credential string
 	Env        map[string]string
-	Memory     string
-	CPUs       string
+	// Profile is the agent profile the run started from, for the record.
+	Profile string
+	Memory  string
+	CPUs    string
 	// IdleTimeout and Keep, when set, become the run's own values.
 	IdleTimeout *Duration
 	Keep        *Duration

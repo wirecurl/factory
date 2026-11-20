@@ -29,14 +29,16 @@ export function BackToSettings({ to = "/settings", label = "Settings" }: { to?: 
   )
 }
 
-// SettingsPage lists the settings pages. Agent profiles, environments and
-// API clients follow once the server has them.
+// SettingsPage lists the settings pages. Environments and API clients
+// follow once the server has them.
 export function SettingsPage() {
   const { snapshot } = useHosts()
   const { data: runs } = useRuns()
   const { data: settings } = usePolled(api.settings, 0)
   const { data: creds } = usePolled(api.credentials, 0)
   const { data: egress } = usePolled(() => api.egress(undefined, 1), 0)
+  const { data: profiles } = usePolled(api.profiles, 0)
+  const defaultWorker = profiles?.profiles.find((p) => p.role === "worker" && p.default)
   const credFact = creds
     ? creds.credentials.length === 0
       ? "none yet, runs cannot start"
@@ -45,6 +47,7 @@ export function SettingsPage() {
   const hosts = (snapshot?.hosts ?? []).filter((h) => !h.removed)
   const awake = (runs ?? []).filter((r) => r.container).length
   const pages = [
+    { href: "/settings/profiles", title: "Agent profiles", sub: "Agent, model, effort, mode and credential, per role", fact: profiles ? `${profiles.profiles.length} · new runs use ${defaultWorker?.name ?? "none"}` : "" },
     { href: "/settings/credentials", title: "Credentials", sub: "Subscriptions and API keys the agents borrow", fact: credFact },
     { href: "/settings/network", title: "Network", sub: "Where sandboxes may connect, and what went out", fact: egress ? (egress.policy.open ? "any public address" : `${egress.policy.allow.length} destinations allowed`) : "" },
     { href: "/settings/hosts", title: "Hosts", sub: "Machines that run sandboxes, and adding new ones", fact: hosts.length ? `${hosts.filter((h) => h.connected).length} of ${hosts.length} online` : "" },

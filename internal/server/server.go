@@ -16,6 +16,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"maps"
 	"net/http"
 	"os"
 	"path"
@@ -30,6 +31,7 @@ import (
 	"factory/internal/host"
 	"factory/internal/hostapi"
 	"factory/internal/link"
+	"factory/internal/profile"
 	"factory/internal/vault"
 )
 
@@ -64,6 +66,8 @@ type Server struct {
 	// Vault keeps the credentials, Egress lends them out.
 	Vault  *vault.Vault
 	Egress *egress.Exit
+	// Profiles are the agent profiles new runs start from.
+	Profiles *profile.Store
 }
 
 // ServerInfo is what the settings page shows about the server's setup that
@@ -118,6 +122,10 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("DELETE /api/credentials/{id}", s.removeCredential)
 		mux.HandleFunc("POST /api/credentials/{id}/check", s.checkCredential)
 	}
+	mux.HandleFunc("GET /api/profiles", s.listProfiles)
+	mux.HandleFunc("POST /api/profiles", s.putProfile)
+	mux.HandleFunc("PUT /api/profiles/{id}", s.putProfile)
+	mux.HandleFunc("DELETE /api/profiles/{id}", s.removeProfile)
 	mux.HandleFunc("GET /api/egress", s.getEgress)
 	mux.HandleFunc("PUT /api/egress/policy", s.putEgressPolicy)
 	return mux
@@ -172,6 +180,10 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		IdleTimeout *string           `json:"idleTimeout"`
 		Keep        *string           `json:"keep"`
 		Config      map[string]string `json:"config"`
+		// For a new run: the agent profile to start from, and a credential
+		// other than the profile's.
+		Profile    string `json:"profile"`
+		Credential string `json:"credential"`
 	}
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, (maxImages*maxImageBytes*4/3)+(1<<20))).Decode(&body)
 	var tooLarge *http.MaxBytesError
@@ -183,7 +195,7 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "body must be JSON with a prompt or pictures")
 		return
 	}
-	req := hostapi.TurnRequest{Prompt: body.Prompt, Config: body.Config, Owner: body.Owner}
+	req := hostapi.TurnRequest{Prompt: body.Prompt, Config: body.Config, Owner: body.Owner, Credential: body.Credential}
 	if req.Images, err = decodeImages(body.Images); err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
@@ -196,6 +208,23 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 	if id == "" && body.Owner == "" {
 		fail(w, http.StatusBadRequest, "a new run needs an owner: the person who triggers it")
 		return
+	}
+	if id == "" && s.Profiles != nil {
+		p, err := s.Profiles.Pick(body.Profile, profile.Worker)
+		if err != nil {
+			fail(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		// The profile's options, with what the caller picked on top.
+		cfg := maps.Clone(p.Config)
+		if cfg == nil {
+			cfg = map[string]string{}
+		}
+		maps.Copy(cfg, body.Config)
+		req.Config, req.Profile = cfg, p.ID
+		if req.Credential == "" {
+			req.Credential = p.Credential
+		}
 	}
 	if _, req.IdleTimeout, err = optionalDuration(body.IdleTimeout); err != nil {
 		fail(w, http.StatusBadRequest, "idleTimeout: "+err.Error())
