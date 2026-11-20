@@ -22,6 +22,7 @@ import (
 	"os/signal"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -31,6 +32,7 @@ import (
 	"factory/internal/fleet"
 	"factory/internal/host"
 	"factory/internal/inspect"
+	"factory/internal/library"
 	"factory/internal/link"
 	"factory/internal/profile"
 	"factory/internal/runner"
@@ -270,6 +272,33 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 	if err != nil {
 		return err
 	}
+	lib, err := library.Open(filepath.Join(central.Dir, "library.json"))
+	if err != nil {
+		return err
+	}
+	// A run's agent gets its role's standing instructions, its profile's
+	// own, and the profile's skills, helpers and permission rules.
+	fl.Kit = func(id string) map[string]string {
+		p, err := profiles.Pick(id, profile.Worker)
+		if err != nil {
+			if p, err = profiles.Pick("", profile.Worker); err != nil {
+				return nil
+			}
+		}
+		in := library.KitInput{Role: p.Role, RoleText: lib.Role(p.Role).Text, Instructions: p.Instructions,
+			Allow: p.Allow, Deny: p.Deny, OnlyTheseRules: p.OnlyTheseRules}
+		for _, k := range lib.Skills() {
+			if slices.Contains(p.Skills, k.ID) {
+				in.Skills = append(in.Skills, k)
+			}
+		}
+		for _, h := range lib.Helpers() {
+			if slices.Contains(p.Helpers, h.ID) {
+				in.Helpers = append(in.Helpers, h)
+			}
+		}
+		return library.Kit(in)
+	}
 	// The agent gets a placeholder in the variable its credential's kind
 	// uses; the exit puts in the real secret.
 	fl.Credentials = func(id string) (string, map[string]string, error) {
@@ -354,7 +383,7 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 		go h.dial(ctx, id)
 	}
 
-	srv := &server.Server{Fleet: fl, Store: central, Ctx: ctx, Config: cfg, Info: info, Vault: vlt, Egress: exit, Profiles: profiles}
+	srv := &server.Server{Fleet: fl, Store: central, Ctx: ctx, Config: cfg, Info: info, Vault: vlt, Egress: exit, Profiles: profiles, Library: lib}
 	go srv.RunGCLoop(*gcEvery)
 	httpSrv := &http.Server{Addr: *addr, Handler: srv.Handler()}
 	go func() {

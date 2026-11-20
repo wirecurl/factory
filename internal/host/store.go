@@ -60,7 +60,9 @@ type Run struct {
 	Profile string `json:"profile,omitempty"`
 	// Roles are the agents beside the worker that take part, as role to
 	// profile id, such as an advisor.
-	Roles      map[string]string `json:"roles,omitempty"`
+	Roles map[string]string `json:"roles,omitempty"`
+	// Kit holds the files the agent gets as managed settings, by path.
+	Kit        map[string]string `json:"kit,omitempty"`
 	Created    time.Time         `json:"created"`
 	Updated    time.Time         `json:"updated"`
 	ExpiresAt  *time.Time        `json:"expiresAt,omitempty"`
@@ -74,6 +76,7 @@ func (r *Run) copy() Run {
 	c.Config = maps.Clone(r.Config)
 	c.Env = maps.Clone(r.Env)
 	c.Roles = maps.Clone(r.Roles)
+	c.Kit = maps.Clone(r.Kit)
 	return c
 }
 

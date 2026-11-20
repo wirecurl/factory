@@ -175,6 +175,21 @@ role has a default profile. A new run starts from the profile it names, or the d
 the run go on top. The run keeps the profile's id. Settings, Agent profiles edits them; the composer on Home picks
 one. Advisor profiles also have a cadence and a strictness; advisors do not join runs yet.
 
+Beyond the options, a profile says how its agent works: its own instructions (Markdown), skills and helpers from the
+library, and rights as Claude Code permission rules (always allowed, denied, optionally only these). Every role has
+standing instructions too, told to all its agents before a profile's own; Factory ships one for the advisor, and
+each can be changed or reset in the interface. Settings, Skills and helpers keeps the library: skills are
+instructions an agent loads when a task matches, helpers are smaller agents (Claude Code subagents) with their own
+instructions, tools and model. Factory ships the helpers `scout`, `reviewer` and `security-reviewer`, written for
+Claude Code after ideas from the reviewers in oh-my-pi; they can be changed, reset or deleted.
+
+The server turns a run's profile into files and sends them with every turn and wake. The host mounts them read-only
+at `/etc/claude-code`, where Claude Code reads managed instructions (`CLAUDE.md`) and settings
+(`managed-settings.json`) that the agent cannot change and that win over a repository's; the runner links the
+skills and helpers into `~/.claude/skills` and `~/.claude/agents`, next to any the agent made itself. Denied rules
+hold in every mode, also in "Never asks". Profile changes reach a run with its next sandbox; the run's log says
+what the sandbox started with.
+
 Roles beside the worker (for now the advisor) can be on or off for new runs by default, and each run can turn them
 on or off, at the start or later, and pick which profile. A run keeps them as role to profile id.
 
@@ -184,6 +199,11 @@ on or off, at the start or later, and pick which profile. A run keeps them as ro
 | `POST /api/profiles`, `PUT /api/profiles/{id}` | creates or replaces a profile |
 | `DELETE /api/profiles/{id}` | deletes one; the last worker profile stays |
 | `PUT /api/profiles/roles/{role}` with `{"on"}` | whether the role joins new runs by default |
+| `GET /api/library` | skills, helpers and every role's standing instructions |
+| `POST /api/library/skills`, `PUT /api/library/skills/{id}` | creates or changes a skill |
+| `POST /api/library/helpers`, `PUT /api/library/helpers/{id}`, `POST …/{id}/reset` | creates, changes or resets a helper |
+| `DELETE /api/library/{id}` | deletes a skill or helper |
+| `PUT /api/library/roles/{role}` with `{"text"}` or `{"reset": true}` | changes a role's standing instructions |
 | `POST /api/runs` with `"profile"`, `"credential"`, `"roles"` | starts a run from a profile; `roles` maps a role to a profile id, or `""` for off |
 | `PATCH /api/runs/{id}` with `"roles"` | turns roles on or off for a run; roles not named stay |
 
@@ -204,6 +224,7 @@ gives it to the sandbox directly.
 | `internal/link` | host connections: authority, join, TLS, multiplexing, measurements |
 | `internal/hostapi` | what the server asks of a host, and the sync stream of runs and events |
 | `internal/fleet` | the server's hosts, join tokens, mirrored runs, routing of every action to its host |
+| `internal/library` | skills, helpers, role instructions, and the files a profile gives its agent |
 | `internal/profile` | agent profiles: per role agent, options and credential |
 | `internal/vault` | the server's encrypted credentials |
 | `internal/egress` | the way out of sandboxes: gateway on the host, exit with credentials and allowlist on the server |

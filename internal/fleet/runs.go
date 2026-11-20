@@ -94,6 +94,18 @@ func (f *Fleet) lend(want, had string) (string, map[string]string, error) {
 	return f.Credentials(want)
 }
 
+// kit builds a run's managed files; nil leaves the host's as they are.
+func (f *Fleet) kit(profile string) map[string]string {
+	if f.Kit == nil {
+		return nil
+	}
+	k := f.Kit(profile)
+	if k == nil {
+		k = map[string]string{}
+	}
+	return k
+}
+
 // Start begins a new run on a host.
 func (f *Fleet) Start(ctx context.Context, hostID string, req hostapi.TurnRequest) (host.Run, error) {
 	hid, err := f.pick(hostID)
@@ -103,6 +115,7 @@ func (f *Fleet) Start(ctx context.Context, hostID string, req hostapi.TurnReques
 	if req.Credential, req.Env, err = f.lend(req.Credential, ""); err != nil {
 		return host.Run{}, err
 	}
+	req.Kit = f.kit(req.Profile)
 	id := host.NewRunID()
 	req.NewID = id
 	if _, _, err := f.Store.SaveUploads(id, req.Images); err != nil {
@@ -129,6 +142,8 @@ func (f *Fleet) Send(ctx context.Context, runID string, req hostapi.TurnRequest)
 	if req.Credential, req.Env, err = f.lend(req.Credential, run.Credential); err != nil {
 		return host.Run{}, err
 	}
+	// Profile changes reach the run with its next sandbox.
+	req.Kit = f.kit(run.Profile)
 	if _, _, err := f.Store.SaveUploads(runID, req.Images); err != nil {
 		return host.Run{}, err
 	}
@@ -184,6 +199,7 @@ func (f *Fleet) Wake(ctx context.Context, runID string) (host.Run, error) {
 	if req.Credential, req.Env, err = f.lend("", run.Credential); err != nil {
 		return host.Run{}, err
 	}
+	req.Kit = f.kit(run.Profile)
 	return c.Wake(ctx, runID, req)
 }
 

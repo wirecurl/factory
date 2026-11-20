@@ -30,6 +30,7 @@ import (
 	"factory/internal/fleet"
 	"factory/internal/host"
 	"factory/internal/hostapi"
+	"factory/internal/library"
 	"factory/internal/link"
 	"factory/internal/profile"
 	"factory/internal/vault"
@@ -68,6 +69,8 @@ type Server struct {
 	Egress *egress.Exit
 	// Profiles are the agent profiles new runs start from.
 	Profiles *profile.Store
+	// Library holds skills, helpers and the roles' standing instructions.
+	Library *library.Store
 }
 
 // ServerInfo is what the settings page shows about the server's setup that
@@ -127,6 +130,16 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/profiles/{id}", s.putProfile)
 	mux.HandleFunc("PUT /api/profiles/roles/{role}", s.putRole)
 	mux.HandleFunc("DELETE /api/profiles/{id}", s.removeProfile)
+	if s.Library != nil {
+		mux.HandleFunc("GET /api/library", s.getLibrary)
+		mux.HandleFunc("POST /api/library/skills", s.putSkill)
+		mux.HandleFunc("PUT /api/library/skills/{id}", s.putSkill)
+		mux.HandleFunc("POST /api/library/helpers", s.putHelper)
+		mux.HandleFunc("PUT /api/library/helpers/{id}", s.putHelper)
+		mux.HandleFunc("POST /api/library/helpers/{id}/reset", s.resetHelper)
+		mux.HandleFunc("DELETE /api/library/{id}", s.removeLibraryEntry)
+		mux.HandleFunc("PUT /api/library/roles/{role}", s.putRoleText)
+	}
 	mux.HandleFunc("GET /api/egress", s.getEgress)
 	mux.HandleFunc("PUT /api/egress/policy", s.putEgressPolicy)
 	return mux

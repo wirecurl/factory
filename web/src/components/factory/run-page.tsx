@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react"
 import { toast } from "sonner"
+import { Link } from "wouter"
 import { CaretDownIcon, SidebarSimpleIcon } from "@phosphor-icons/react"
 
 import {
@@ -106,7 +107,7 @@ function SandboxButton({ run, host, onChange }: { run: Run; host?: HostView; onC
             items={[
               ["Machine", host ? <>{host.name}{!host.connected && <span className="text-muted-foreground"> · offline</span>}</> : "–"],
               ["Isolation", <>{iso.name} <span className="text-muted-foreground">· {iso.detail}</span></>],
-              ["Profile", prof ? prof.name : run.profile ? "a deleted profile" : "–"],
+              ["Profile", prof ? <Link href={`/settings/profiles/${prof.id}`} className="underline-offset-2 hover:underline">{prof.name}</Link> : run.profile ? "a deleted profile" : "–"],
               ["Credential", cred ? <>{cred.name}{cred.id !== run.credential && <span className="text-muted-foreground"> · default</span>}</> : "none connected"],
               ["Started", <span className="tnum">{new Date(run.created).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span>],
               ...(at ? [["Sleeps in", <span className="tnum">{countdown(at - now)}</span>] as [string, React.ReactNode]] : []),

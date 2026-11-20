@@ -372,8 +372,50 @@ export interface Profile {
   default: boolean
   cadence?: "turn" | "end"
   strictness?: "relaxed" | "normal" | "strict"
+  instructions?: string
+  skills?: string[]
+  helpers?: string[]
+  allow?: string[]
+  deny?: string[]
+  onlyTheseRules?: boolean
   created: string
   updated: string
+}
+
+export interface Skill {
+  id: string
+  name: string
+  description: string
+  body: string
+  builtin?: string
+  changed: boolean
+  created: string
+  updated: string
+}
+
+export interface Helper {
+  id: string
+  name: string
+  description: string
+  tools?: string[]
+  model?: "" | "haiku" | "sonnet" | "opus"
+  body: string
+  builtin?: string
+  changed: boolean
+  created: string
+  updated: string
+}
+
+export interface RoleText {
+  text: string
+  default: string
+  custom: boolean
+}
+
+export interface LibraryView {
+  skills: Skill[]
+  helpers: Helper[]
+  roles: Record<Role, RoleText>
 }
 
 export interface ProfilesView {
@@ -508,6 +550,14 @@ export const api = {
   saveProfile: (p: Partial<Profile>) =>
     p.id ? call<Profile>("PUT", `/api/profiles/${encodeURIComponent(p.id)}`, p) : call<Profile>("POST", "/api/profiles", p),
   removeProfile: (id: string) => call<void>("DELETE", `/api/profiles/${encodeURIComponent(id)}`),
+  library: () => call<LibraryView>("GET", "/api/library"),
+  saveSkill: (k: Partial<Skill>) =>
+    k.id ? call<Skill>("PUT", `/api/library/skills/${encodeURIComponent(k.id)}`, k) : call<Skill>("POST", "/api/library/skills", k),
+  saveHelper: (h: Partial<Helper>) =>
+    h.id ? call<Helper>("PUT", `/api/library/helpers/${encodeURIComponent(h.id)}`, h) : call<Helper>("POST", "/api/library/helpers", h),
+  resetHelper: (id: string) => call<Helper>("POST", `/api/library/helpers/${encodeURIComponent(id)}/reset`),
+  removeLibraryEntry: (id: string) => call<void>("DELETE", `/api/library/${encodeURIComponent(id)}`),
+  saveRoleText: (role: Role, text: string, reset = false) => call<RoleText>("PUT", `/api/library/roles/${role}`, { text, reset }),
   egress: (run?: string, limit = 200) =>
     call<EgressView>("GET", `/api/egress?limit=${limit}${run ? `&run=${encodeURIComponent(run)}` : ""}`),
   saveEgressPolicy: (p: EgressPolicy) => call<EgressView>("PUT", "/api/egress/policy", p),

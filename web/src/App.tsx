@@ -9,7 +9,8 @@ import { RunPage } from "@/components/factory/run-page"
 import { RunsPage } from "@/components/factory/runs-page"
 import { CredentialsPage } from "@/components/factory/credentials-page"
 import { NetworkPage } from "@/components/factory/network-page"
-import { ProfilesPage } from "@/components/factory/profiles-page"
+import { LibraryPage } from "@/components/factory/library-page"
+import { ProfilePage, ProfilesPage } from "@/components/factory/profiles-page"
 import { LifetimesPage, SandboxesPage, ServerPage, SettingsPage } from "@/components/factory/settings-page"
 import { Sidebar } from "@/components/factory/sidebar"
 import { ResizeHandle } from "@/components/factory/resize-handle"
@@ -74,6 +75,9 @@ function Shell({ catalog }: { catalog?: Catalog }) {
           <Route path="/settings/credentials"><CredentialsPage /></Route>
           <Route path="/settings/network"><NetworkPage /></Route>
           <Route path="/settings/profiles"><ProfilesPage /></Route>
+          <Route path="/settings/profiles/new/:role">{(p) => <ProfilePage key={`new-${p.role}`} role={p.role === "advisor" ? "advisor" : "worker"} />}</Route>
+          <Route path="/settings/profiles/:id">{(p) => <ProfilePage key={p.id} id={p.id} />}</Route>
+          <Route path="/settings/library"><LibraryPage /></Route>
           <Route path="/hosts"><Redirect to="/settings/hosts" /></Route>
           <Route path="/new"><Redirect to="/" /></Route>
           <Route><Home catalog={catalog} /></Route>

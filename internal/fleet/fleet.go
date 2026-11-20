@@ -75,6 +75,9 @@ type Fleet struct {
 	// one with this id, or the default. It returns the credential's id and
 	// the placeholders the agent gets in the sandbox.
 	Credentials func(id string) (string, map[string]string, error)
+	// Kit, when set, builds the files a run's agent gets as managed
+	// settings from its profile (empty: the default worker profile).
+	Kit func(profile string) map[string]string
 
 	mu       sync.Mutex
 	hosts    map[string]*Host

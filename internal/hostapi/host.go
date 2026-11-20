@@ -178,6 +178,9 @@ type TurnRequest struct {
 	Env        map[string]string `json:"env,omitempty"`
 	Profile    string            `json:"profile,omitempty"`
 	Roles      map[string]string `json:"roles,omitempty"`
+	// Kit replaces the agent's managed files when not null; an empty one
+	// removes them, so it is sent even when empty.
+	Kit map[string]string `json:"kit"`
 }
 
 func (h *Host) turn(w http.ResponseWriter, r *http.Request) {
@@ -200,7 +203,7 @@ func (h *Host) turn(w http.ResponseWriter, r *http.Request) {
 		o.RunID = id
 	}
 	o.Prompt, o.Images, o.Config, o.IdleTimeout, o.Keep = req.Prompt, req.Images, req.Config, req.IdleTimeout, req.Keep
-	o.Credential, o.Env, o.Profile, o.Roles = req.Credential, req.Env, req.Profile, req.Roles
+	o.Credential, o.Env, o.Profile, o.Roles, o.Kit = req.Credential, req.Env, req.Profile, req.Roles, req.Kit
 	if req.Owner != "" {
 		o.Owner = req.Owner
 	}
@@ -317,6 +320,7 @@ func (h *Host) remove(w http.ResponseWriter, r *http.Request) {
 type WakeRequest struct {
 	Credential string            `json:"credential,omitempty"`
 	Env        map[string]string `json:"env,omitempty"`
+	Kit        map[string]string `json:"kit"`
 }
 
 func (h *Host) wake(w http.ResponseWriter, r *http.Request) {
@@ -333,7 +337,7 @@ func (h *Host) wake(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	o.Credential, o.Env = req.Credential, req.Env
+	o.Credential, o.Env, o.Kit = req.Credential, req.Env, req.Kit
 	run, err := h.Manager.Wake(h.Ctx, o)
 	if err != nil {
 		fail(w, http.StatusConflict, CodeConflict, err)

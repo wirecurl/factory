@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -93,6 +94,12 @@ func Run(ctx context.Context, in io.Reader, out, errw io.Writer) error {
 	if home, err := os.UserHomeDir(); err == nil {
 		if _, err := inspect.EnsureBaseline(start.Cwd, inspect.Baseline(home)); err != nil {
 			fmt.Fprintln(errw, "runner: baseline:", err)
+		}
+	}
+
+	if home, err := os.UserHomeDir(); err == nil {
+		if err := linkKit(kitDir, filepath.Join(home, ".claude")); err != nil {
+			fmt.Fprintln(errw, "runner: skills and helpers:", err)
 		}
 	}
 

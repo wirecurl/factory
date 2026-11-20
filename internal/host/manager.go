@@ -41,7 +41,10 @@ type TurnOptions struct {
 	Profile string
 	// Roles, when set, become the run's other agents besides the worker:
 	// role to profile id.
-	Roles  map[string]string
+	Roles map[string]string
+	// Kit, when not nil, becomes the files the agent gets as managed
+	// settings, by path: instructions, permission rules, skills, helpers.
+	Kit    map[string]string
 	Memory string
 	CPUs   string
 	// IdleTimeout and Keep, when set, become the run's own values.
@@ -605,6 +608,15 @@ func (m *Manager) startSandbox(run *Run, o TurnOptions, created bool) (*sandbox,
 		"-v", run.HomeVolume+":/home/node",
 		"-v", self+":/factory/factory:ro",
 	)
+	kit, err := m.writeKit(run)
+	if err != nil {
+		events.Close()
+		logf.Close()
+		return nil, fmt.Errorf("the agent's instructions and settings: %w", err)
+	}
+	if kit != "" {
+		args = append(args, "-v", kit+":"+KitMount+":ro")
+	}
 	if m.Egress != nil {
 		args = append(args, m.Egress.dockerArgs(run.Env)...)
 	} else if o.Credentials != "" {
@@ -631,8 +643,11 @@ func (m *Manager) startSandbox(run *Run, o TurnOptions, created bool) (*sandbox,
 	if created {
 		sb.record(event.New(event.RunCreated, map[string]string{"owner": run.Owner, "image": run.Image}))
 	}
-	sb.record(event.New(event.SandboxStarted, map[string]any{
-		"container": run.Container, "runtime": run.Runtime, "resumed": run.SessionID != ""}))
+	started := map[string]any{"container": run.Container, "runtime": run.Runtime, "resumed": run.SessionID != ""}
+	if len(run.Kit) > 0 {
+		started["kit"] = kitSummary(run.Kit)
+	}
+	sb.record(event.New(event.SandboxStarted, started))
 	sb.send(event.Command{Type: "start", SessionID: run.SessionID, Cwd: "/work", Config: run.Config, ForwardKey: sb.fwdKey})
 	sb.lifeTimer = time.AfterFunc(lifetime, func() {
 		sb.kill(fmt.Sprintf("sandbox reached its maximum lifetime of %s", Duration(lifetime)))

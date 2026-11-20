@@ -8,7 +8,10 @@ import (
 	"fmt"
 	"maps"
 	"net"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -73,6 +76,9 @@ func applyCredential(run *Run, o TurnOptions) {
 	}
 	if o.Roles != nil {
 		run.Roles = maps.Clone(o.Roles)
+	}
+	if o.Kit != nil {
+		run.Kit = maps.Clone(o.Kit)
 	}
 }
 
@@ -192,4 +198,60 @@ func (m *Manager) RunForIP(ctx context.Context, ip string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// KitMount is where the agent's managed files appear in the sandbox. Claude
+// Code reads managed instructions and settings from there, and gives them
+// precedence over what the agent or a repository sets.
+const KitMount = "/etc/claude-code"
+
+// writeKit puts the run's managed files in a directory of their own on the
+// host, fresh for every sandbox, and returns it; "" when there are none.
+func (m *Manager) writeKit(run *Run) (string, error) {
+	dir := filepath.Join(m.Store.runDir(run.ID), "kit")
+	if err := os.RemoveAll(dir); err != nil {
+		return "", err
+	}
+	if len(run.Kit) == 0 {
+		return "", nil
+	}
+	for name, content := range run.Kit {
+		clean := filepath.Clean(name)
+		if filepath.IsAbs(clean) || clean == "." || strings.HasPrefix(clean, "..") {
+			return "", fmt.Errorf("kit file %q is outside the kit", name)
+		}
+		p := filepath.Join(dir, clean)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			return "", err
+		}
+		// Readable by the sandbox's user, writable by nobody there: the
+		// mount is read-only.
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			return "", err
+		}
+	}
+	if err := os.Chmod(dir, 0o755); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
+// kitSummary says what a kit holds, for the run's log.
+func kitSummary(kit map[string]string) map[string]any {
+	var skills, helpers []string
+	for name := range kit {
+		if rest, ok := strings.CutPrefix(name, "skills/"); ok {
+			if skill, _, ok := strings.Cut(rest, "/"); ok && !slices.Contains(skills, skill) {
+				skills = append(skills, skill)
+			}
+		}
+		if rest, ok := strings.CutPrefix(name, "agents/"); ok {
+			helpers = append(helpers, strings.TrimSuffix(rest, ".md"))
+		}
+	}
+	sort.Strings(skills)
+	sort.Strings(helpers)
+	_, instructions := kit["CLAUDE.md"]
+	_, rules := kit["managed-settings.json"]
+	return map[string]any{"instructions": instructions, "rules": rules, "skills": skills, "helpers": helpers}
 }

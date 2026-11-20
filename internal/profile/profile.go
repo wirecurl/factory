@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"factory/internal/library"
 )
 
 // Roles an agent can have in a run.
@@ -69,6 +71,17 @@ type Profile struct {
 	Credential string `json:"credential,omitempty"`
 	// Default marks the profile new runs use for its role.
 	Default bool `json:"default"`
+	// Instructions say how this profile works, after the role's standing
+	// instructions.
+	Instructions string `json:"instructions,omitempty"`
+	// Skills and Helpers are ids from the library.
+	Skills  []string `json:"skills,omitempty"`
+	Helpers []string `json:"helpers,omitempty"`
+	// Allow and Deny are permission rules for the agent's tools, such as
+	// Bash(git push:*). OnlyTheseRules ignores rules from elsewhere.
+	Allow          []string `json:"allow,omitempty"`
+	Deny           []string `json:"deny,omitempty"`
+	OnlyTheseRules bool     `json:"onlyTheseRules,omitempty"`
 	// For advisors: when they read along, and how much they say.
 	Cadence    string    `json:"cadence,omitempty"`    // turn, end
 	Strictness string    `json:"strictness,omitempty"` // relaxed, normal, strict
@@ -103,6 +116,15 @@ func (p *Profile) clean() error {
 			delete(p.Config, k)
 		}
 	}
+	p.Instructions = strings.TrimSpace(p.Instructions)
+	p.Skills, p.Helpers = tidy(p.Skills), tidy(p.Helpers)
+	p.Allow, p.Deny = tidy(p.Allow), tidy(p.Deny)
+	if err := library.CheckRules(p.Allow); err != nil {
+		return err
+	}
+	if err := library.CheckRules(p.Deny); err != nil {
+		return err
+	}
 	if p.Role == Advisor {
 		if p.Cadence == "" {
 			p.Cadence = "turn"
@@ -120,6 +142,17 @@ func (p *Profile) clean() error {
 		p.Cadence, p.Strictness = "", ""
 	}
 	return nil
+}
+
+// tidy trims a list and drops empty and repeated entries.
+func tidy(in []string) []string {
+	var out []string
+	for _, v := range in {
+		if v = strings.TrimSpace(v); v != "" && !slices.Contains(out, v) {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // Store keeps the profiles in a file.
@@ -184,6 +217,8 @@ func (s *Store) saveLocked() error {
 func clone(p *Profile) Profile {
 	c := *p
 	c.Config = maps.Clone(p.Config)
+	c.Skills, c.Helpers = slices.Clone(p.Skills), slices.Clone(p.Helpers)
+	c.Allow, c.Deny = slices.Clone(p.Allow), slices.Clone(p.Deny)
 	return c
 }
 

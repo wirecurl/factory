@@ -223,6 +223,13 @@ Ob der Advisor bei neuen Läufen dabei ist, ist einstellbar; jeder Lauf kann ihn
 abschalten und das Profil wählen. Eingestellt wird alles in **Agentenprofilen** in der Oberfläche: je Rolle Agent, Modell, Denkaufwand, Freigabemodus,
 Zugangsdaten; beim Advisor zusätzlich Takt und Strenge.
 
+**Was eine Rolle kann, darf und soll** (Stand 2026-11-20): jede Rolle hat einen Grundtext, den alle ihre Agenten
+bekommen (für den Advisor liefert Factory einen mit); jedes Profil ergänzt eigene Anweisungen, Skills, Helfer
+(Subagenten mit eigenem Modell und eigenen Werkzeugen) und Rechte (erlaubte und verbotene Werkzeugregeln). Alles
+wird in der Oberfläche gepflegt. In der Sandbox landet es schreibgeschützt dort, wo Claude Code verwaltete
+Einstellungen liest, so dass der Agent es nicht ändern kann und es Vorrang vor Repo-Dateien hat. Vorbild war der
+Aufbau bei oh-my-pi (Rollen-Prompt, Werkzeugliste, Ergebnisformat), die Texte sind eigene.
+
 oh-my-pi selbst wurde geprüft und nicht übernommen: Es nutzt das Claude-Abo, indem es sich gegenüber Anthropic als
 Claude Code ausgibt (Entscheidung 5), und bringt sonst wenig, was Claude Code nicht hat.
 

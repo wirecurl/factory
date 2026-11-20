@@ -134,7 +134,16 @@ function step(prev: RunView, e: FactoryEvent): RunView {
     case "sandbox.started":
       v.awake = true
       v.ports = []
-      notice(d.resumed ? "Sandbox woke up" : "Sandbox started")
+      {
+        // What the profile gave the agent: instructions, skills, helpers, rules.
+        const k = d.kit as { instructions?: boolean; rules?: boolean; skills?: string[]; helpers?: string[] } | undefined
+        const n = (c: number, one: string) => `${c} ${c === 1 ? one : `${one}s`}`
+        const kit = k
+          ? [k.instructions && "instructions", k.skills?.length && n(k.skills.length, "skill"), k.helpers?.length && n(k.helpers.length, "helper"), k.rules && "rules"]
+              .filter(Boolean).join(", ")
+          : ""
+        notice(`${d.resumed ? "Sandbox woke up" : "Sandbox started"}${kit ? ` with ${kit}` : ""}`)
+      }
       break
     case "sandbox.stopped":
       v.awake = false
