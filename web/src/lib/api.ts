@@ -113,6 +113,24 @@ export interface Answer {
   content?: Record<string, unknown>
 }
 
+export interface Attachment {
+  id: string
+  mimeType: string
+  name?: string
+  size: number
+}
+
+export interface ImageUpload {
+  name?: string
+  mimeType: string
+  data: string // base64
+}
+
+export interface Port {
+  port: number
+  url?: string
+}
+
 export interface Resolved {
   id: string
   outcome: "answered" | "cancelled" | "withdrawn"
@@ -196,9 +214,10 @@ export const api = {
   agent: () => call<Catalog>("GET", "/api/agent"),
   runs: () => call<Run[]>("GET", "/api/runs"),
   run: (id: string) => call<Run>("GET", run(id)),
-  start: (body: { prompt: string; owner: string; config?: Record<string, string> }) =>
+  start: (body: { prompt: string; images?: ImageUpload[]; owner: string; config?: Record<string, string> }) =>
     call<Run>("POST", "/api/runs", body),
-  send: (id: string, prompt: string, owner: string) => call<Run>("POST", `${run(id)}/turns`, { prompt, owner }),
+  send: (id: string, prompt: string, owner: string, images?: ImageUpload[]) =>
+    call<Run>("POST", `${run(id)}/turns`, { prompt, owner, images }),
   cancel: (id: string) => call<void>("POST", `${run(id)}/cancel`),
   answer: (id: string, request: string, answer: Answer & { by?: string }) =>
     call<void>("POST", `${run(id)}/requests/${encodeURIComponent(request)}`, answer),
@@ -217,3 +236,4 @@ export const api = {
 }
 
 export const eventsURL = (id: string) => `${run(id)}/events`
+export const attachmentURL = (id: string, name: string) => `${run(id)}/attachments/${encodeURIComponent(name)}`

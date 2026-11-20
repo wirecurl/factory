@@ -1,0 +1,179 @@
+package runner
+
+import (
+	"bufio"
+	"context"
+	"crypto/subtle"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"factory/internal/event"
+)
+
+// The host reaches ports inside the sandbox through the runner. It connects
+// to the forward listener, sends "<key> <port>\n", and gets "ok\n" or
+// "error <why>\n". After ok the connection is spliced to that port on
+// localhost, so servers that listen on localhost only, as dev servers often
+// do, can be published too. Only the host knows the key.
+
+// forward accepts the host's connections on ln until ctx ends.
+func forward(ctx context.Context, ln net.Listener, key string) {
+	go func() {
+		<-ctx.Done()
+		ln.Close()
+	}()
+	for {
+		c, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		go serveForward(c, key)
+	}
+}
+
+func serveForward(c net.Conn, key string) {
+	_ = c.SetReadDeadline(time.Now().Add(10 * time.Second))
+	line, err := readLine(c, 256)
+	_ = c.SetReadDeadline(time.Time{})
+	fields := strings.Fields(line)
+	if err != nil || len(fields) != 2 || subtle.ConstantTimeCompare([]byte(fields[0]), []byte(key)) != 1 {
+		c.Close()
+		return
+	}
+	port, err := strconv.Atoi(fields[1])
+	if err != nil || port < 1 || port > 65535 || port == event.ForwardPort {
+		fmt.Fprintf(c, "error invalid port\n")
+		c.Close()
+		return
+	}
+	target, err := dialLocal(port)
+	if err != nil {
+		fmt.Fprintf(c, "error nothing is listening on port %d\n", port)
+		c.Close()
+		return
+	}
+	if _, err := io.WriteString(c, "ok\n"); err != nil {
+		c.Close()
+		target.Close()
+		return
+	}
+	splice(c, target)
+}
+
+// readLine reads up to a newline one byte at a time, so nothing after it is
+// consumed.
+func readLine(r io.Reader, max int) (string, error) {
+	var b []byte
+	one := make([]byte, 1)
+	for len(b) < max {
+		if _, err := io.ReadFull(r, one); err != nil {
+			return "", err
+		}
+		if one[0] == '\n' {
+			return string(b), nil
+		}
+		b = append(b, one[0])
+	}
+	return "", errors.New("line too long")
+}
+
+func dialLocal(port int) (net.Conn, error) {
+	var err error
+	for _, host := range []string{"127.0.0.1", "::1"} {
+		var c net.Conn
+		if c, err = net.DialTimeout("tcp", net.JoinHostPort(host, strconv.Itoa(port)), 3*time.Second); err == nil {
+			return c, nil
+		}
+	}
+	return nil, err
+}
+
+// splice copies both ways until both sides are done.
+func splice(a, b net.Conn) {
+	done := make(chan struct{}, 2)
+	cp := func(dst, src net.Conn) {
+		_, _ = io.Copy(dst, src)
+		if tc, ok := dst.(*net.TCPConn); ok {
+			_ = tc.CloseWrite()
+		} else {
+			dst.Close()
+		}
+		done <- struct{}{}
+	}
+	go cp(a, b)
+	go cp(b, a)
+	<-done
+	<-done
+	a.Close()
+	b.Close()
+}
+
+// watchPorts reports the ports something listens on in the sandbox whenever
+// they change.
+func watchPorts(ctx context.Context, em *emitter, every time.Duration) {
+	var last []int
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	for {
+		now := listeningPorts()
+		if !slices.Equal(now, last) {
+			ports := make([]event.Port, 0, len(now))
+			for _, p := range now {
+				ports = append(ports, event.Port{Port: p})
+			}
+			em.emit(event.PreviewPorts, map[string]any{"ports": ports})
+			last = now
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+// listeningPorts reads the sandbox's listening TCP sockets from /proc. The
+// sandbox has its own network namespace, so these are its ports only.
+func listeningPorts() []int {
+	var ports []int
+	for _, name := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
+		f, err := os.Open(name)
+		if err != nil {
+			continue
+		}
+		ports = append(ports, parseListening(f)...)
+		f.Close()
+	}
+	slices.Sort(ports)
+	ports = slices.Compact(ports)
+	return slices.DeleteFunc(ports, func(p int) bool { return p == event.ForwardPort })
+}
+
+// parseListening reads one /proc/net/tcp table and returns the ports in
+// state LISTEN.
+func parseListening(r io.Reader) []int {
+	var ports []int
+	sc := bufio.NewScanner(r)
+	sc.Scan() // header
+	for sc.Scan() {
+		f := strings.Fields(sc.Text())
+		if len(f) < 4 || f[3] != "0A" {
+			continue
+		}
+		i := strings.LastIndexByte(f[1], ':')
+		if i < 0 {
+			continue
+		}
+		if p, err := strconv.ParseUint(f[1][i+1:], 16, 16); err == nil && p > 0 {
+			ports = append(ports, int(p))
+		}
+	}
+	return ports
+}

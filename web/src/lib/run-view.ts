@@ -3,9 +3,11 @@
 
 import type {
   AgentCommand,
+  Attachment,
   ConfigOption,
   FactoryEvent,
   Permission,
+  Port,
   Question,
   Resolved,
   Tool,
@@ -18,7 +20,16 @@ export interface PlanEntry {
 }
 
 export type Item =
-  | { kind: "user"; key: string; text: string; owner?: string; turn?: number; time: string; joined?: boolean }
+  | {
+      kind: "user"
+      key: string
+      text: string
+      images?: Attachment[]
+      owner?: string
+      turn?: number
+      time: string
+      joined?: boolean
+    }
   | { kind: "assistant"; key: string; text: string }
   | { kind: "thought"; key: string; text: string; done: boolean }
   | { kind: "tool"; key: string; tool: Tool }
@@ -46,6 +57,8 @@ export interface RunView {
   openTurns: number[]
   openRequests: string[]
   awake: boolean
+  // ports something listens on in the live sandbox, with their public address
+  ports: Port[]
   steering: boolean
   completedTurns: number
   configError?: string
@@ -59,6 +72,7 @@ export const emptyView: RunView = {
   openTurns: [],
   openRequests: [],
   awake: false,
+  ports: [],
   steering: false,
   completedTurns: 0,
 }
@@ -110,10 +124,12 @@ function step(prev: RunView, e: FactoryEvent): RunView {
   switch (e.type) {
     case "sandbox.started":
       v.awake = true
+      v.ports = []
       notice(d.resumed ? "Sandbox woke up on the run's work state" : "Sandbox started")
       break
     case "sandbox.stopped":
       v.awake = false
+      v.ports = []
       v.openTurns = []
       v.openRequests = []
       notice(`Sandbox went to sleep: ${d.reason ?? "stopped"}`)
@@ -130,6 +146,7 @@ function step(prev: RunView, e: FactoryEvent): RunView {
         kind: "user",
         key,
         text: d.text ?? "",
+        images: d.images,
         owner: d.owner,
         turn: d.turn,
         time: e.time,
@@ -209,6 +226,9 @@ function step(prev: RunView, e: FactoryEvent): RunView {
     case "config.failed":
       v.configError = `Could not set ${d.id} to ${d.value}: ${d.message}`
       notice(v.configError, "warn")
+      break
+    case "preview.ports":
+      v.ports = d.ports ?? []
       break
     case "agent.commands":
       v.commands = d.commands ?? []

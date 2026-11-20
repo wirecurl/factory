@@ -30,6 +30,7 @@ const (
 	ConfigUpdated   = "session.config"
 	ConfigFailed    = "config.failed"
 	Commands        = "agent.commands"
+	PreviewPorts    = "preview.ports"
 	TurnCompleted   = "turn.completed"
 	TurnFailed      = "turn.failed"
 	Unknown         = "agent.unknown"
@@ -157,6 +158,32 @@ type Resolved struct {
 	Answer  *Answer `json:"answer,omitempty"`
 }
 
+// Image is a picture sent with a prompt, base64-encoded.
+type Image struct {
+	MimeType string `json:"mimeType"`
+	Data     string `json:"data"`
+}
+
+// Attachment describes a picture in user.message. The file itself is kept
+// with the run's event log under its ID.
+type Attachment struct {
+	ID       string `json:"id"`
+	MimeType string `json:"mimeType"`
+	Name     string `json:"name,omitempty"`
+	Size     int    `json:"size"`
+}
+
+// Port is a port something listens on inside the sandbox. The payload of
+// preview.ports lists all of them; the host adds the URL it is published at.
+type Port struct {
+	Port int    `json:"port"`
+	URL  string `json:"url,omitempty"`
+}
+
+// ForwardPort is where the runner accepts the host's connections to ports
+// inside the sandbox. It is not itself listed as a port.
+const ForwardPort = 47100
+
 // Command is what the host sends to the runner on stdin, one JSON per line.
 type Command struct {
 	Type      string            `json:"type"` // start, prompt, cancel, answer, config, close
@@ -164,9 +191,13 @@ type Command struct {
 	Cwd       string            `json:"cwd,omitempty"`
 	Agent     []string          `json:"agent,omitempty"`
 	Text      string            `json:"text,omitempty"`
+	Images    []Image           `json:"images,omitempty"`    // prompt
 	Turn      int               `json:"turn,omitempty"`      // prompt: echoed back in turn.completed or turn.failed
 	Config    map[string]string `json:"config,omitempty"`    // start, config: option id to value
 	RequestID string            `json:"requestId,omitempty"` // answer
 	Answer    *Answer           `json:"answer,omitempty"`    // answer
 	By        string            `json:"by,omitempty"`        // answer: the person who answered
+	// ForwardKey, in start, lets the host reach the sandbox's ports through
+	// ForwardPort. Only the host knows it.
+	ForwardKey string `json:"forwardKey,omitempty"`
 }

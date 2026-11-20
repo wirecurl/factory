@@ -22,7 +22,8 @@ import (
 type TurnOptions struct {
 	RunID       string // empty starts a new run
 	Prompt      string
-	Owner       string // the person who triggered the run
+	Images      []Upload // pictures sent with the prompt
+	Owner       string   // the person who triggered the run
 	Image       string
 	Runtime     string
 	Credentials string // env file handed to the sandbox, never read here
@@ -51,6 +52,13 @@ type Manager struct {
 	// spawn builds the command that runs a sandbox with its stdio attached.
 	// Nil means the Docker CLI; tests replace it.
 	spawn func(dockerArgs []string) *exec.Cmd
+
+	// PreviewDomain, when set, publishes the ports something listens on in a
+	// sandbox at <port>-<run's preview key>.<PreviewDomain>. Serving those
+	// addresses is up to the caller, through DialPort. PreviewScheme is http
+	// unless set.
+	PreviewDomain string
+	PreviewScheme string
 
 	mu   sync.Mutex
 	live map[string]*sandbox
@@ -87,6 +95,11 @@ type sandbox struct {
 	stopping   bool
 	stopReason string
 	gone       chan struct{}
+	// fwdKey lets the host through the runner to the sandbox's ports; ip is
+	// the sandbox's address, looked up when first needed.
+	fwdKey  string
+	ip      string
+	touched time.Time
 }
 
 type turn struct {
@@ -245,6 +258,9 @@ func (m *Manager) acquire(ctx context.Context, o TurnOptions) (*sandbox, error) 
 // in a fresh sandbox on the run's volumes. It returns once the turn has
 // begun. The channel reports how the turn ended.
 func (m *Manager) Prompt(ctx context.Context, o TurnOptions) (Run, <-chan error, error) {
+	if o.Prompt == "" && len(o.Images) == 0 {
+		return Run{}, nil, errors.New("a turn needs a prompt or a picture")
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	sb, err := m.acquire(ctx, o)
@@ -254,6 +270,10 @@ func (m *Manager) Prompt(ctx context.Context, o TurnOptions) (Run, <-chan error,
 	sb.mu.Lock()
 	defer sb.mu.Unlock()
 	run := sb.run
+	atts, imgs, err := m.saveUploads(run.ID, o.Images)
+	if err != nil {
+		return Run{}, nil, err
+	}
 	if sb.idleTimer != nil {
 		sb.idleTimer.Stop()
 	}
@@ -273,8 +293,12 @@ func (m *Manager) Prompt(ctx context.Context, o TurnOptions) (Run, <-chan error,
 		by = run.Owner
 	}
 	sb.record(event.New(event.TurnStarted, map[string]any{"turn": t.n, "joins": len(sb.turns) > 1}))
-	sb.record(event.New(event.UserMessage, map[string]any{"text": o.Prompt, "owner": by, "turn": t.n}))
-	sb.send(event.Command{Type: "prompt", Text: o.Prompt, Turn: t.n})
+	msg := map[string]any{"text": o.Prompt, "owner": by, "turn": t.n}
+	if len(atts) > 0 {
+		msg["images"] = atts
+	}
+	sb.record(event.New(event.UserMessage, msg))
+	sb.send(event.Command{Type: "prompt", Text: o.Prompt, Images: imgs, Turn: t.n})
 	limit := o.MaxRuntime
 	if limit <= 0 {
 		limit = m.turnLimit()
@@ -509,6 +533,9 @@ func (m *Manager) startSandbox(run *Run, o TurnOptions, created bool) (*sandbox,
 	}
 
 	lifetime := time.Duration(m.settings().MaxLifetime)
+	if run.PreviewKey == "" {
+		run.PreviewKey = newPreviewKey()
+	}
 	run.Container = fmt.Sprintf("factory-%s-s%d", run.ID, time.Now().Unix())
 	args := []string{
 		"run", "-i", "--rm", "--name", run.Container,
@@ -540,14 +567,15 @@ func (m *Manager) startSandbox(run *Run, o TurnOptions, created bool) (*sandbox,
 		return nil, err
 	}
 	sb := &sandbox{m: m, run: run, cmd: cmd, stdin: stdin, events: events, mirror: o.Out,
-		seq: m.Store.eventCount(run.ID), open: map[string]string{}, gone: make(chan struct{})}
+		seq: m.Store.eventCount(run.ID), open: map[string]string{}, gone: make(chan struct{}),
+		fwdKey: newForwardKey()}
 	sb.mu.Lock()
 	if created {
 		sb.record(event.New(event.RunCreated, map[string]string{"owner": run.Owner, "image": run.Image}))
 	}
 	sb.record(event.New(event.SandboxStarted, map[string]any{
 		"container": run.Container, "runtime": run.Runtime, "resumed": run.SessionID != ""}))
-	sb.send(event.Command{Type: "start", SessionID: run.SessionID, Cwd: "/work", Config: run.Config})
+	sb.send(event.Command{Type: "start", SessionID: run.SessionID, Cwd: "/work", Config: run.Config, ForwardKey: sb.fwdKey})
 	sb.lifeTimer = time.AfterFunc(lifetime, func() {
 		sb.kill(fmt.Sprintf("sandbox reached its maximum lifetime of %s", Duration(lifetime)))
 	})
@@ -666,6 +694,8 @@ func (sb *sandbox) handle(e event.Event) {
 		sb.run.State = StateWaiting
 		sb.pauseClockLocked()
 		save = true
+	case event.PreviewPorts:
+		e.Data = sb.withURLs(e.Data)
 	case event.RequestResolved:
 		var d event.Resolved
 		_ = json.Unmarshal(e.Data, &d)

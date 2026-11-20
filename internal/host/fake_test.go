@@ -66,8 +66,15 @@ func fakeRunner() {
 				emit(event.PermissionAsked, event.Permission{ID: id, Options: []event.PermissionOption{{ID: "yes", Kind: "allow_once"}}})
 			case "fail":
 				emit(event.TurnFailed, map[string]any{"turn": c.Turn, "message": "agent refused"})
+			case "serve":
+				emit(event.PreviewPorts, map[string]any{"ports": []event.Port{{Port: 3000}}})
+				emit(event.TurnCompleted, map[string]any{"turn": c.Turn, "stopReason": "end_turn"})
 			default:
-				emit(event.MessageDelta, event.Text{Text: "echo: " + c.Text})
+				text := "echo: " + c.Text
+				if len(c.Images) > 0 {
+					text += fmt.Sprintf(" with %d pictures", len(c.Images))
+				}
+				emit(event.MessageDelta, event.Text{Text: text})
 				emit(event.TurnCompleted, map[string]any{"turn": c.Turn, "stopReason": "end_turn"})
 			}
 		case "answer":

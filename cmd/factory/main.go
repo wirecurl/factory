@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/signal"
 	"os/user"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -97,8 +98,16 @@ func cmdRun(ctx context.Context, store host.Store, args []string) error {
 		o.Config[k] = val
 		return nil
 	})
+	fs.Func("attach", "picture to send with the prompt (PNG, JPEG, GIF, WebP); repeatable", func(p string) error {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		o.Images = append(o.Images, host.Upload{MimeType: http.DetectContentType(b), Name: filepath.Base(p), Data: b})
+		return nil
+	})
 	_ = fs.Parse(args)
-	if o.Prompt == "" {
+	if o.Prompt == "" && len(o.Images) == 0 {
 		return fmt.Errorf("run: --prompt is required")
 	}
 	if *keep != "" {
@@ -175,6 +184,44 @@ func cmdGC(ctx context.Context, store host.Store, args []string) error {
 	return err
 }
 
+// previewHost is the host part of the published addresses: the domain, and
+// the listener's port unless it is the scheme's default. Without a domain it
+// uses sslip.io, which resolves a-b-c-d.sslip.io and its subdomains to the
+// address a.b.c.d, so no DNS setup is needed.
+func previewHost(addr, domain, scheme string) (string, error) {
+	if domain == "" {
+		ip := publicIPv4()
+		if ip == nil {
+			return "", fmt.Errorf("serve: no public IPv4 address found; set --preview-domain")
+		}
+		domain = strings.ReplaceAll(ip.String(), ".", "-") + ".sslip.io"
+	}
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return "", fmt.Errorf("serve: --preview-addr: %w", err)
+	}
+	// Behind a TLS proxy (https) the proxy's own port is the public one.
+	if scheme == "http" && port != "80" {
+		domain += ":" + port
+	}
+	return domain, nil
+}
+
+func publicIPv4() net.IP {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return nil
+	}
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok {
+			if ip := n.IP.To4(); ip != nil && ip.IsGlobalUnicast() && !ip.IsPrivate() {
+				return ip
+			}
+		}
+	}
+	return nil
+}
+
 func cmdServe(ctx context.Context, store host.Store, args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	d := host.TurnOptions{}
@@ -185,6 +232,9 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 	fs.StringVar(&d.Credentials, "credentials", env("FACTORY_CREDENTIALS", ""), "env file with the agent credentials")
 	fs.StringVar(&d.Memory, "memory", "2g", "memory limit per sandbox")
 	fs.StringVar(&d.CPUs, "cpus", "2", "cpu limit per sandbox")
+	previewAddr := fs.String("preview-addr", "", "publish the sandboxes' ports on this address, e.g. :80; it may be public (default: off)")
+	previewDomain := fs.String("preview-domain", "", "domain whose subdomains point at this machine (default: <public IPv4>.sslip.io)")
+	previewScheme := fs.String("preview-scheme", "http", "scheme of the published addresses; https when a TLS proxy is in front")
 	_ = fs.Parse(args)
 	if d.Runtime == "" {
 		d.Runtime = host.DefaultRuntime(ctx)
@@ -196,6 +246,25 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 	// Lifetimes are host settings, changed through the API or the web page.
 	mgr := &host.Manager{Store: store, Settings: store.LoadSettings}
 	defer mgr.Shutdown("factory service stopped")
+	if *previewAddr != "" {
+		domain, err := previewHost(*previewAddr, *previewDomain, *previewScheme)
+		if err != nil {
+			return err
+		}
+		mgr.PreviewDomain, mgr.PreviewScheme = domain, *previewScheme
+		ps := &http.Server{Addr: *previewAddr, ReadHeaderTimeout: 10 * time.Second,
+			Handler: &server.Preview{Domain: domain, Dial: mgr.DialPort}}
+		go func() {
+			<-ctx.Done()
+			_ = ps.Close()
+		}()
+		go func() {
+			if err := ps.ListenAndServe(); err != http.ErrServerClosed {
+				log.Printf("preview: %v", err)
+			}
+		}()
+		log.Printf("publishing sandbox ports at %s://<port>-<key>.%s", *previewScheme, domain)
+	}
 	srv := &server.Server{Manager: mgr, Store: store, Defaults: d, Ctx: ctx,
 		GC: host.GCOptions{Grace: 2 * time.Minute, DockerRoot: "/var/lib/docker"}}
 	go srv.RunGCLoop(*gcEvery)

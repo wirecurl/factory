@@ -9,8 +9,10 @@ import (
 	"bytes"
 	"context"
 	"embed"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log"
@@ -36,6 +38,15 @@ var uiFS = func() fs.FS { sub, _ := fs.Sub(uiFiles, "ui/dist"); return sub }()
 
 var runIDPattern = regexp.MustCompile(`^[0-9a-f-]{1,64}$`)
 
+var attachmentPattern = regexp.MustCompile(`^[0-9a-f]{64}\.(png|jpg|gif|webp)$`)
+
+// Limits for pictures sent with a prompt. The agent's API takes up to 5 MB
+// per picture; the web interface scales larger ones down before sending.
+const (
+	maxImages     = 10
+	maxImageBytes = 5 << 20
+)
+
 type Server struct {
 	Manager  *host.Manager
 	Store    host.Store
@@ -59,6 +70,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/runs/{id}/files", s.listFiles)
 	mux.HandleFunc("GET /api/runs/{id}/files/{path...}", s.readFile)
 	mux.HandleFunc("GET /api/runs/{id}/diff", s.diff)
+	mux.HandleFunc("GET /api/runs/{id}/attachments/{name}", s.getAttachment)
 	mux.HandleFunc("POST /api/runs", s.startTurn)
 	mux.HandleFunc("POST /api/runs/{id}/turns", s.startTurn)
 	mux.HandleFunc("PATCH /api/runs/{id}", s.updateRun)
@@ -100,18 +112,29 @@ func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
 func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Prompt      string            `json:"prompt"`
+		Images      []imageUpload     `json:"images"`
 		Owner       string            `json:"owner"`
 		IdleTimeout *string           `json:"idleTimeout"`
 		Keep        *string           `json:"keep"`
 		Config      map[string]string `json:"config"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil || body.Prompt == "" {
-		fail(w, http.StatusBadRequest, "body must be JSON with a non-empty prompt")
+	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, (maxImages*maxImageBytes*4/3)+(1<<20))).Decode(&body)
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		fail(w, http.StatusRequestEntityTooLarge, "the message is too large")
+		return
+	}
+	if err != nil || (body.Prompt == "" && len(body.Images) == 0) {
+		fail(w, http.StatusBadRequest, "body must be JSON with a prompt or pictures")
 		return
 	}
 	o := s.Defaults
 	o.Prompt = body.Prompt
 	o.Config = body.Config
+	if o.Images, err = decodeImages(body.Images); err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if id := r.PathValue("id"); id != "" {
 		if !runIDPattern.MatchString(id) {
 			fail(w, http.StatusBadRequest, "invalid run id")
@@ -126,7 +149,6 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		o.Owner = body.Owner
 	}
 
-	var err error
 	if _, o.IdleTimeout, err = optionalDuration(body.IdleTimeout); err != nil {
 		fail(w, http.StatusBadRequest, "idleTimeout: "+err.Error())
 		return
@@ -142,6 +164,73 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, run)
+}
+
+type imageUpload struct {
+	Name     string `json:"name"`
+	MimeType string `json:"mimeType"`
+	Data     string `json:"data"` // base64, or a data: URL
+}
+
+// decodeImages checks pictures sent with a prompt. Their type is taken from
+// their content, not from what the client says.
+func decodeImages(in []imageUpload) ([]host.Upload, error) {
+	if len(in) > maxImages {
+		return nil, fmt.Errorf("at most %d pictures per message", maxImages)
+	}
+	var out []host.Upload
+	for i, img := range in {
+		data := img.Data
+		if strings.HasPrefix(data, "data:") {
+			if j := strings.Index(data, ","); j >= 0 {
+				data = data[j+1:]
+			}
+		}
+		b, err := base64.StdEncoding.DecodeString(data)
+		if err != nil {
+			return nil, fmt.Errorf("picture %d is not valid base64", i+1)
+		}
+		if len(b) > maxImageBytes {
+			return nil, fmt.Errorf("picture %d is larger than %d MB", i+1, maxImageBytes>>20)
+		}
+		typ := http.DetectContentType(b)
+		if _, ok := host.ImageTypes[typ]; !ok {
+			return nil, fmt.Errorf("picture %d is %s; PNG, JPEG, GIF and WebP are supported", i+1, typ)
+		}
+		name := ""
+		if img.Name != "" {
+			name = path.Base(img.Name)
+		}
+		out = append(out, host.Upload{MimeType: typ, Name: name, Data: b})
+	}
+	return out, nil
+}
+
+// getAttachment serves a picture that was sent to the run.
+func (s *Server) getAttachment(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.runID(w, r)
+	if !ok {
+		return
+	}
+	name := r.PathValue("name")
+	if !attachmentPattern.MatchString(name) {
+		fail(w, http.StatusNotFound, "no such attachment")
+		return
+	}
+	f, err := os.Open(s.Store.AttachmentPath(id, name))
+	if err != nil {
+		fail(w, http.StatusNotFound, "no such attachment")
+		return
+	}
+	defer f.Close()
+	for typ, ext := range host.ImageTypes {
+		if strings.HasSuffix(name, "."+ext) {
+			w.Header().Set("Content-Type", typ)
+		}
+	}
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	http.ServeContent(w, r, "", time.Time{}, f)
 }
 
 // stopSandbox ends a run's warm sandbox now instead of waiting for the idle

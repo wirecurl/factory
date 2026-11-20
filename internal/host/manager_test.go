@@ -2,6 +2,8 @@ package host
 
 import (
 	"context"
+	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -416,5 +418,81 @@ func TestShutdownPutsEverySandboxToSleep(t *testing.T) {
 		if stored.Container != "" || stored.State != StateIdle {
 			t.Errorf("run %s after shutdown = %+v", id, stored)
 		}
+	}
+}
+
+func TestPicturesAreKeptWithTheLog(t *testing.T) {
+	m, _ := newTestManager(t, awake(DefaultSettings()))
+	o := newRun("ada")
+	png := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 32)...)
+	o.Images = []Upload{{MimeType: "image/png", Name: "shot.png", Data: png}}
+	run, err := prompt(t, m, o, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var msg struct {
+		Images []event.Attachment `json:"images"`
+	}
+	for _, e := range readEvents(t, m.Store, run.ID) {
+		switch e.Type {
+		case event.UserMessage:
+			_ = json.Unmarshal(e.Data, &msg)
+		case event.MessageDelta:
+			if !strings.Contains(string(e.Data), "with 1 pictures") {
+				t.Fatalf("the agent got %s", e.Data)
+			}
+		}
+	}
+	if len(msg.Images) != 1 || msg.Images[0].Name != "shot.png" || msg.Images[0].Size != len(png) || !strings.HasSuffix(msg.Images[0].ID, ".png") {
+		t.Fatalf("user.message images = %+v", msg.Images)
+	}
+	if b, err := os.ReadFile(m.Store.AttachmentPath(run.ID, msg.Images[0].ID)); err != nil || string(b) != string(png) {
+		t.Fatalf("attachment file: %v", err)
+	}
+
+	o = TurnOptions{RunID: run.ID, Images: []Upload{{MimeType: "application/pdf", Data: []byte("%PDF")}}}
+	if _, _, err := m.Prompt(context.Background(), o); err == nil {
+		t.Fatal("a PDF was accepted as a picture")
+	}
+	if _, _, err := m.Prompt(context.Background(), TurnOptions{RunID: run.ID}); err == nil {
+		t.Fatal("a turn without prompt and pictures was accepted")
+	}
+}
+
+func TestPortsArePublishedUnderTheRunsKey(t *testing.T) {
+	m, _ := newTestManager(t, awake(DefaultSettings()))
+	m.PreviewDomain = "preview.example"
+	run, _ := prompt(t, m, newRun("ada"), "serve")
+	stored, _ := m.Store.Load(run.ID)
+	if len(stored.PreviewKey) != 16 {
+		t.Fatalf("preview key = %q", stored.PreviewKey)
+	}
+	var ports struct {
+		Ports []event.Port `json:"ports"`
+	}
+	for _, e := range readEvents(t, m.Store, run.ID) {
+		if e.Type == event.PreviewPorts {
+			_ = json.Unmarshal(e.Data, &ports)
+		}
+	}
+	want := "http://3000-" + stored.PreviewKey + ".preview.example/"
+	if len(ports.Ports) != 1 || ports.Ports[0].URL != want {
+		t.Fatalf("ports = %+v, want %s", ports.Ports, want)
+	}
+
+	// The key stays when the run continues in a new sandbox.
+	m.Stop(run.ID, "test")
+	if _, err := prompt(t, m, TurnOptions{RunID: run.ID}, "again"); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := m.Store.Load(run.ID); again.PreviewKey != stored.PreviewKey {
+		t.Fatalf("preview key changed from %s to %s", stored.PreviewKey, again.PreviewKey)
+	}
+	if _, err := m.DialPort(context.Background(), "unknownunknown00", 3000); err != ErrNoPreview {
+		t.Fatalf("dial with an unknown key: %v", err)
+	}
+	m.Stop(run.ID, "test")
+	if _, err := m.DialPort(context.Background(), stored.PreviewKey, 3000); err != ErrAsleep {
+		t.Fatalf("dial while asleep: %v", err)
 	}
 }

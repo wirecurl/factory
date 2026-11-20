@@ -31,9 +31,9 @@ export function NewRun({ catalog }: { catalog?: Catalog }) {
           commands={catalog?.commands ?? []}
           placeholder={owner ? "Describe the task" : "Enter your name at the bottom left first"}
           disabled={!owner}
-          onSubmit={async (prompt) => {
+          onSubmit={async (prompt, images) => {
             try {
-              const run = await api.start({ prompt, owner, config: chosen() })
+              const run = await api.start({ prompt, images, owner, config: chosen() })
               navigate(`/runs/${run.id}`)
             } catch (e: any) {
               toast.error(e.message)

@@ -4,6 +4,7 @@ import { Conversation, ConversationContent, ConversationEmptyState, Conversation
 import { Message, MessageContent, MessageResponse } from "@/components/ai-elements/message"
 import { Reasoning, ReasoningContent, ReasoningTrigger } from "@/components/ai-elements/reasoning"
 import { Shimmer } from "@/components/ai-elements/shimmer"
+import { attachmentURL } from "@/lib/api"
 import type { Item, PlanEntry, RunView } from "@/lib/run-view"
 import { cn } from "@/lib/utils"
 
@@ -46,7 +47,21 @@ function ChatItem({ item, run, owner, view, last }: { item: Item; run: string; o
       return (
         <Message from="user">
           <MessageContent>
-            <div className="whitespace-pre-wrap">{item.text}</div>
+            {item.images && item.images.length > 0 && (
+              <div className="flex flex-wrap justify-end gap-2">
+                {item.images.map((img) => (
+                  <a key={img.id} href={attachmentURL(run, img.id)} target="_blank" rel="noreferrer" title={img.name}>
+                    <img
+                      src={attachmentURL(run, img.id)}
+                      alt={img.name ?? "picture"}
+                      loading="lazy"
+                      className="max-h-48 max-w-64 rounded-md border object-contain"
+                    />
+                  </a>
+                ))}
+              </div>
+            )}
+            {item.text && <div className="whitespace-pre-wrap">{item.text}</div>}
           </MessageContent>
           <div className="ml-auto text-muted-foreground text-xs">
             {item.owner && `${item.owner} · `}

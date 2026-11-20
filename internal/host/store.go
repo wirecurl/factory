@@ -44,11 +44,14 @@ type Run struct {
 	// IdleTimeout overrides the host setting for this run when set.
 	IdleTimeout *Duration `json:"idleTimeout,omitempty"`
 	// Config holds the agent options chosen for this run, by option id.
-	Config     map[string]string `json:"config,omitempty"`
-	Created    time.Time         `json:"created"`
-	Updated    time.Time         `json:"updated"`
-	ExpiresAt  *time.Time        `json:"expiresAt,omitempty"`
-	ExpiredWhy string            `json:"expiredWhy,omitempty"`
+	Config map[string]string `json:"config,omitempty"`
+	// PreviewKey is the secret part of the addresses the sandbox's ports are
+	// published at. It stays the same across sandboxes.
+	PreviewKey string     `json:"previewKey,omitempty"`
+	Created    time.Time  `json:"created"`
+	Updated    time.Time  `json:"updated"`
+	ExpiresAt  *time.Time `json:"expiresAt,omitempty"`
+	ExpiredWhy string     `json:"expiredWhy,omitempty"`
 }
 
 // copy returns the record with its own Config, so a caller can read it while
@@ -64,6 +67,12 @@ type Store struct{ Dir string }
 func (s Store) runDir(id string) string     { return filepath.Join(s.Dir, "runs", id) }
 func (s Store) EventsPath(id string) string { return filepath.Join(s.runDir(id), "events.jsonl") }
 func (s Store) LogPath(id string) string    { return filepath.Join(s.runDir(id), "runner.log") }
+
+// AttachmentPath is where a picture sent to the run is kept. Attachments
+// belong to the event log and stay when the work state expires.
+func (s Store) AttachmentPath(id, name string) string {
+	return filepath.Join(s.runDir(id), "attachments", name)
+}
 
 func NewRunID() string {
 	b := make([]byte, 3)

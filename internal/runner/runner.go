@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"sort"
 	"strings"
@@ -46,6 +47,7 @@ type session struct {
 	// steering means the agent accepts a prompt while another is running and
 	// folds it into the work in progress. Without it, prompts wait here.
 	steering bool
+	images   bool // the agent accepts pictures in a prompt
 
 	mu       sync.Mutex
 	nextReq  int
@@ -123,6 +125,9 @@ func Run(ctx context.Context, in io.Reader, out, errw io.Writer) error {
 
 	var init struct {
 		AgentCapabilities struct {
+			PromptCapabilities struct {
+				Image bool `json:"image"`
+			} `json:"promptCapabilities"`
 			Meta struct {
 				ClaudeCode struct {
 					PromptQueueing bool `json:"promptQueueing"`
@@ -150,6 +155,7 @@ func Run(ctx context.Context, in io.Reader, out, errw io.Writer) error {
 		return fmt.Errorf("initialize: %w", err)
 	}
 	s.steering = init.AgentCapabilities.Meta.ClaudeCode.PromptQueueing || init.Meta.Steering.Supported
+	s.images = init.AgentCapabilities.PromptCapabilities.Image
 
 	var opened struct {
 		SessionID     string            `json:"sessionId"`
@@ -182,6 +188,15 @@ func Run(ctx context.Context, in io.Reader, out, errw io.Writer) error {
 	for _, id := range configOrder(start.Config) {
 		s.applyConfig(id, start.Config[id])
 	}
+	if start.ForwardKey != "" {
+		ln, err := net.Listen("tcp", fmt.Sprintf(":%d", event.ForwardPort))
+		if err != nil {
+			fmt.Fprintln(errw, "runner: ports cannot be published:", err)
+		} else {
+			go forward(ctx, ln, start.ForwardKey)
+			go watchPorts(ctx, em, 2*time.Second)
+		}
+	}
 
 	return s.serve(cmds)
 }
@@ -200,9 +215,13 @@ func (s *session) serve(cmds <-chan event.Command) error {
 	var queue []event.Command // prompts waiting for an agent without steering
 
 	send := func(c event.Command) {
+		if len(c.Images) > 0 && !s.images {
+			s.em.emit(event.TurnFailed, map[string]any{"turn": c.Turn, "message": "this agent does not accept pictures"})
+			return
+		}
 		pending, err := s.client.Begin("session/prompt", map[string]any{
 			"sessionId": s.id,
-			"prompt":    []map[string]string{{"type": "text", "text": c.Text}},
+			"prompt":    promptBlocks(c),
 		})
 		if err != nil {
 			s.em.emit(event.TurnFailed, map[string]any{"turn": c.Turn, "message": err.Error()})
@@ -494,6 +513,19 @@ func configOrder(c map[string]string) []string {
 		return ids[i] < ids[j]
 	})
 	return ids
+}
+
+// promptBlocks builds the ACP content of a prompt: the pictures first, then
+// the text.
+func promptBlocks(c event.Command) []map[string]string {
+	blocks := make([]map[string]string, 0, len(c.Images)+1)
+	for _, img := range c.Images {
+		blocks = append(blocks, map[string]string{"type": "image", "mimeType": img.MimeType, "data": img.Data})
+	}
+	if c.Text != "" || len(blocks) == 0 {
+		blocks = append(blocks, map[string]string{"type": "text", "text": c.Text})
+	}
+	return blocks
 }
 
 // withTurn adds the turn number to the agent's prompt result.

@@ -22,6 +22,7 @@ import { Changes } from "./changes"
 import { Chat } from "./chat"
 import { Composer } from "./composer"
 import { Files } from "./files"
+import { Preview } from "./preview"
 import { StateBadge, ago, runTitle, until } from "./format"
 
 const idleChoices = [
@@ -161,6 +162,12 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
           <TabsTrigger value="chat">Chat</TabsTrigger>
           <TabsTrigger value="changes">Changes</TabsTrigger>
           <TabsTrigger value="files">Files</TabsTrigger>
+          <TabsTrigger value="preview">
+            Preview
+            {view.ports.length > 0 && (
+              <span className="rounded-full bg-primary px-1.5 font-medium text-[10px] text-primary-foreground">{view.ports.length}</span>
+            )}
+          </TabsTrigger>
         </TabsList>
         <Meters view={view} />
         {run && <RunMenu run={run} onChange={refresh} />}
@@ -174,7 +181,7 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
             busy={busy}
             disabled={expired}
             placeholder={expired ? "This run has expired; its work state is gone." : undefined}
-            onSubmit={(text) => api.send(id, text, owner).then(refresh, (e) => { toast.error(e.message); throw e })}
+            onSubmit={(text, images) => api.send(id, text, owner, images).then(refresh, (e) => { toast.error(e.message); throw e })}
             onStop={() => api.cancel(id).catch((e) => toast.error(e.message))}
             onConfig={(k, v) => {
               config.set(k, v)
@@ -188,6 +195,9 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
       </TabsContent>
       <TabsContent value="files" className="min-h-0 flex-1">
         {tab === "files" && <Files run={id} version={view.completedTurns} />}
+      </TabsContent>
+      <TabsContent value="preview" className="min-h-0 flex-1">
+        {tab === "preview" && <Preview ports={view.ports} awake={view.awake} />}
       </TabsContent>
     </Tabs>
   )
