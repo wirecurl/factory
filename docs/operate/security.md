@@ -36,7 +36,7 @@ What Factory protects, and how.
 
 ## Known gaps
 
-- **No sign-in yet.** Anyone who can reach the API can do everything. Keep it on localhost. The interface's public domain serves only the documentation until sign-in exists.
-- **Previews** are protected only by the secret part of their address, and are plain HTTP unless you put TLS in front.
+- **Everyone signed in sees everything.** Roles separate who may change settings, not whose runs one may see.
+- **Previews** are protected only by the secret part of their address, and are plain HTTP until the preview domain has its certificate.
 - **The host itself** is not restricted in what it may reach; only its sandboxes are.
 - **Repository content is untrusted.** Instructions in a repository can still influence what the agent does within its rights; the network rules and denied tools limit what it can do with that.

@@ -51,6 +51,7 @@ export default defineConfig({
           { text: "Hosts", link: "/operate/hosts" },
           { text: "Previews", link: "/operate/previews" },
           { text: "Domains and HTTPS", link: "/operate/domains" },
+          { text: "Sign-in and access", link: "/operate/access" },
           { text: "Lifetimes and cleanup", link: "/operate/lifetimes" },
           { text: "Security model", link: "/operate/security" },
           { text: "Data, backups, upgrades", link: "/operate/data" },

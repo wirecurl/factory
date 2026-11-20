@@ -5,10 +5,10 @@ import { CaretUpDownIcon, HouseIcon, ListIcon, MagnifyingGlassIcon, PlusIcon, Sl
 
 import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { useLayout } from "@/hooks/use-layout"
-import { useOwner, useRuns } from "@/hooks/use-run"
+import { useAuth } from "@/hooks/use-auth"
+import { useRuns } from "@/hooks/use-run"
 import type { Catalog, Run } from "@/lib/api"
 import { bucket, viewState } from "@/lib/states"
 import { cn } from "@/lib/utils"
@@ -74,7 +74,8 @@ function Usage({ catalog }: { catalog?: Catalog }) {
 }
 
 function UserMenu() {
-  const [owner, setOwner] = useOwner()
+  const { user, signOut } = useAuth()
+  const owner = user?.name ?? ""
   const { theme, setTheme } = useTheme()
   const { layout, set, reset } = useLayout()
   return (
@@ -82,14 +83,18 @@ function UserMenu() {
       <PopoverTrigger asChild>
         <button type="button" className={cn(navRow, "-mt-2 h-10")}>
           <Avatar name={owner} />
-          <span className="flex-1 truncate text-left text-sidebar-foreground">{owner || "Who are you?"}</span>
+          <span className="flex-1 truncate text-left text-sidebar-foreground">{owner}</span>
           <CaretUpDownIcon weight="bold" className="size-3.5" />
         </button>
       </PopoverTrigger>
       <PopoverContent side="top" align="start" className="w-72">
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="owner" className="font-medium text-muted-foreground text-sm">Your name</label>
-          <Input id="owner" value={owner} placeholder="Recorded on runs and answers" onChange={(e) => setOwner(e.target.value)} />
+        <div className="flex items-center gap-2">
+          <span className="min-w-0 flex-1 truncate text-sm">
+            Signed in as <span className="font-medium">{owner}</span>
+            {user?.role === "admin" && <span className="text-muted-foreground"> · admin</span>}
+          </span>
+          <Button variant="ghost" size="sm" asChild><Link href="/settings/account">Account</Link></Button>
+          <Button variant="ghost" size="sm" onClick={signOut}>Sign out</Button>
         </div>
         <div className="flex flex-col gap-1.5">
           <span className="font-medium text-muted-foreground text-sm">Appearance</span>

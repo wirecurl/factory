@@ -49,7 +49,7 @@ WantedBy=multi-user.target
 sudo systemctl daemon-reload && sudo systemctl enable --now factory
 ```
 
-The server listens on `127.0.0.1:8080`. It has no sign-in yet, so do not expose that port. From your own computer, open a tunnel and use the interface in your browser:
+The server listens on `127.0.0.1:8080`. From your own computer, open a tunnel and use the interface in your browser:
 
 ```sh
 ssh -L 8080:localhost:8080 you@your-machine

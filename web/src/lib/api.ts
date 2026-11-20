@@ -390,6 +390,52 @@ export interface DomainsCheck {
   token?: { ok: boolean; zone?: string; text: string }
 }
 
+export type UserRole = "admin" | "member"
+
+export interface PasskeyView {
+  id: string
+  name: string
+  rpId: string
+  created: string
+  lastUsed?: string
+  synced: boolean
+}
+
+export interface UserView {
+  id: string
+  name: string
+  role: UserRole
+  created: string
+  lastSeen?: string
+  passkeys: PasskeyView[]
+}
+
+export interface AuthState {
+  needsSetup: boolean
+  user?: UserView
+  rpId?: string
+  passkeyProblem?: string
+}
+
+export interface APIKey {
+  id: string
+  name: string
+  hint: string
+  created: string
+  lastUsed?: string
+}
+
+export interface Invite {
+  hash: string
+  name: string
+  role: UserRole
+  by: string
+  created: string
+  expires: string
+}
+
+type Ceremony = { flow: string; options: Record<string, any> }
+
 export type CredentialKind = "claude-subscription" | "anthropic-api-key"
 
 export interface CredentialKindInfo {
@@ -556,6 +602,8 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     }
   }
   if (!res.ok) {
+    // A session that ended shows the sign-in screen again.
+    if (res.status === 401 && !path.startsWith("/api/auth/")) window.dispatchEvent(new Event("factory:signed-out"))
     throw new APIError(res.status, (data && data.error) || res.statusText)
   }
   return data as T
@@ -602,6 +650,22 @@ export const api = {
   removeHost: (id: string) => call<void>("DELETE", `/api/hosts/${encodeURIComponent(id)}`),
   server: () => call<{ info: ServerInfo; config: ServerConfig }>("GET", "/api/server"),
   saveServerConfig: (c: ServerConfig) => call<{ info: ServerInfo; config: ServerConfig }>("PUT", "/api/server/config", c),
+  authState: () => call<AuthState>("GET", "/api/auth/state"),
+  invite: (token: string) => call<{ name: string; role: UserRole; expires: string }>("GET", `/api/auth/invite?token=${encodeURIComponent(token)}`),
+  registerBegin: (body: { kind: "setup" | "invite" | "add"; token?: string; name?: string }) => call<Ceremony>("POST", "/api/auth/register/begin", body),
+  registerFinish: (flow: string, answer: unknown) => call<UserView>("POST", `/api/auth/register/finish?flow=${encodeURIComponent(flow)}`, answer),
+  loginBegin: () => call<Ceremony>("POST", "/api/auth/login/begin"),
+  loginFinish: (flow: string, answer: unknown) => call<UserView>("POST", `/api/auth/login/finish?flow=${encodeURIComponent(flow)}`, answer),
+  logout: () => call<void>("POST", "/api/auth/logout"),
+  me: () => call<{ user: UserView; keys: APIKey[] }>("GET", "/api/me"),
+  removePasskey: (id: string) => call<void>("DELETE", `/api/me/passkeys/${encodeURIComponent(id)}`),
+  newKey: (name: string) => call<{ key: APIKey; secret: string }>("POST", "/api/me/keys", { name }),
+  removeKey: (id: string) => call<void>("DELETE", `/api/me/keys/${encodeURIComponent(id)}`),
+  users: () => call<{ users: UserView[]; invites: Invite[] }>("GET", "/api/users"),
+  newInvite: (name: string, role: UserRole) => call<{ invite: Invite; token: string }>("POST", "/api/users/invites", { name, role }),
+  removeInvite: (hash: string) => call<void>("DELETE", `/api/users/invites/${hash}`),
+  setUserRole: (id: string, role: UserRole) => call<UserView>("PATCH", `/api/users/${encodeURIComponent(id)}`, { role }),
+  removeUser: (id: string) => call<void>("DELETE", `/api/users/${encodeURIComponent(id)}`),
   domains: () => call<DomainsView>("GET", "/api/domains"),
   saveDomains: (d: DomainsRequest) => call<DomainsView>("PUT", "/api/domains", d),
   checkDomains: () => call<DomainsCheck>("POST", "/api/domains/check"),

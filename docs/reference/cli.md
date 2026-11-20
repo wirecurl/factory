@@ -8,7 +8,7 @@ The central server: web interface and API, event logs, credentials, network exit
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `--addr` | `127.0.0.1:8080` | API and web interface. There is no sign-in yet: keep it on localhost. |
+| `--addr` | `127.0.0.1:8080` | API and web interface, behind sign-in. For access from outside, use a domain with HTTPS rather than opening this port. |
 | `--link-addr` | `:7443` | Where hosts connect. Must be reachable from the hosts. |
 | `--link-public` | public IPv4 and the link port | Address written into join commands. Can be changed later in Settings → Server. |
 | `--local-host` | `true` | Also run sandboxes on this machine. |

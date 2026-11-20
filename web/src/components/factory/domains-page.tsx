@@ -131,7 +131,7 @@ export function DomainsPage() {
                 <RowText
                   className="basis-64"
                   title={<label htmlFor="domain">Domain</label>}
-                  sub={<span className="whitespace-normal">Point an A record at {serverAddrs}. Until sign-in exists, this address shows only the documentation; use the interface through an SSH tunnel.</span>}
+                  sub={<span className="whitespace-normal">Point an A record at {serverAddrs}. The interface is served here behind sign-in; make a passkey at this address once it works.</span>}
                 />
                 <Input id="domain" className="mono w-72" value={draft.domain} placeholder="factory.example.com" onChange={(e) => setDraft({ ...draft, domain: e.target.value })} />
               </Row>

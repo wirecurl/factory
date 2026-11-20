@@ -14,9 +14,7 @@ Why a wildcard for previews: a certificate per preview would put every run's pre
 
 Why the previews need a domain of their own: pages in a preview are arbitrary code. If the preview domain and the interface's domain shared a registrable domain (as `preview.example.com` and `factory.example.com` do), a preview could set cookies the interface receives. The page warns about that.
 
-::: warning Sign-in comes next
-Until Factory has sign-in, the interface's domain serves only the documentation and a page that says to use an SSH tunnel. The API answers 403 there. The interface itself stays on `127.0.0.1:8080`.
-:::
+The interface's domain serves the whole interface behind [sign-in](access.md). Passkeys belong to an address, so make one there too.
 
 ## Setting it up
 

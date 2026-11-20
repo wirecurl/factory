@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { useHosts } from "@/hooks/use-hosts"
+import { useAuth } from "@/hooks/use-auth"
 import { usePolled, useRuns } from "@/hooks/use-run"
 import { api, type DomainsView, type GCAction, type Run, type ServerConfig, type ServerInfo, type Settings } from "@/lib/api"
 import { stateLabel, viewState } from "@/lib/states"
@@ -54,6 +55,8 @@ export function SettingsPage() {
     : ""
   const hosts = (snapshot?.hosts ?? []).filter((h) => !h.removed)
   const awake = (runs ?? []).filter((r) => r.container).length
+  const { user } = useAuth()
+  const admin = user?.role === "admin"
   const pages = [
     { href: "/settings/profiles", title: "Agent profiles", sub: "Agent, model, effort, mode and credential, per role", fact: profiles ? `${profiles.profiles.length} · new runs use ${defaultWorker?.name ?? "none"}` : "" },
     { href: "/settings/library", title: "Skills and helpers", sub: "Instructions and smaller agents that profiles give their agents", fact: lib ? `${lib.skills.length} skills · ${lib.helpers.length} helpers` : "" },
@@ -63,6 +66,8 @@ export function SettingsPage() {
     { href: "/settings/sandboxes", title: "Sandboxes and runs", sub: "What is awake, what is kept, and cleaning up", fact: runs ? `${awake} awake · ${runs.length} runs` : "" },
     { href: "/settings/lifetimes", title: "Lifetime defaults", sub: "How long sandboxes stay awake and work is kept", fact: settings ? `sleeps after ${settings.idleTimeout}` : "" },
     { href: "/settings/domains", title: "Domains and HTTPS", sub: "Where the interface and previews are reached, and their certificates", fact: domains ? httpsFact(domains) : "" },
+    ...(admin ? [{ href: "/settings/people", title: "People and access", sub: "Who may use Factory, and invitations", fact: "" }] : []),
+    { href: "/settings/account", title: "Your account", sub: "Your passkeys and API keys", fact: user?.name ?? "" },
     { href: "/settings/server", title: "Server", sub: "Where hosts connect, and how the service was started", fact: "" },
   ]
   return (

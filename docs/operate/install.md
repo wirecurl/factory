@@ -65,13 +65,13 @@ What the flags do is in [Command line](../reference/cli.md). Most settings can b
 
 ## Reach the interface
 
-There is no sign-in yet. Keep `--addr` on `127.0.0.1` and use an SSH tunnel:
+Keep `--addr` on `127.0.0.1` and use an SSH tunnel, or set a domain in Settings → Domains and HTTPS:
 
 ```sh
 ssh -L 8080:localhost:8080 root@server
 ```
 
-Then open `http://localhost:8080`.
+Then open `http://localhost:8080` (use `localhost`, not `127.0.0.1`: passkeys need a name) and sign in with the setup link from the log; see [Sign-in and access](access.md).
 
 ## First start
 

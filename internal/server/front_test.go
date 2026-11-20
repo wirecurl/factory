@@ -28,7 +28,7 @@ func TestFrontSendsEachAddressToItsPlace(t *testing.T) {
 		Dial: func(context.Context, string, int) (net.Conn, error) {
 			return net.Dial("tcp", backend.Listener.Addr().String())
 		}}
-	front := &Front{Web: web, Preview: preview, Site: SiteHandler()}
+	front := &Front{Web: web, Preview: preview, Site: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "the interface") })}
 	plain := httptest.NewServer(front)
 	t.Cleanup(plain.Close)
 	secure := httptest.NewTLSServer(front)
@@ -49,8 +49,7 @@ func TestFrontSendsEachAddressToItsPlace(t *testing.T) {
 		t.Fatalf("unknown host: %d", res.StatusCode)
 	}
 
-	// HTTPS: the interface's domain shows only the public part until there
-	// is sign-in.
+	// HTTPS: the interface's domain serves the interface.
 	getTLS := func(host, path string) (*http.Response, string) {
 		req, _ := http.NewRequest("GET", secure.URL+path, nil)
 		req.Host = host
@@ -63,11 +62,8 @@ func TestFrontSendsEachAddressToItsPlace(t *testing.T) {
 		return res, string(b)
 	}
 	res, body := getTLS("factory.example.com", "/")
-	if res.StatusCode != 200 || !strings.Contains(body, "sign-in") || res.Header.Get("Strict-Transport-Security") == "" {
+	if res.StatusCode != 200 || body != "the interface" || res.Header.Get("Strict-Transport-Security") == "" {
 		t.Fatalf("site: %d %q", res.StatusCode, body)
-	}
-	if res, _ := getTLS("factory.example.com", "/api/runs"); res.StatusCode != http.StatusForbidden {
-		t.Fatalf("API on the public domain: %d", res.StatusCode)
 	}
 	if res, body := getTLS(previewHost, "/"); res.StatusCode != 200 || body != "the app" {
 		t.Fatalf("preview over HTTPS: %d %q", res.StatusCode, body)

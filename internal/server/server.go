@@ -1,7 +1,7 @@
 // Package server exposes the host over HTTP: a JSON API, an event stream per
 // run, and a small page to watch and drive runs. The page uses only this API.
 //
-// There is no authentication yet. Bind it to localhost.
+// People sign in with passkeys; programs use API keys.
 package server
 
 import (
@@ -25,6 +25,7 @@ import (
 	"strings"
 	"time"
 
+	"factory/internal/auth"
 	"factory/internal/egress"
 	"factory/internal/event"
 	"factory/internal/fleet"
@@ -73,6 +74,9 @@ type Server struct {
 	Library *library.Store
 	// Web runs Factory's own HTTPS; nil when it does not.
 	Web *Web
+	// Auth is who may use the server. Without it, everyone may: only for
+	// tests.
+	Auth *auth.Passkeys
 }
 
 // ServerInfo is what the settings page shows about the server's setup that
@@ -150,7 +154,8 @@ func (s *Server) Handler() http.Handler {
 	}
 	mux.HandleFunc("GET /api/egress", s.getEgress)
 	mux.HandleFunc("PUT /api/egress/policy", s.putEgressPolicy)
-	return mux
+	s.authRoutes(mux)
+	return s.guard(mux)
 }
 
 // status maps an error from the fleet or a host to an HTTP status.
@@ -219,6 +224,9 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 	if err != nil || (body.Prompt == "" && len(body.Images) == 0) {
 		fail(w, http.StatusBadRequest, "body must be JSON with a prompt or pictures")
 		return
+	}
+	if u, ok := UserFrom(r.Context()); ok {
+		body.Owner = u.Name // a signed-in person triggers the run, whatever the body says
 	}
 	req := hostapi.TurnRequest{Prompt: body.Prompt, Config: body.Config, Owner: body.Owner, Credential: body.Credential}
 	if req.Images, err = decodeImages(body.Images); err != nil {
@@ -634,6 +642,9 @@ func (s *Server) answerRequest(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
 		fail(w, http.StatusBadRequest, "body must be JSON")
 		return
+	}
+	if u, ok := UserFrom(r.Context()); ok {
+		body.By = u.Name
 	}
 	if err := s.Fleet.Answer(r.Context(), id, r.PathValue("req"), body.Answer, body.By); err != nil {
 		fail(w, status(err), err.Error())

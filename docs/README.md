@@ -24,6 +24,7 @@ These pages build into the documentation website (`make docs`), and read as they
 - [Hosts](operate/hosts.md)
 - [Previews](operate/previews.md)
 - [Domains and HTTPS](operate/domains.md)
+- [Sign-in and access](operate/access.md)
 - [Lifetimes and cleanup](operate/lifetimes.md)
 - [Security model](operate/security.md)
 - [Data, backups, upgrades](operate/data.md)

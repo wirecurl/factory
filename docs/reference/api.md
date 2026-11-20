@@ -1,6 +1,6 @@
 # HTTP API
 
-The web interface uses only this API. It is served by `factory serve` on `--addr` (default `127.0.0.1:8080`). There is no authentication yet.
+The web interface uses only this API. It is served by `factory serve` on `--addr` (default `127.0.0.1:8080`). Every request under `/api/` needs a signed-in session or an API key (`Authorization: Bearer fx_…`), except `/api/auth/…`; see [Sign-in and access](../operate/access.md).
 
 Requests and answers are JSON. Errors are `{"error": "message"}` with a status: 400 for a bad request, 404 for something that does not exist, 409 when the action does not fit the current state, 503 when the run's host is not connected.
 

@@ -1,3 +1,4 @@
+import { signedInName } from "@/hooks/use-auth"
 import { createContext, createElement, useContext, useEffect, useRef, useState, type ReactNode } from "react"
 
 import { api, eventsURL, type FactoryEvent, type Run } from "@/lib/api"
@@ -96,28 +97,8 @@ export function useRun(id: string) {
   return usePolled<Run>(() => api.run(id), 2000, [id])
 }
 
-const ownerKey = "factory.owner"
-const ownerEvent = "factory:owner"
-
-// The person using this page. There is no sign-in yet; the name is what
-// Factory records as the one who triggered a run or answered a request.
-// Every user of the hook sees a change at once.
+// The person using this page: the one signed in. Factory records the name
+// as the one who triggered a run or answered a request.
 export function useOwner(): [string, (name: string) => void] {
-  const [owner, setOwner] = useState(() => localStorage.getItem(ownerKey) ?? "")
-  useEffect(() => {
-    const sync = () => setOwner(localStorage.getItem(ownerKey) ?? "")
-    window.addEventListener(ownerEvent, sync)
-    window.addEventListener("storage", sync)
-    return () => {
-      window.removeEventListener(ownerEvent, sync)
-      window.removeEventListener("storage", sync)
-    }
-  }, [])
-  return [
-    owner,
-    (name: string) => {
-      localStorage.setItem(ownerKey, name)
-      window.dispatchEvent(new Event(ownerEvent))
-    },
-  ]
+  return [signedInName.current, () => {}]
 }

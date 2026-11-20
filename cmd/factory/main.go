@@ -8,6 +8,7 @@
 //	factory host    join a server as a host, and run as one
 //	factory runner  the in-sandbox side; started by the host, not by people
 //	factory inspect the in-sandbox side of the file tree, file and diff views
+//	factory auth    make a setup link, to sign in for the first time or again
 package main
 
 import (
@@ -28,6 +29,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"factory/internal/auth"
 	"factory/internal/certs"
 	"factory/internal/egress"
 	"factory/internal/fleet"
@@ -50,7 +52,7 @@ func env(key, fallback string) string {
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: factory <run|serve|host|ps|gc|runner|inspect> [flags]")
+		fmt.Fprintln(os.Stderr, "usage: factory <run|serve|host|ps|gc|auth|runner|inspect> [flags]")
 		os.Exit(2)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -73,6 +75,8 @@ func main() {
 		err = cmdPs(store)
 	case "gc":
 		err = cmdGC(ctx, store, os.Args[2:])
+	case "auth":
+		err = cmdAuth(store, os.Args[2:])
 	default:
 		err = fmt.Errorf("unknown command %q", os.Args[1])
 	}
@@ -239,7 +243,7 @@ func publicIPv4() net.IP {
 func cmdServe(ctx context.Context, store host.Store, args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	d := host.TurnOptions{}
-	addr := fs.String("addr", "127.0.0.1:8080", "listen address of the API and web interface; there is no authentication yet, keep it on localhost")
+	addr := fs.String("addr", "127.0.0.1:8080", "listen address of the API and web interface; for access from outside, set a domain in Settings, Domains and HTTPS")
 	linkListen := fs.String("link-addr", ":7443", "where hosts connect; this port must be reachable from the hosts")
 	linkPublic := fs.String("link-public", "", "address hosts use to reach the link port, written into join commands (default: <public IPv4>:<port>)")
 	localHost := fs.Bool("local-host", true, "run a host in this process, so this machine runs sandboxes too")
@@ -250,9 +254,6 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 	previewScheme := fs.String("preview-scheme", "http", "scheme of the published addresses; https when a TLS proxy is in front")
 	vaultKey := fs.String("vault-key", env("FACTORY_VAULT_KEY", filepath.Join(store.Dir, "vault.key")), "file with the key the stored credentials are encrypted with; keep it apart from backups of the data")
 	_ = fs.Parse(args)
-	if h, _, err := net.SplitHostPort(*addr); err == nil && h != "127.0.0.1" && h != "localhost" && h != "::1" {
-		log.Printf("warning: listening on %s without authentication", *addr)
-	}
 
 	// The server's own copy of runs and events lives apart from the local
 	// host's work records.
@@ -361,7 +362,8 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 	defer cm.Close()
 	preview := &server.Preview{DomainFunc: func() string { return cfg.Get().PreviewDomain }, Dial: fl.DialPort}
 	web := &server.Web{Ctx: ctx, Config: cfg, Vault: vlt, Certs: cm, PlainPreviews: *previewAddr != ""}
-	front := &server.Front{Web: web, Preview: preview, Site: server.SiteHandler()}
+	var site http.Handler // the interface, made below
+	front := &server.Front{Web: web, Preview: preview, Site: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { site.ServeHTTP(w, r) })}
 	web.Ports = &server.Ports{Handler: front, TLS: cm.TLSConfig()}
 	if _, p, err := net.SplitHostPort(*previewAddr); err == nil && p == "80" {
 		web.Ports.HTTPAddr = "-" // the preview listener answers there
@@ -401,9 +403,24 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 		go h.dial(ctx, id)
 	}
 
-	srv := &server.Server{Fleet: fl, Store: central, Ctx: ctx, Config: cfg, Info: info, Vault: vlt, Egress: exit, Profiles: profiles, Library: lib, Web: web}
+	people, err := auth.Open(filepath.Join(central.Dir, "auth"))
+	if err != nil {
+		return err
+	}
+	if people.Empty() && !people.HasSetup() {
+		token, err := people.NewSetupToken()
+		if err != nil {
+			return err
+		}
+		for _, l := range setupLinks(*addr, cfg.Get(), token) {
+			log.Printf("nobody can sign in yet: open %s to set up the first account (valid for a day; \"factory auth link\" makes a new one)", l)
+		}
+	}
+	srv := &server.Server{Fleet: fl, Store: central, Ctx: ctx, Config: cfg, Info: info, Vault: vlt, Egress: exit, Profiles: profiles, Library: lib,
+		Web: web, Auth: &auth.Passkeys{Store: people}}
 	go srv.RunGCLoop(*gcEvery)
-	httpSrv := &http.Server{Addr: *addr, Handler: srv.Handler()}
+	site = srv.Handler()
+	httpSrv := &http.Server{Addr: *addr, Handler: site}
 	go func() {
 		<-ctx.Done()
 		_ = httpSrv.Close()
@@ -411,6 +428,43 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 	log.Printf("factory serving on http://%s, hosts connect to %s (join address %s)", *addr, ln.Addr(), cfg.Get().LinkPublic)
 	if err := httpSrv.ListenAndServe(); err != http.ErrServerClosed {
 		return err
+	}
+	return nil
+}
+
+// setupLinks are the addresses a setup token can be used at: through an
+// SSH tunnel at localhost, and at the interface's domain.
+func setupLinks(addr string, c server.Config, token string) []string {
+	_, port, _ := net.SplitHostPort(addr)
+	links := []string{fmt.Sprintf("http://localhost:%s/setup#%s", port, token)}
+	if c.Web.HTTPS && c.Web.Domain != "" {
+		links = append(links, fmt.Sprintf("https://%s/setup#%s", c.Web.Domain, token))
+	}
+	return links
+}
+
+// cmdAuth makes a setup link: for the first account, or for an admin who
+// lost their passkeys (with their name, it adds a passkey to them).
+func cmdAuth(store host.Store, args []string) error {
+	if len(args) == 0 || args[0] != "link" {
+		return fmt.Errorf("usage: factory auth link [--addr 127.0.0.1:8080]")
+	}
+	fs := flag.NewFlagSet("auth link", flag.ExitOnError)
+	addr := fs.String("addr", "127.0.0.1:8080", "the server's --addr, for the localhost link")
+	_ = fs.Parse(args[1:])
+	central := filepath.Join(store.Dir, "central")
+	people, err := auth.Open(filepath.Join(central, "auth"))
+	if err != nil {
+		return err
+	}
+	token, err := people.NewSetupToken()
+	if err != nil {
+		return err
+	}
+	c := server.LoadConfig(filepath.Join(central, "server.json"), server.Config{}).Get()
+	fmt.Println("Open one of these within a day, then enter a name. A new name becomes a new admin; the name of an existing person gives them another passkey.")
+	for _, l := range setupLinks(*addr, c, token) {
+		fmt.Println("  " + l)
 	}
 	return nil
 }

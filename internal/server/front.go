@@ -23,7 +23,8 @@ import (
 type Front struct {
 	Web     *Web
 	Preview *Preview
-	// Site is what the interface's domain serves.
+	// Site is what the interface's domain serves: the whole interface,
+	// behind sign-in.
 	Site http.Handler
 }
 
@@ -60,30 +61,6 @@ func toHTTPS(w http.ResponseWriter, r *http.Request) {
 		status = http.StatusMovedPermanently
 	}
 	http.Redirect(w, r, "https://"+stripPort(r.Host)+r.URL.RequestURI(), status)
-}
-
-// SiteHandler is what the interface's own domain serves while there is no
-// sign-in: the documentation, and a page that says how to reach the rest.
-func SiteHandler() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /docs/", serveDocs)
-	mux.Handle("GET /docs", http.RedirectHandler("/docs/", http.StatusMovedPermanently))
-	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
-		fail(w, http.StatusForbidden, "the API is not open on this address until sign-in exists; use it on the server's local address")
-	})
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		if r.URL.Path != "/" {
-			w.WriteHeader(http.StatusNotFound)
-		}
-		_, _ = w.Write([]byte(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Factory</title>
-<style>body{font:15px/1.55 system-ui,sans-serif;max-width:36rem;margin:15vh auto;padding:0 1.5rem;color:#333}h1{font-size:1.25rem}p{color:#555}a{color:inherit}@media(prefers-color-scheme:dark){body{background:#111;color:#ddd}p{color:#aaa}}</style>
-</head><body><h1>Factory</h1>
-<p>The interface opens on this address once sign-in is set up. Until then, reach it through an SSH tunnel to the server.</p>
-<p><a href="/docs/">Documentation</a></p></body></html>`))
-	})
-	return mux
 }
 
 // PortStatus says whether a public port is open.

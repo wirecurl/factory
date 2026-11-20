@@ -45,7 +45,7 @@ ssh -L 8080:localhost:8080 you@machine   # from your computer, then open http://
 
 Then connect a credential in Settings → Credentials and start a run on Home. The [quick start](docs/guide/quickstart.md) has the details, including running it as a service.
 
-There is no sign-in yet: keep the API on localhost. Factory serves HTTPS with its own Let's Encrypt certificates once you set domains in Settings → Domains and HTTPS ([details](docs/operate/domains.md)); until sign-in exists, the public domain shows only the documentation.
+On the first start the server logs a one-time setup link (`sudo factory auth link` makes a new one): open it, enter your name and make a passkey. People sign in with passkeys, programs with API keys ([details](docs/operate/access.md)). For access without the tunnel, set a domain in Settings → Domains and HTTPS; Factory then serves HTTPS with its own Let's Encrypt certificates ([details](docs/operate/domains.md)).
 
 ## Development
 

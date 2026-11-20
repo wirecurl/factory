@@ -12,6 +12,9 @@ import { NetworkPage } from "@/components/factory/network-page"
 import { LibraryPage } from "@/components/factory/library-page"
 import { ProfilePage, ProfilesPage } from "@/components/factory/profiles-page"
 import { DomainsPage } from "@/components/factory/domains-page"
+import { AccountPage, PeoplePage } from "@/components/factory/account-page"
+import { SignIn } from "@/components/factory/sign-in"
+import { AuthProvider, useAuth } from "@/hooks/use-auth"
 import { LifetimesPage, SandboxesPage, ServerPage, SettingsPage } from "@/components/factory/settings-page"
 import { Sidebar } from "@/components/factory/sidebar"
 import { ResizeHandle } from "@/components/factory/resize-handle"
@@ -74,6 +77,10 @@ function Shell({ catalog }: { catalog?: Catalog }) {
           <Route path="/settings/lifetimes"><LifetimesPage /></Route>
           <Route path="/settings/server"><ServerPage /></Route>
           <Route path="/settings/domains"><DomainsPage /></Route>
+          <Route path="/settings/account"><AccountPage /></Route>
+          <Route path="/settings/people"><PeoplePage /></Route>
+          <Route path="/setup"><Redirect to="/" /></Route>
+          <Route path="/invite"><Redirect to="/" /></Route>
           <Route path="/settings/credentials"><CredentialsPage /></Route>
           <Route path="/settings/network"><NetworkPage /></Route>
           <Route path="/settings/profiles"><ProfilesPage /></Route>
@@ -91,6 +98,22 @@ function Shell({ catalog }: { catalog?: Catalog }) {
 }
 
 export default function App() {
+  return (
+    <AuthProvider>
+      <Gate />
+    </AuthProvider>
+  )
+}
+
+// Gate shows the sign-in screen until someone is signed in.
+function Gate() {
+  const { state, user } = useAuth()
+  if (!state) return <div className="h-dvh bg-sidebar" />
+  if (!user) return <SignIn />
+  return <SignedIn />
+}
+
+function SignedIn() {
   // What the host knows about its agent: models, modes, commands, limits.
   const { data: catalog } = usePolled(api.agent, 30000)
   return (
