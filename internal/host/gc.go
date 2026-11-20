@@ -112,13 +112,13 @@ func GC(ctx context.Context, s Store, o GCOptions) ([]Action, error) {
 
 	for _, r := range runs {
 		switch {
-		case r.State == StateRunning && !live[r.ID] && now.Sub(r.Updated) > o.Grace:
+		case (r.State == StateRunning || r.State == StateWaiting) && !live[r.ID] && now.Sub(r.Updated) > o.Grace:
 			act(Action{Kind: "run", Name: r.ID, Run: r.ID, Do: "mark interrupted", Reason: "its sandbox is gone although a turn was in progress"}, func() error {
 				exp := now.Add(time.Duration(r.Keep))
 				r.State, r.Container, r.ExpiresAt = StateInterrupted, "", &exp
 				return s.Save(r)
 			})
-		case r.State != StateRunning && r.State != StateExpired && !live[r.ID] && r.ExpiresAt != nil && now.After(*r.ExpiresAt):
+		case r.State != StateRunning && r.State != StateWaiting && r.State != StateExpired && !live[r.ID] && r.ExpiresAt != nil && now.After(*r.ExpiresAt):
 			expire(r, fmt.Sprintf("retention of %s after the last turn ended", r.Keep))
 		}
 	}

@@ -9,12 +9,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"factory/internal/acp"
 	"factory/internal/event"
+	"factory/internal/inspect"
 )
 
 type emitter struct {
@@ -26,6 +30,27 @@ func (e *emitter) emit(typ string, data any) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	_ = e.enc.Encode(event.New(typ, data))
+}
+
+// request is a question from the agent that waits for a person.
+type request struct {
+	kind   string // permission or question
+	answer chan event.Answer
+}
+
+type session struct {
+	ctx    context.Context
+	em     *emitter
+	client *acp.Client
+	id     string
+	// steering means the agent accepts a prompt while another is running and
+	// folds it into the work in progress. Without it, prompts wait here.
+	steering bool
+
+	mu       sync.Mutex
+	nextReq  int
+	requests map[string]*request
+	config   []event.ConfigOption
 }
 
 // Run serves one sandbox lifetime: a start command, then any number of
@@ -61,30 +86,275 @@ func Run(ctx context.Context, in io.Reader, out, errw io.Writer) error {
 	if start.Cwd == "" {
 		start.Cwd = "/work"
 	}
+	// The snapshot for the run's diff is taken before the agent can change
+	// anything. Without it the run still works, only without a diff.
+	if home, err := os.UserHomeDir(); err == nil {
+		if _, err := inspect.EnsureBaseline(start.Cwd, inspect.Baseline(home)); err != nil {
+			fmt.Fprintln(errw, "runner: baseline:", err)
+		}
+	}
 
 	client, err := acp.Start(ctx, start.Agent, errw)
 	if err != nil {
 		return err
 	}
 	defer client.Close()
+	s := &session{ctx: ctx, em: em, client: client, requests: map[string]*request{}}
 
 	// While an existing session loads, the agent replays its history. Those
 	// events are already in the run's log, so they are dropped here.
 	var replaying atomic.Bool
 	client.OnNotify = func(method string, params json.RawMessage) {
-		if method != "session/update" || replaying.Load() {
+		if method != "session/update" {
+			return
+		}
+		if s.configUpdate(params) {
 			return
 		}
 		for _, ev := range translate(params) {
+			// Commands describe the session as it is now, not its history.
+			if replaying.Load() && ev.Type != event.Commands {
+				continue
+			}
 			em.emit(ev.Type, ev.Data)
 		}
 	}
-	client.OnRequest = func(method string, params json.RawMessage) (any, *acp.RPCError) {
-		if method != "session/request_permission" {
-			return nil, &acp.RPCError{Code: -32601, Message: "not supported by factory runner"}
+	client.OnRequest = s.onRequest
+
+	var init struct {
+		AgentCapabilities struct {
+			Meta struct {
+				ClaudeCode struct {
+					PromptQueueing bool `json:"promptQueueing"`
+				} `json:"claudeCode"`
+			} `json:"_meta"`
+		} `json:"agentCapabilities"`
+		AgentInfo struct {
+			Name    string `json:"name"`
+			Version string `json:"version"`
+		} `json:"agentInfo"`
+		Meta struct {
+			Steering struct {
+				Supported bool `json:"supported"`
+			} `json:"steering"`
+		} `json:"_meta"`
+	}
+	if err := client.Call(ctx, "initialize", map[string]any{
+		"protocolVersion": 1,
+		"clientCapabilities": map[string]any{
+			"fs":          map[string]bool{"readTextFile": false, "writeTextFile": false},
+			"terminal":    false,
+			"elicitation": map[string]any{"form": map[string]any{}},
+		},
+	}, &init); err != nil {
+		return fmt.Errorf("initialize: %w", err)
+	}
+	s.steering = init.AgentCapabilities.Meta.ClaudeCode.PromptQueueing || init.Meta.Steering.Supported
+
+	var opened struct {
+		SessionID     string            `json:"sessionId"`
+		ConfigOptions []json.RawMessage `json:"configOptions"`
+	}
+	s.id = start.SessionID
+	resumed := s.id != ""
+	if resumed {
+		replaying.Store(true)
+		err = client.Call(ctx, "session/load", map[string]any{"sessionId": s.id, "cwd": start.Cwd, "mcpServers": []any{}}, &opened)
+		replaying.Store(false)
+		if err != nil {
+			return fmt.Errorf("session/load: %w", err)
 		}
-		// The sandbox is the security boundary, so permissions are granted
-		// inside it. The request is still reported so a caller can see it.
+	} else {
+		if err := client.Call(ctx, "session/new", map[string]any{"cwd": start.Cwd, "mcpServers": []any{}}, &opened); err != nil {
+			return fmt.Errorf("session/new: %w", err)
+		}
+		s.id = opened.SessionID
+	}
+	em.emit(event.SessionStarted, map[string]any{
+		"sessionId": s.id, "resumed": resumed, "steering": s.steering,
+		"agent": map[string]string{"name": init.AgentInfo.Name, "version": init.AgentInfo.Version},
+	})
+	if opened.ConfigOptions != nil {
+		s.setConfig(parseConfigOptions(opened.ConfigOptions))
+	}
+	// The run's chosen settings apply again in every new sandbox, before the
+	// first prompt.
+	for _, id := range configOrder(start.Config) {
+		s.applyConfig(id, start.Config[id])
+	}
+
+	return s.serve(cmds)
+}
+
+type outcome struct {
+	turn   int
+	result json.RawMessage
+	err    error
+}
+
+// serve handles commands until close or end of input. Prompts run
+// concurrently with it, so cancel and answers reach a busy agent.
+func (s *session) serve(cmds <-chan event.Command) error {
+	results := make(chan outcome)
+	inflight := 0
+	var queue []event.Command // prompts waiting for an agent without steering
+
+	send := func(c event.Command) {
+		pending, err := s.client.Begin("session/prompt", map[string]any{
+			"sessionId": s.id,
+			"prompt":    []map[string]string{{"type": "text", "text": c.Text}},
+		})
+		if err != nil {
+			s.em.emit(event.TurnFailed, map[string]any{"turn": c.Turn, "message": err.Error()})
+			return
+		}
+		inflight++
+		go func() {
+			var res json.RawMessage
+			err := pending.Wait(s.ctx, &res)
+			results <- outcome{c.Turn, res, err}
+		}()
+	}
+	settle := func(o outcome) {
+		inflight--
+		if o.err != nil {
+			s.em.emit(event.TurnFailed, map[string]any{"turn": o.turn, "message": o.err.Error()})
+		} else {
+			s.em.emit(event.TurnCompleted, withTurn(o.result, o.turn))
+		}
+		if inflight == 0 && len(queue) > 0 {
+			next := queue[0]
+			queue = queue[1:]
+			send(next)
+		}
+	}
+	// stop cancels everything and waits until the agent has settled the
+	// prompts it was given, so their outcome is in the log.
+	stop := func() {
+		if inflight > 0 {
+			s.cancel(&queue)
+		}
+		deadline := time.After(10 * time.Second)
+		for inflight > 0 {
+			select {
+			case o := <-results:
+				settle(o)
+			case <-deadline:
+				return
+			}
+		}
+	}
+
+	for {
+		select {
+		case o := <-results:
+			settle(o)
+		case c, open := <-cmds:
+			if !open {
+				stop()
+				return nil
+			}
+			switch c.Type {
+			case "close":
+				stop()
+				return nil
+			case "prompt":
+				if inflight > 0 && !s.steering {
+					queue = append(queue, c)
+				} else {
+					send(c)
+				}
+			case "cancel":
+				s.cancel(&queue)
+			case "answer":
+				s.answer(c)
+			case "config":
+				go func() {
+					for _, id := range configOrder(c.Config) {
+						s.applyConfig(id, c.Config[id])
+					}
+				}()
+			}
+		}
+	}
+}
+
+// cancel stops the agent's work, drops prompts that never reached it, and
+// settles open requests as cancelled, as ACP requires.
+func (s *session) cancel(queue *[]event.Command) {
+	for _, c := range *queue {
+		s.em.emit(event.TurnCompleted, map[string]any{"turn": c.Turn, "stopReason": "cancelled"})
+	}
+	*queue = nil
+	s.mu.Lock()
+	ids := make([]string, 0, len(s.requests))
+	for id := range s.requests {
+		ids = append(ids, id)
+	}
+	s.mu.Unlock()
+	sort.Strings(ids)
+	for _, id := range ids {
+		s.resolve(id, event.Resolved{ID: id, Outcome: "cancelled"}, event.Answer{Action: "cancel"})
+	}
+	_ = s.client.Notify("session/cancel", map[string]string{"sessionId": s.id})
+}
+
+func (s *session) answer(c event.Command) {
+	if c.Answer == nil {
+		return
+	}
+	s.resolve(c.RequestID, event.Resolved{ID: c.RequestID, Outcome: "answered", By: c.By, Answer: c.Answer}, *c.Answer)
+}
+
+// resolve hands an answer to a waiting request and reports it. It does
+// nothing for a request that is already settled.
+func (s *session) resolve(id string, r event.Resolved, a event.Answer) {
+	s.mu.Lock()
+	req := s.requests[id]
+	delete(s.requests, id)
+	s.mu.Unlock()
+	if req == nil {
+		return
+	}
+	s.em.emit(event.RequestResolved, r)
+	req.answer <- a
+}
+
+func (s *session) open(kind string) (string, *request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.nextReq++
+	id := fmt.Sprintf("r%d", s.nextReq)
+	req := &request{kind: kind, answer: make(chan event.Answer, 1)}
+	s.requests[id] = req
+	return id, req
+}
+
+// wait blocks until a person answers, the turn is cancelled, or the agent
+// withdraws the request.
+func (s *session) wait(ctx context.Context, id string, req *request) (event.Answer, bool) {
+	select {
+	case a := <-req.answer:
+		return a, true
+	case <-ctx.Done():
+	case <-s.ctx.Done():
+	}
+	s.resolve(id, event.Resolved{ID: id, Outcome: "withdrawn"}, event.Answer{})
+	select {
+	case a := <-req.answer: // an answer that came in at the same moment
+		return a, a.OptionID != "" || a.Action != ""
+	default:
+		return event.Answer{}, false
+	}
+}
+
+// onRequest serves requests from the agent. Permission requests and forms
+// go to a person through the host; the sandbox is still the security
+// boundary, and a run that must not wait for anyone uses a mode that does
+// not ask.
+func (s *session) onRequest(ctx context.Context, method string, params json.RawMessage) (any, *acp.RPCError) {
+	switch method {
+	case "session/request_permission":
 		var req struct {
 			Options []struct {
 				OptionID string `json:"optionId"`
@@ -94,110 +364,143 @@ func Run(ctx context.Context, in io.Reader, out, errw io.Writer) error {
 			ToolCall json.RawMessage `json:"toolCall"`
 		}
 		_ = json.Unmarshal(params, &req)
-		chosen := ""
+		id, r := s.open("permission")
+		p := event.Permission{ID: id, Tool: toolFromACP(req.ToolCall), Options: []event.PermissionOption{}}
 		for _, o := range req.Options {
-			if strings.HasPrefix(o.Kind, "allow") {
-				chosen = o.OptionID
-				break
+			p.Options = append(p.Options, event.PermissionOption{ID: o.OptionID, Name: o.Name, Kind: o.Kind})
+		}
+		s.em.emit(event.PermissionAsked, p)
+		a, ok := s.wait(ctx, id, r)
+		if !ok || a.OptionID == "" {
+			return map[string]any{"outcome": map[string]any{"outcome": "cancelled"}}, nil
+		}
+		return map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": a.OptionID}}, nil
+
+	case "elicitation/create":
+		var req struct {
+			Mode       string          `json:"mode"`
+			ToolCallID string          `json:"toolCallId"`
+			Message    string          `json:"message"`
+			Schema     json.RawMessage `json:"requestedSchema"`
+		}
+		_ = json.Unmarshal(params, &req)
+		if req.Mode != "" && req.Mode != "form" {
+			return nil, &acp.RPCError{Code: -32602, Message: "only form elicitation is supported"}
+		}
+		id, r := s.open("question")
+		s.em.emit(event.QuestionAsked, event.Question{ID: id, ToolID: req.ToolCallID, Message: req.Message, Schema: req.Schema})
+		a, ok := s.wait(ctx, id, r)
+		if !ok || a.Action == "" {
+			return map[string]any{"action": "cancel"}, nil
+		}
+		res := map[string]any{"action": a.Action}
+		if a.Action == "accept" {
+			content := a.Content
+			if len(content) == 0 {
+				content = json.RawMessage(`{}`)
+			}
+			res["content"] = content
+		}
+		return res, nil
+	}
+	return nil, &acp.RPCError{Code: -32601, Message: "not supported by factory runner"}
+}
+
+// applyConfig sets one session option and reports the agent's new options,
+// or why it refused.
+func (s *session) applyConfig(id, value string) {
+	if cur, ok := s.current(id); ok && cur == value {
+		return
+	}
+	var res struct {
+		ConfigOptions []json.RawMessage `json:"configOptions"`
+	}
+	err := s.client.Call(s.ctx, "session/set_config_option", map[string]any{"sessionId": s.id, "configId": id, "value": value}, &res)
+	if err != nil {
+		s.em.emit(event.ConfigFailed, map[string]string{"id": id, "value": value, "message": err.Error()})
+		return
+	}
+	if res.ConfigOptions != nil {
+		s.setConfig(parseConfigOptions(res.ConfigOptions))
+	}
+}
+
+func (s *session) current(id string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, o := range s.config {
+		if o.ID == id {
+			return o.Value, true
+		}
+	}
+	return "", false
+}
+
+// setConfig records the agent's options and reports them when they changed.
+func (s *session) setConfig(opts []event.ConfigOption) {
+	s.mu.Lock()
+	old, _ := json.Marshal(s.config)
+	s.config = opts
+	now, _ := json.Marshal(opts)
+	s.mu.Unlock()
+	if string(old) != string(now) {
+		s.em.emit(event.ConfigUpdated, event.Config{Options: opts})
+	}
+}
+
+// configUpdate handles the session updates that change options. It reports
+// whether params was one.
+func (s *session) configUpdate(params json.RawMessage) bool {
+	var n struct {
+		Update struct {
+			Kind    string            `json:"sessionUpdate"`
+			Options []json.RawMessage `json:"configOptions"`
+			ModeID  string            `json:"currentModeId"`
+		} `json:"update"`
+	}
+	if json.Unmarshal(params, &n) != nil {
+		return false
+	}
+	switch n.Update.Kind {
+	case "config_option_update":
+		s.setConfig(parseConfigOptions(n.Update.Options))
+		return true
+	case "current_mode_update":
+		s.mu.Lock()
+		opts := append([]event.ConfigOption(nil), s.config...)
+		s.mu.Unlock()
+		for i := range opts {
+			if opts[i].Category == "mode" {
+				opts[i].Value = n.Update.ModeID
 			}
 		}
-		if chosen == "" && len(req.Options) > 0 {
-			chosen = req.Options[0].OptionID
-		}
-		em.emit(event.PermissionAsked, map[string]any{"tool": req.ToolCall, "decision": chosen, "decidedBy": "sandbox-policy"})
-		return map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": chosen}}, nil
+		s.setConfig(opts)
+		return true
 	}
+	return false
+}
 
-	var init struct {
-		AgentInfo struct {
-			Name    string `json:"name"`
-			Version string `json:"version"`
-		} `json:"agentInfo"`
+// configOrder applies the model first: the effort levels on offer depend on
+// it.
+func configOrder(c map[string]string) []string {
+	ids := make([]string, 0, len(c))
+	for id := range c {
+		ids = append(ids, id)
 	}
-	if err := client.Call(ctx, "initialize", map[string]any{
-		"protocolVersion": 1,
-		"clientCapabilities": map[string]any{
-			"fs":       map[string]bool{"readTextFile": false, "writeTextFile": false},
-			"terminal": false,
-		},
-	}, &init); err != nil {
-		return fmt.Errorf("initialize: %w", err)
-	}
-
-	sessionID := start.SessionID
-	resumed := sessionID != ""
-	if resumed {
-		replaying.Store(true)
-		err = client.Call(ctx, "session/load", map[string]any{"sessionId": sessionID, "cwd": start.Cwd, "mcpServers": []any{}}, nil)
-		replaying.Store(false)
-		if err != nil {
-			return fmt.Errorf("session/load: %w", err)
+	sort.Slice(ids, func(i, j int) bool {
+		if (ids[i] == "model") != (ids[j] == "model") {
+			return ids[i] == "model"
 		}
-	} else {
-		var created struct {
-			SessionID string `json:"sessionId"`
-		}
-		if err := client.Call(ctx, "session/new", map[string]any{"cwd": start.Cwd, "mcpServers": []any{}}, &created); err != nil {
-			return fmt.Errorf("session/new: %w", err)
-		}
-		sessionID = created.SessionID
-	}
-	em.emit(event.SessionStarted, map[string]any{
-		"sessionId": sessionID, "resumed": resumed,
-		"agent": map[string]string{"name": init.AgentInfo.Name, "version": init.AgentInfo.Version},
+		return ids[i] < ids[j]
 	})
+	return ids
+}
 
-	for cmd := range cmds {
-		switch cmd.Type {
-		case "close":
-			return nil
-		case "prompt":
-			type outcome struct {
-				result json.RawMessage
-				err    error
-			}
-			done := make(chan outcome, 1)
-			// The prompt is written before the next command is read, so a
-			// cancel that follows it can never overtake it.
-			pending, err := client.Begin("session/prompt", map[string]any{
-				"sessionId": sessionID,
-				"prompt":    []map[string]string{{"type": "text", "text": cmd.Text}},
-			})
-			if err != nil {
-				em.emit(event.TurnFailed, map[string]string{"message": err.Error()})
-				continue
-			}
-			go func() {
-				var res json.RawMessage
-				err := pending.Wait(ctx, &res)
-				done <- outcome{res, err}
-			}()
-			closing := false
-			for waiting := true; waiting; {
-				select {
-				case o := <-done:
-					waiting = false
-					if o.err != nil {
-						em.emit(event.TurnFailed, map[string]string{"message": o.err.Error()})
-					} else {
-						em.emit(event.TurnCompleted, o.result)
-					}
-				case c, open := <-cmds:
-					if !open || c.Type == "cancel" || c.Type == "close" {
-						_ = client.Notify("session/cancel", map[string]string{"sessionId": sessionID})
-						if !open || c.Type == "close" {
-							closing = true
-						}
-						if !open {
-							cmds = nil // keep waiting for the prompt to settle
-						}
-					}
-				}
-			}
-			if closing {
-				return nil
-			}
-		}
-	}
-	return nil
+// withTurn adds the turn number to the agent's prompt result.
+func withTurn(result json.RawMessage, turn int) json.RawMessage {
+	m := map[string]json.RawMessage{}
+	_ = json.Unmarshal(result, &m)
+	m["turn"], _ = json.Marshal(turn)
+	b, _ := json.Marshal(m)
+	return b
 }

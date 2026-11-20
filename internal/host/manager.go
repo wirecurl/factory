@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"sort"
 	"strconv"
 	"sync"
 	"time"
@@ -31,7 +32,10 @@ type TurnOptions struct {
 	IdleTimeout *Duration
 	Keep        *Duration
 	MaxRuntime  time.Duration // hard limit for this turn; zero uses the host setting
-	Out         io.Writer     // optional mirror of the run's events from now on
+	// Config sets agent options (model, effort, mode, ...) by id. They are
+	// stored with the run and applied again in every new sandbox.
+	Config map[string]string
+	Out    io.Writer // optional mirror of the run's events from now on
 }
 
 // Manager owns the live sandboxes of this process. A sandbox serves any
@@ -50,6 +54,8 @@ type Manager struct {
 
 	mu   sync.Mutex
 	live map[string]*sandbox
+
+	catalogMu sync.Mutex
 }
 
 func (m *Manager) settings() Settings {
@@ -64,18 +70,85 @@ type sandbox struct {
 	run *Run
 	cmd *exec.Cmd
 
-	mu         sync.Mutex // guards everything below and writes to stdin
-	stdin      io.WriteCloser
-	events     *os.File
-	seq        int64
-	mirror     io.Writer
-	turnDone   chan error // non-nil while a turn is in progress
-	turnTimer  *time.Timer
+	mu     sync.Mutex // guards everything below and writes to stdin
+	stdin  io.WriteCloser
+	events *os.File
+	seq    int64
+	mirror io.Writer
+	// turns are the prompts the agent is working on, oldest first. The
+	// sandbox is busy while there is one; a message sent meanwhile joins
+	// the work in progress.
+	turns []*turn
+	// open holds the requests waiting for a person, by id, with their kind.
+	open       map[string]string
+	clock      turnClock
 	idleTimer  *time.Timer
 	lifeTimer  *time.Timer
 	stopping   bool
 	stopReason string
 	gone       chan struct{}
+}
+
+type turn struct {
+	n    int
+	done chan error
+}
+
+// turnClock enforces the maximum runtime of a busy period. It does not run
+// while the agent waits for a person.
+type turnClock struct {
+	timer    *time.Timer
+	on       bool
+	paused   bool
+	left     time.Duration
+	deadline time.Time
+}
+
+func (sb *sandbox) busy() bool { return len(sb.turns) > 0 }
+
+func (sb *sandbox) startClockLocked(limit time.Duration) {
+	if sb.clock.on {
+		return
+	}
+	sb.clock = turnClock{on: true, paused: len(sb.open) > 0, left: limit}
+	if !sb.clock.paused {
+		sb.runClockLocked()
+	}
+}
+
+func (sb *sandbox) runClockLocked() {
+	c := &sb.clock
+	c.paused = false
+	c.deadline = time.Now().Add(c.left)
+	limit := sb.m.turnLimit()
+	c.timer = time.AfterFunc(c.left, func() {
+		sb.kill(fmt.Sprintf("turn exceeded the maximum runtime of %s", Duration(limit)))
+	})
+}
+
+func (sb *sandbox) pauseClockLocked() {
+	c := &sb.clock
+	if !c.on || c.paused {
+		return
+	}
+	c.timer.Stop()
+	c.paused = true
+	if c.left = time.Until(c.deadline); c.left < time.Millisecond {
+		c.left = time.Millisecond
+	}
+}
+
+func (sb *sandbox) resumeClockLocked() {
+	if sb.clock.on && sb.clock.paused {
+		sb.runClockLocked()
+	}
+}
+
+func (sb *sandbox) stopClockLocked() {
+	if sb.clock.timer != nil {
+		sb.clock.timer.Stop()
+	}
+	sb.clock = turnClock{}
 }
 
 func (sb *sandbox) record(e event.Event) {
@@ -125,6 +198,7 @@ func (m *Manager) acquire(ctx context.Context, o TurnOptions) (*sandbox, error) 
 				WorkVolume: "factory-" + id + "-work", HomeVolume: "factory-" + id + "-home",
 				Created: time.Now().UTC(),
 			}
+			mergeConfig(run, o.Config)
 			for _, v := range []string{run.WorkVolume, run.HomeVolume} {
 				if err := createVolume(ctx, v, id); err != nil {
 					return nil, err
@@ -137,17 +211,23 @@ func (m *Manager) acquire(ctx context.Context, o TurnOptions) (*sandbox, error) 
 				return nil, fmt.Errorf("run %s: %w", o.RunID, err)
 			}
 			switch run.State {
-			case StateRunning:
+			case StateRunning, StateWaiting:
 				return nil, fmt.Errorf("run %s has a turn in progress elsewhere, or was interrupted and cleanup has not released it yet", run.ID)
 			case StateExpired:
 				return nil, fmt.Errorf("run %s has expired, its work state is gone (%s)", run.ID, run.ExpiredWhy)
 			}
+			mergeConfig(run, o.Config)
 		}
 		var err error
 		if sb, err = m.startSandbox(run, o, created); err != nil {
 			return nil, err
 		}
 		m.live[run.ID] = sb
+	} else if len(o.Config) > 0 {
+		sb.mu.Lock()
+		mergeConfig(sb.run, o.Config)
+		sb.send(event.Command{Type: "config", Config: o.Config})
+		sb.mu.Unlock()
 	}
 
 	sb.mu.Lock()
@@ -174,36 +254,140 @@ func (m *Manager) Prompt(ctx context.Context, o TurnOptions) (Run, <-chan error,
 	sb.mu.Lock()
 	defer sb.mu.Unlock()
 	run := sb.run
-	if sb.turnDone != nil {
-		return Run{}, nil, fmt.Errorf("run %s already has a turn in progress", run.ID)
-	}
 	if sb.idleTimer != nil {
 		sb.idleTimer.Stop()
 	}
 	sb.mirror = o.Out
 	run.Turns++
-	run.State = StateRunning
+	if len(sb.open) == 0 {
+		run.State = StateRunning
+	}
 	run.ExpiresAt = nil
 	if err := m.Store.Save(run); err != nil {
 		return Run{}, nil, err
 	}
-	done := make(chan error, 1)
-	sb.turnDone = done
+	t := &turn{n: run.Turns, done: make(chan error, 1)}
+	sb.turns = append(sb.turns, t)
 	by := o.Owner
 	if by == "" {
 		by = run.Owner
 	}
-	sb.record(event.New(event.TurnStarted, map[string]any{"turn": run.Turns}))
-	sb.record(event.New(event.UserMessage, map[string]string{"text": o.Prompt, "owner": by}))
-	sb.send(event.Command{Type: "prompt", Text: o.Prompt})
+	sb.record(event.New(event.TurnStarted, map[string]any{"turn": t.n, "joins": len(sb.turns) > 1}))
+	sb.record(event.New(event.UserMessage, map[string]any{"text": o.Prompt, "owner": by, "turn": t.n}))
+	sb.send(event.Command{Type: "prompt", Text: o.Prompt, Turn: t.n})
 	limit := o.MaxRuntime
 	if limit <= 0 {
-		limit = time.Duration(m.settings().MaxTurnRuntime)
+		limit = m.turnLimit()
 	}
-	sb.turnTimer = time.AfterFunc(limit, func() {
-		sb.kill(fmt.Sprintf("turn exceeded the maximum runtime of %s", Duration(limit)))
-	})
-	return *run, done, nil
+	sb.startClockLocked(limit)
+	return run.copy(), t.done, nil
+}
+
+func (m *Manager) turnLimit() time.Duration { return time.Duration(m.settings().MaxTurnRuntime) }
+
+// ErrNotBusy means the run has no turn in progress.
+var ErrNotBusy = errors.New("the run has no turn in progress")
+
+// ErrNoRequest means there is no open request with that id.
+var ErrNoRequest = errors.New("no open request with that id")
+
+func (m *Manager) liveSandbox(runID string) *sandbox {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.live[runID]
+}
+
+// Cancel stops the agent's current work. The sandbox stays awake and the
+// turns in progress end with stop reason "cancelled".
+func (m *Manager) Cancel(runID string) error {
+	sb := m.liveSandbox(runID)
+	if sb == nil {
+		return ErrNotBusy
+	}
+	sb.mu.Lock()
+	defer sb.mu.Unlock()
+	if !sb.busy() || sb.stopping {
+		return ErrNotBusy
+	}
+	sb.send(event.Command{Type: "cancel"})
+	return nil
+}
+
+// Answer settles a request the agent is waiting on: a permission request
+// with one of its option ids, a question with an action (accept, decline,
+// cancel) and, on accept, the form's content.
+func (m *Manager) Answer(runID, requestID string, a event.Answer, by string) error {
+	sb := m.liveSandbox(runID)
+	if sb == nil {
+		return ErrNoRequest
+	}
+	sb.mu.Lock()
+	defer sb.mu.Unlock()
+	kind, ok := sb.open[requestID]
+	if !ok || sb.stopping {
+		return ErrNoRequest
+	}
+	switch kind {
+	case event.PermissionAsked:
+		if a.OptionID == "" {
+			return errors.New("a permission request needs an optionId")
+		}
+		a.Action, a.Content = "", nil
+	case event.QuestionAsked:
+		switch a.Action {
+		case "accept", "decline", "cancel":
+		default:
+			return errors.New("a question needs an action: accept, decline or cancel")
+		}
+		a.OptionID = ""
+	}
+	sb.send(event.Command{Type: "answer", RequestID: requestID, Answer: &a, By: by})
+	return nil
+}
+
+// SetConfig changes agent options of a run. They are stored with the run;
+// a live sandbox applies them at once, otherwise the next one does. An
+// empty value stops Factory from setting that option again.
+func (m *Manager) SetConfig(runID string, c map[string]string) (Run, error) {
+	if sb := m.liveSandbox(runID); sb != nil {
+		sb.mu.Lock()
+		defer sb.mu.Unlock()
+		if !sb.stopping {
+			mergeConfig(sb.run, c)
+			set := map[string]string{}
+			for k, v := range c {
+				if v != "" {
+					set[k] = v
+				}
+			}
+			if len(set) > 0 {
+				sb.send(event.Command{Type: "config", Config: set})
+			}
+			return sb.run.copy(), m.Store.Save(sb.run)
+		}
+	}
+	run, err := m.Store.Load(runID)
+	if err != nil {
+		return Run{}, err
+	}
+	if run.State == StateExpired {
+		return Run{}, fmt.Errorf("run %s has expired", runID)
+	}
+	mergeConfig(run, c)
+	return run.copy(), m.Store.Save(run)
+}
+
+func mergeConfig(r *Run, c map[string]string) {
+	for k, v := range c {
+		if v == "" {
+			delete(r.Config, k)
+			continue
+		}
+		if r.Config == nil {
+			r.Config = map[string]string{}
+		}
+		r.Config[k] = v
+	}
 }
 
 // Wake starts a sandbox for an existing run without giving it work, so the
@@ -220,10 +404,10 @@ func (m *Manager) Wake(ctx context.Context, o TurnOptions) (Run, error) {
 	}
 	sb.mu.Lock()
 	defer sb.mu.Unlock()
-	if sb.turnDone == nil {
+	if !sb.busy() {
 		sb.armIdleLocked(true)
 	}
-	return *sb.run, m.Store.Save(sb.run)
+	return sb.run.copy(), m.Store.Save(sb.run)
 }
 
 // Update changes a run's own idle timeout and retention. setIdle with a nil
@@ -249,10 +433,10 @@ func (m *Manager) Update(runID string, setIdle bool, idle, keep *Duration) (Run,
 		sb.mu.Lock()
 		defer sb.mu.Unlock()
 		apply(sb.run)
-		if setIdle && sb.turnDone == nil && !sb.stopping {
+		if setIdle && !sb.busy() && !sb.stopping {
 			sb.armIdleLocked(true)
 		}
-		return *sb.run, m.Store.Save(sb.run)
+		return sb.run.copy(), m.Store.Save(sb.run)
 	}
 	run, err := m.Store.Load(runID)
 	if err != nil {
@@ -262,7 +446,7 @@ func (m *Manager) Update(runID string, setIdle bool, idle, keep *Duration) (Run,
 		return Run{}, fmt.Errorf("run %s has expired", runID)
 	}
 	apply(run)
-	return *run, m.Store.Save(run)
+	return run.copy(), m.Store.Save(run)
 }
 
 // Delete stops the run's sandbox and removes its work state now. The record
@@ -273,7 +457,7 @@ func (m *Manager) Delete(ctx context.Context, runID string) (Run, error) {
 	if err != nil {
 		return Run{}, err
 	}
-	if run.State == StateRunning {
+	if run.State == StateRunning || run.State == StateWaiting {
 		return Run{}, fmt.Errorf("run %s has a turn in progress elsewhere", runID)
 	}
 	if run.State != StateExpired {
@@ -281,7 +465,7 @@ func (m *Manager) Delete(ctx context.Context, runID string) (Run, error) {
 			return Run{}, err
 		}
 	}
-	return *run, nil
+	return run.copy(), nil
 }
 
 // armIdleLocked (re)starts the countdown to sleep for a sandbox that has no
@@ -356,14 +540,14 @@ func (m *Manager) startSandbox(run *Run, o TurnOptions, created bool) (*sandbox,
 		return nil, err
 	}
 	sb := &sandbox{m: m, run: run, cmd: cmd, stdin: stdin, events: events, mirror: o.Out,
-		seq: m.Store.eventCount(run.ID), gone: make(chan struct{})}
+		seq: m.Store.eventCount(run.ID), open: map[string]string{}, gone: make(chan struct{})}
 	sb.mu.Lock()
 	if created {
 		sb.record(event.New(event.RunCreated, map[string]string{"owner": run.Owner, "image": run.Image}))
 	}
 	sb.record(event.New(event.SandboxStarted, map[string]any{
 		"container": run.Container, "runtime": run.Runtime, "resumed": run.SessionID != ""}))
-	sb.send(event.Command{Type: "start", SessionID: run.SessionID, Cwd: "/work"})
+	sb.send(event.Command{Type: "start", SessionID: run.SessionID, Cwd: "/work", Config: run.Config})
 	sb.lifeTimer = time.AfterFunc(lifetime, func() {
 		sb.kill(fmt.Sprintf("sandbox reached its maximum lifetime of %s", Duration(lifetime)))
 	})
@@ -389,18 +573,30 @@ func (sb *sandbox) readLoop(stdout io.Reader, logf *os.File) {
 	waitErr := sb.cmd.Wait()
 
 	sb.mu.Lock()
-	for _, t := range []*time.Timer{sb.turnTimer, sb.idleTimer, sb.lifeTimer} {
+	for _, t := range []*time.Timer{sb.idleTimer, sb.lifeTimer} {
 		if t != nil {
 			t.Stop()
 		}
 	}
+	sb.stopClockLocked()
 	reason := sb.stopReason
 	if reason == "" {
 		reason = fmt.Sprintf("sandbox ended unexpectedly (%v), see %s", waitErr, sb.m.Store.LogPath(sb.run.ID))
 	}
-	if sb.turnDone != nil {
-		sb.record(event.New(event.TurnFailed, map[string]string{"message": reason}))
-		sb.endTurnLocked(reason)
+	for _, id := range sortedKeys(sb.open) {
+		sb.record(event.New(event.RequestResolved, event.Resolved{ID: id, Outcome: "withdrawn"}))
+	}
+	clear(sb.open)
+	if sb.busy() {
+		turns := sb.turns
+		sb.turns = nil
+		for _, t := range turns {
+			sb.record(event.New(event.TurnFailed, map[string]any{"turn": t.n, "message": reason}))
+		}
+		sb.endBusyLocked(reason)
+		for _, t := range turns {
+			t.done <- errors.New(reason)
+		}
 	}
 	sb.stopping = true
 	sb.run.Container = ""
@@ -423,53 +619,137 @@ func (sb *sandbox) readLoop(stdout io.Reader, logf *os.File) {
 func (sb *sandbox) handle(e event.Event) {
 	sb.mu.Lock()
 	defer sb.mu.Unlock()
-	failure := ""
+	save := false
 	switch e.Type {
 	case event.SessionStarted:
 		var d struct {
 			SessionID string `json:"sessionId"`
+			Agent     struct {
+				Name    string `json:"name"`
+				Version string `json:"version"`
+			} `json:"agent"`
 		}
 		_ = json.Unmarshal(e.Data, &d)
 		sb.run.SessionID = d.SessionID
-		_ = sb.m.Store.Save(sb.run)
+		save = true
+		sb.m.updateCatalog(func(c *Catalog) { c.Agent.Name, c.Agent.Version = d.Agent.Name, d.Agent.Version })
 	case event.SessionInfo:
 		var d struct {
 			Title string `json:"title"`
 		}
 		_ = json.Unmarshal(e.Data, &d)
 		sb.run.Title = d.Title
-	case event.TurnFailed:
+	case event.ConfigUpdated:
+		var d event.Config
+		_ = json.Unmarshal(e.Data, &d)
+		// The agent may change an option itself, as when a plan is accepted
+		// and the mode leaves "plan". The run keeps what the agent has now.
+		for _, o := range d.Options {
+			if _, chosen := sb.run.Config[o.ID]; chosen {
+				sb.run.Config[o.ID] = o.Value
+				save = true
+			}
+		}
+		sb.m.updateCatalog(func(c *Catalog) { c.Options = d.Options })
+	case event.Commands:
 		var d struct {
-			Message string `json:"message"`
+			Commands []event.AgentCommand `json:"commands"`
 		}
 		_ = json.Unmarshal(e.Data, &d)
-		if failure = d.Message; failure == "" {
-			failure = "turn failed"
+		sb.m.updateCatalog(func(c *Catalog) { c.Commands = d.Commands })
+	case event.PermissionAsked, event.QuestionAsked:
+		var d struct {
+			ID string `json:"id"`
+		}
+		_ = json.Unmarshal(e.Data, &d)
+		sb.open[d.ID] = e.Type
+		sb.run.State = StateWaiting
+		sb.pauseClockLocked()
+		save = true
+	case event.RequestResolved:
+		var d event.Resolved
+		_ = json.Unmarshal(e.Data, &d)
+		delete(sb.open, d.ID)
+		if len(sb.open) == 0 && sb.busy() {
+			sb.run.State = StateRunning
+			sb.resumeClockLocked()
+			save = true
 		}
 	}
 	sb.record(e)
-	if (e.Type == event.TurnCompleted || e.Type == event.TurnFailed) && sb.turnDone != nil {
-		sb.endTurnLocked(failure)
-		sb.armIdleLocked(false)
+	if e.Type == event.TurnCompleted || e.Type == event.TurnFailed {
+		var d struct {
+			Turn    int    `json:"turn"`
+			Message string `json:"message"`
+		}
+		_ = json.Unmarshal(e.Data, &d)
+		failure := ""
+		if e.Type == event.TurnFailed {
+			if failure = d.Message; failure == "" {
+				failure = "turn failed"
+			}
+		}
+		if t := sb.takeTurnLocked(d.Turn); t != nil {
+			// The record is saved before the caller learns the outcome.
+			var err error
+			if failure != "" {
+				err = errors.New(failure)
+			}
+			if !sb.busy() {
+				sb.endBusyLocked(failure)
+				t.done <- err
+				sb.armIdleLocked(false)
+				return
+			}
+			if save {
+				_ = sb.m.Store.Save(sb.run)
+			}
+			t.done <- err
+			return
+		}
+	}
+	if save {
+		_ = sb.m.Store.Save(sb.run)
 	}
 }
 
-// endTurnLocked settles the turn in progress. The sandbox may stay alive.
-func (sb *sandbox) endTurnLocked(failure string) {
-	if sb.turnTimer != nil {
-		sb.turnTimer.Stop()
+// takeTurnLocked removes turn n from the turns in progress, or the oldest
+// one when n is unknown.
+func (sb *sandbox) takeTurnLocked(n int) *turn {
+	for i, t := range sb.turns {
+		if t.n == n {
+			sb.turns = append(sb.turns[:i], sb.turns[i+1:]...)
+			return t
+		}
 	}
+	if n == 0 && len(sb.turns) > 0 {
+		t := sb.turns[0]
+		sb.turns = sb.turns[1:]
+		return t
+	}
+	return nil
+}
+
+// endBusyLocked records that the agent has nothing left to do. The sandbox
+// may stay alive.
+func (sb *sandbox) endBusyLocked(failure string) {
+	sb.stopClockLocked()
 	sb.run.State = StateIdle
-	var err error
 	if failure != "" {
 		sb.run.State = StateFailed
-		err = errors.New(failure)
 	}
 	expires := time.Now().UTC().Add(time.Duration(sb.run.Keep))
 	sb.run.ExpiresAt = &expires
 	_ = sb.m.Store.Save(sb.run)
-	sb.turnDone <- err
-	sb.turnDone = nil
+}
+
+func sortedKeys(m map[string]string) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 // stop asks the runner to exit and removes the container if it does not.
@@ -480,7 +760,7 @@ func (sb *sandbox) stop(reason string) {
 }
 
 func (sb *sandbox) stopLocked(reason string) {
-	if sb.stopping || sb.turnDone != nil {
+	if sb.stopping || sb.busy() {
 		return // already stopping, or a new turn arrived just before the idle timer fired
 	}
 	sb.stopping = true
@@ -518,7 +798,7 @@ func (m *Manager) Stop(runID, reason string) {
 		return
 	}
 	sb.mu.Lock()
-	busy := sb.turnDone != nil
+	busy := sb.busy()
 	sb.mu.Unlock()
 	if busy {
 		sb.kill(reason)
@@ -552,4 +832,63 @@ func (m *Manager) Shutdown(reason string) {
 		go func() { defer wg.Done(); m.Stop(id, reason) }()
 	}
 	wg.Wait()
+}
+
+// updateCatalog changes the host's record of its agent.
+func (m *Manager) updateCatalog(change func(*Catalog)) {
+	m.catalogMu.Lock()
+	defer m.catalogMu.Unlock()
+	c := m.Store.LoadCatalog()
+	change(&c)
+	_ = m.Store.saveCatalog(c)
+}
+
+// Inspect runs "factory inspect" with args on the run's work state and
+// returns its JSON output. It uses the live sandbox when there is one, and
+// otherwise a short-lived helper container that mounts the volumes
+// read-only, without network.
+func (m *Manager) Inspect(ctx context.Context, runID string, args ...string) ([]byte, error) {
+	run, err := m.Store.Load(runID)
+	if err != nil {
+		return nil, err
+	}
+	if run.State == StateExpired {
+		return nil, fmt.Errorf("run %s has expired, its work state is gone", runID)
+	}
+	name := ""
+	if sb := m.liveSandbox(runID); sb != nil {
+		sb.mu.Lock()
+		if !sb.stopping {
+			name = sb.run.Container
+		}
+		sb.mu.Unlock()
+	}
+	var dargs []string
+	if name != "" {
+		dargs = []string{"exec", name, "/factory/factory", "inspect"}
+	} else {
+		self, err := os.Executable()
+		if err != nil {
+			return nil, err
+		}
+		dargs = []string{
+			"run", "--rm", "--network", "none",
+			"--label", LabelManaged + "=true",
+			"--label", LabelRun + "=" + run.ID,
+			"--label", LabelDeadline + "=" + strconv.FormatInt(time.Now().Add(2*time.Minute).Unix(), 10),
+			"--runtime", run.Runtime, "--memory", "512m",
+			"--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+			"-v", run.WorkVolume + ":/work:ro",
+			"-v", run.HomeVolume + ":/home/node:ro",
+			"-v", self + ":/factory/factory:ro",
+			run.Image, "/factory/factory", "inspect",
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	out, err := docker(ctx, append(dargs, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	return []byte(out), nil
 }

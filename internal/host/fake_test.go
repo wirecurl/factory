@@ -27,10 +27,14 @@ func TestMain(m *testing.M) {
 }
 
 // fakeRunner speaks the host-to-runner protocol. The prompt text selects the
-// behaviour: "hang" never finishes, "fail" fails, anything else completes.
+// behaviour: "hang" never finishes, "fail" fails, "ask" waits for an answer
+// to a permission request, anything else completes. A cancel ends every
+// turn in progress.
 func fakeRunner() {
 	out := json.NewEncoder(os.Stdout)
 	emit := func(typ string, data any) { _ = out.Encode(event.New(typ, data)) }
+	var hanging []int
+	asked := map[string]int{} // open request to its turn
 	in := bufio.NewScanner(os.Stdin)
 	for in.Scan() {
 		var c event.Command
@@ -43,16 +47,45 @@ func fakeRunner() {
 			if id == "" {
 				id = "session-1"
 			}
-			emit(event.SessionStarted, map[string]any{"sessionId": id, "resumed": c.SessionID != ""})
+			emit(event.SessionStarted, map[string]any{"sessionId": id, "resumed": c.SessionID != "", "agent": map[string]string{"name": "fake"}})
+			model := c.Config["model"]
+			if model == "" {
+				model = "a"
+			}
+			emit(event.ConfigUpdated, event.Config{Options: []event.ConfigOption{{ID: "model", Type: "select", Value: model}, {ID: "mode", Type: "select", Value: "default"}}})
+			emit(event.Commands, map[string]any{"commands": []event.AgentCommand{{Name: "review"}}})
+		case "config":
+			emit(event.ConfigUpdated, event.Config{Options: []event.ConfigOption{{ID: "model", Type: "select", Value: c.Config["model"]}, {ID: "mode", Type: "select", Value: "plan"}}})
 		case "prompt":
 			switch c.Text {
 			case "hang":
+				hanging = append(hanging, c.Turn)
+			case "ask":
+				id := fmt.Sprintf("r%d", c.Turn)
+				asked[id] = c.Turn
+				emit(event.PermissionAsked, event.Permission{ID: id, Options: []event.PermissionOption{{ID: "yes", Kind: "allow_once"}}})
 			case "fail":
-				emit(event.TurnFailed, map[string]string{"message": "agent refused"})
+				emit(event.TurnFailed, map[string]any{"turn": c.Turn, "message": "agent refused"})
 			default:
 				emit(event.MessageDelta, event.Text{Text: "echo: " + c.Text})
-				emit(event.TurnCompleted, map[string]string{"stopReason": "end_turn"})
+				emit(event.TurnCompleted, map[string]any{"turn": c.Turn, "stopReason": "end_turn"})
 			}
+		case "answer":
+			if turn, ok := asked[c.RequestID]; ok {
+				delete(asked, c.RequestID)
+				emit(event.RequestResolved, event.Resolved{ID: c.RequestID, Outcome: "answered", By: c.By, Answer: c.Answer})
+				emit(event.TurnCompleted, map[string]any{"turn": turn, "stopReason": "end_turn"})
+			}
+		case "cancel":
+			for id, turn := range asked {
+				emit(event.RequestResolved, event.Resolved{ID: id, Outcome: "cancelled"})
+				hanging = append(hanging, turn)
+			}
+			clear(asked)
+			for _, n := range hanging {
+				emit(event.TurnCompleted, map[string]any{"turn": n, "stopReason": "cancelled"})
+			}
+			hanging = nil
 		case "close":
 			return
 		}
@@ -67,6 +100,7 @@ type fakeDocker struct {
 	volumes    map[string]volume
 	procs      map[string]*exec.Cmd // sandbox processes by container name
 	removed    []string
+	inspected  []string // docker exec and docker run calls for inspect
 }
 
 func newFakeDocker(t *testing.T) *fakeDocker {
@@ -147,6 +181,9 @@ func (f *fakeDocker) exec(_ context.Context, args ...string) (string, error) {
 			delete(f.volumes, n)
 			f.removed = append(f.removed, "volume:"+n)
 		}
+	case args[0] == "exec" || args[0] == "run":
+		f.inspected = append(f.inspected, strings.Join(args, " "))
+		return `{"entries":[]}`, nil
 	case args[0] == "volume" && args[1] == "create":
 		name := args[len(args)-1]
 		f.volumes[name] = volume{Name: name, CreatedAt: time.Now()}

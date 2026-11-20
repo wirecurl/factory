@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"factory/internal/host"
@@ -108,13 +109,34 @@ func TestListRunsIsAnEmptyArrayNotNull(t *testing.T) {
 	}
 }
 
-func TestPageIsServed(t *testing.T) {
-	ts, _ := newTestServer(t)
-	if code, body := do(t, "GET", ts.URL+"/", ""); code != 200 || !strings.Contains(body, "<title>Factory</title>") {
-		t.Fatalf("GET / = %d", code)
+func TestWebInterfaceIsServed(t *testing.T) {
+	old := uiFS
+	t.Cleanup(func() { uiFS = old })
+	uiFS = fstest.MapFS{
+		"index.html":    {Data: []byte("<title>Factory</title>")},
+		"assets/app.js": {Data: []byte("console.log(1)")},
 	}
-	if code, _ := do(t, "GET", ts.URL+"/nope", ""); code != 404 {
-		t.Fatalf("GET /nope = %d, want 404", code)
+	ts, _ := newTestServer(t)
+	for _, p := range []string{"/", "/runs/20261120-000000-abcdef"} {
+		if code, body := do(t, "GET", ts.URL+p, ""); code != 200 || !strings.Contains(body, "<title>Factory</title>") {
+			t.Errorf("GET %s = %d %q, want the app", p, code, body)
+		}
+	}
+	res, err := http.Get(ts.URL + "/assets/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 200 || !strings.Contains(res.Header.Get("Cache-Control"), "immutable") {
+		t.Errorf("asset = %d, cache %q", res.StatusCode, res.Header.Get("Cache-Control"))
+	}
+	if code, body := do(t, "GET", ts.URL+"/api/nope", ""); code != 404 || !strings.Contains(body, "error") {
+		t.Errorf("unknown API path = %d %q, want a JSON 404", code, body)
+	}
+
+	uiFS = fstest.MapFS{}
+	if code, body := do(t, "GET", ts.URL+"/", ""); code != 404 || !strings.Contains(body, "make ui") {
+		t.Errorf("without a build = %d %q", code, body)
 	}
 }
 
@@ -185,5 +207,35 @@ func TestEventStreamResumesAndFollows(t *testing.T) {
 	_, _ = f.WriteString(late[10:])
 	if got := next(); got != "3" {
 		t.Fatalf("followed stream delivered %s, want 3", got)
+	}
+}
+
+func TestRunControlsAnswerClearly(t *testing.T) {
+	ts, store := newTestServer(t)
+	id := "20261120-000000-abcdef"
+	if err := store.Save(&host.Run{ID: id, Owner: "ada", State: host.StateIdle}); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		method, path, body string
+		code               int
+		mention            string
+	}{
+		{"POST", "/api/runs/" + id + "/cancel", "", 409, "no turn in progress"},
+		{"POST", "/api/runs/" + id + "/requests/r1", `{"optionId":"yes"}`, 404, "no open request"},
+		{"POST", "/api/runs/" + id + "/requests/r1", `nope`, 400, "JSON"},
+		{"PUT", "/api/runs/" + id + "/config", `{}`, 400, "option ids"},
+		{"PUT", "/api/runs/" + id + "/config", `{"model":"opus"}`, 200, `"model":"opus"`},
+		{"GET", "/api/runs/" + id, "", 200, `"config":{"model":"opus"}`},
+		{"GET", "/api/runs/20261120-000000-ffffff", "", 404, "no such run"},
+		{"GET", "/api/runs/20261120-000000-ffffff/files", "", 404, "no such run"},
+		{"GET", "/api/runs/" + id + "/files/-rf", "", 400, "invalid path"},
+		{"GET", "/api/agent", "", 200, `"options":[]`},
+	}
+	for _, c := range cases {
+		code, body := do(t, c.method, ts.URL+c.path, c.body)
+		if code != c.code || !strings.Contains(body, c.mention) {
+			t.Errorf("%s %s = %d %s, want %d mentioning %q", c.method, c.path, code, body, c.code, c.mention)
+		}
 	}
 }

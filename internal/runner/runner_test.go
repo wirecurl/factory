@@ -7,11 +7,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"factory/internal/event"
+	"factory/internal/inspect"
 )
 
 // TestMain lets the test binary double as an ACP agent: started with
@@ -24,22 +27,53 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// fakeAgent implements just enough of ACP: handshake, new and loaded
-// sessions, and a prompt that streams text, asks for a permission, and once
-// that is granted reports a tool call and finishes. A prompt of "hang" waits
-// for session/cancel.
+// fakeAgent implements just enough of ACP. Prompts select the behaviour:
+//
+//	do it     streams text, asks for a permission, and once granted reports a tool call
+//	ask       asks a question through a form and repeats the answer
+//	withdraw  asks for a permission and withdraws the request again
+//	hang      waits for session/cancel
+//	slow      finishes on its own after a moment
+//
+// With FAKE_STEERING=1 it accepts a prompt while another runs: the earlier
+// one ends and the new one carries on. Without it, a prompt that overlaps
+// another is reported as "overlap".
 func fakeAgent() {
-	in := bufio.NewReader(os.Stdin)
+	var writeMu sync.Mutex
 	send := func(v any) {
 		b, _ := json.Marshal(v)
+		writeMu.Lock()
 		fmt.Println(string(b))
+		writeMu.Unlock()
 	}
 	notify := func(update string) {
 		send(map[string]any{"jsonrpc": "2.0", "method": "session/update",
 			"params": json.RawMessage(`{"sessionId":"s1","update":` + update + `}`)})
 	}
-	const permissionID = 900
-	var promptID json.RawMessage
+	reply := func(id json.RawMessage, result string) {
+		send(map[string]any{"jsonrpc": "2.0", "id": id, "result": json.RawMessage(result)})
+	}
+	steering := os.Getenv("FAKE_STEERING") == "1"
+
+	var mu sync.Mutex // guards the state below; the timer of "slow" shares it
+	config := map[string]string{"model": "a", "effort": "low"}
+	var promptID json.RawMessage // the prompt in progress, if any
+	var promptN int              // bumps with every prompt, so a stale timer does nothing
+	nextID := 900
+	asked := map[string]string{} // request id to the prompt behaviour that sent it
+	options := func() string {
+		return fmt.Sprintf(`[{"id":"model","name":"Model","category":"model","type":"select","currentValue":%q,"options":[{"value":"a","name":"A"},{"group":"more","name":"More","options":[{"value":"b","name":"B"}]}]},`+
+			`{"id":"effort","name":"Effort","category":"thought_level","type":"select","currentValue":%q,"options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}]`,
+			config["model"], config["effort"])
+	}
+	finish := func(stop string) {
+		if promptID != nil {
+			reply(promptID, `{"stopReason":"`+stop+`"}`)
+			promptID = nil
+		}
+	}
+
+	in := bufio.NewReader(os.Stdin)
 	for {
 		line, err := in.ReadBytes('\n')
 		if err != nil {
@@ -52,51 +86,107 @@ func fakeAgent() {
 				Prompt []struct {
 					Text string `json:"text"`
 				} `json:"prompt"`
+				ConfigID string `json:"configId"`
+				Value    string `json:"value"`
 			} `json:"params"`
 			Result struct {
 				Outcome struct {
+					Outcome  string `json:"outcome"`
 					OptionID string `json:"optionId"`
 				} `json:"outcome"`
+				Action  string            `json:"action"`
+				Content map[string]string `json:"content"`
 			} `json:"result"`
 		}
 		if json.Unmarshal(line, &m) != nil {
 			continue
 		}
-		reply := func(id json.RawMessage, result string) {
-			send(map[string]any{"jsonrpc": "2.0", "id": id, "result": json.RawMessage(result)})
-		}
+		mu.Lock()
 		switch {
 		case m.Method == "initialize":
-			reply(m.ID, `{"protocolVersion":1,"agentInfo":{"name":"fake-agent","version":"1.2.3"}}`)
+			reply(m.ID, fmt.Sprintf(`{"protocolVersion":1,"agentInfo":{"name":"fake-agent","version":"1.2.3"},"agentCapabilities":{"_meta":{"claudeCode":{"promptQueueing":%v}}}}`, steering))
 		case m.Method == "session/new":
-			reply(m.ID, `{"sessionId":"s1"}`)
+			reply(m.ID, `{"sessionId":"s1","configOptions":`+options()+`}`)
+			notify(`{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"review","description":"Review the changes","input":{"hint":"what to review"}}]}`)
 		case m.Method == "session/load":
 			notify(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"old history"}}`)
-			reply(m.ID, `{}`)
+			reply(m.ID, `{"configOptions":`+options()+`}`)
+		case m.Method == "session/set_config_option" && m.Params.Value == "bad":
+			send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32602, "message": "no such value"}})
+		case m.Method == "session/set_config_option":
+			config[m.Params.ConfigID] = m.Params.Value
+			reply(m.ID, `{"configOptions":`+options()+`}`)
 		case m.Method == "session/prompt":
+			text := m.Params.Prompt[0].Text
+			if promptID != nil {
+				if !steering {
+					notify(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"overlap"}}`)
+				}
+				finish("end_turn")
+			}
 			promptID = m.ID
-			if m.Params.Prompt[0].Text == "hang" {
-				continue
+			promptN++
+			switch text {
+			case "hang":
+			case "slow":
+				n := promptN
+				go func() {
+					time.Sleep(200 * time.Millisecond)
+					mu.Lock()
+					defer mu.Unlock()
+					if promptN == n {
+						finish("end_turn")
+					}
+				}()
+			case "do it", "withdraw":
+				nextID++
+				asked[fmt.Sprint(nextID)] = text
+				notify(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"working"}}`)
+				send(map[string]any{"jsonrpc": "2.0", "id": nextID, "method": "session/request_permission",
+					"params": json.RawMessage(`{"options":[{"optionId":"no","name":"No","kind":"reject_once"},{"optionId":"yes","name":"Yes","kind":"allow_once"}],"toolCall":{"toolCallId":"t1","title":"Write a.txt","kind":"edit","rawInput":{"file_path":"a.txt"}}}`)})
+				if text == "withdraw" {
+					send(map[string]any{"jsonrpc": "2.0", "method": "$/cancel_request", "params": map[string]any{"requestId": nextID}})
+				}
+			case "ask":
+				nextID++
+				asked[fmt.Sprint(nextID)] = text
+				send(map[string]any{"jsonrpc": "2.0", "id": nextID, "method": "elicitation/create",
+					"params": json.RawMessage(`{"mode":"form","toolCallId":"t2","message":"Which color?","requestedSchema":{"type":"object","properties":{"question_0":{"type":"string","oneOf":[{"const":"Red"},{"const":"Blue"}]}}}}`)})
+			default:
+				notify(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"echo: ` + text + `"}}`)
+				finish("end_turn")
 			}
-			notify(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"working"}}`)
-			send(map[string]any{"jsonrpc": "2.0", "id": permissionID, "method": "session/request_permission",
-				"params": json.RawMessage(`{"options":[{"optionId":"no","kind":"reject_once"},{"optionId":"yes","kind":"allow_once"}],"toolCall":{"toolCallId":"t1"}}`)})
-		case m.Method == "" && string(m.ID) == fmt.Sprint(permissionID):
-			if m.Result.Outcome.OptionID != "yes" {
+		case m.Method == "" && asked[string(m.ID)] != "":
+			what := asked[string(m.ID)]
+			delete(asked, string(m.ID))
+			switch {
+			case what == "withdraw":
+				finish("end_turn")
+			case what == "ask" && m.Result.Action == "accept":
+				notify(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"answer: ` + m.Result.Content["question_0"] + `"}}`)
+				finish("end_turn")
+			case what == "ask":
+				notify(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"no answer: ` + m.Result.Action + `"}}`)
+				finish("end_turn")
+			case m.Result.Outcome.Outcome == "cancelled":
+				// the turn is being cancelled; session/cancel follows
+			case m.Result.Outcome.OptionID == "yes":
+				notify(`{"sessionUpdate":"tool_call","toolCallId":"t1","title":"Write a.txt","kind":"edit","status":"completed"}`)
+				finish("end_turn")
+			default:
 				send(map[string]any{"jsonrpc": "2.0", "id": promptID, "error": map[string]any{"code": 1, "message": "permission was not granted"}})
-				continue
+				promptID = nil
 			}
-			notify(`{"sessionUpdate":"tool_call","toolCallId":"t1","title":"Write a.txt","kind":"edit","status":"completed"}`)
-			reply(promptID, `{"stopReason":"end_turn"}`)
 		case m.Method == "session/cancel":
-			reply(promptID, `{"stopReason":"cancelled"}`)
+			finish("cancelled")
 		}
+		mu.Unlock()
 	}
 }
 
-// session drives a runner backed by the fake agent the way the host does:
+// harness drives a runner backed by the fake agent the way the host does:
 // one command at a time, reading events as they arrive.
-type session struct {
+type harness struct {
 	t      *testing.T
 	in     *io.PipeWriter
 	events chan event.Event
@@ -104,12 +194,16 @@ type session struct {
 	seen   []event.Event
 }
 
-func startSession(t *testing.T, start event.Command) *session {
+func startSession(t *testing.T, start event.Command) *harness {
 	t.Helper()
 	t.Setenv("FACTORY_TEST_ROLE", "agent")
+	t.Setenv("HOME", t.TempDir())
+	if start.Cwd == "" {
+		start.Cwd = t.TempDir()
+	}
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
-	s := &session{t: t, in: inW, events: make(chan event.Event, 64), result: make(chan error, 1)}
+	s := &harness{t: t, in: inW, events: make(chan event.Event, 64), result: make(chan error, 1)}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	t.Cleanup(cancel)
 	go func() {
@@ -131,7 +225,7 @@ func startSession(t *testing.T, start event.Command) *session {
 	return s
 }
 
-func (s *session) send(c event.Command) {
+func (s *harness) send(c event.Command) {
 	s.t.Helper()
 	b, _ := json.Marshal(c)
 	if _, err := s.in.Write(append(b, '\n')); err != nil {
@@ -140,7 +234,7 @@ func (s *session) send(c event.Command) {
 }
 
 // until reads events up to and including the first of the given type.
-func (s *session) until(typ string) event.Event {
+func (s *harness) until(typ string) event.Event {
 	s.t.Helper()
 	for {
 		select {
@@ -159,7 +253,7 @@ func (s *session) until(typ string) event.Event {
 }
 
 // close ends the session and returns every event it produced.
-func (s *session) close() []event.Event {
+func (s *harness) close() []event.Event {
 	s.t.Helper()
 	s.send(event.Command{Type: "close"})
 	s.in.Close()
@@ -180,33 +274,216 @@ func types(evs []event.Event) string {
 	return strings.Join(ts, " ")
 }
 
+// inOrder reports whether want appears in evs in this order, with other
+// events in between allowed.
+func inOrder(evs []event.Event, want ...string) bool {
+	i := 0
+	for _, e := range evs {
+		if i < len(want) && e.Type == want[i] {
+			i++
+		}
+	}
+	return i == len(want)
+}
+
 func TestRunnerDrivesATurn(t *testing.T) {
-	s := startSession(t, event.Command{Cwd: "/tmp"})
-	s.send(event.Command{Type: "prompt", Text: "do it"})
-	s.until(event.TurnCompleted)
+	s := startSession(t, event.Command{})
+	s.send(event.Command{Type: "prompt", Text: "do it", Turn: 1})
+	asked := s.until(event.PermissionAsked)
+	var p event.Permission
+	_ = json.Unmarshal(asked.Data, &p)
+	if p.ID == "" || p.Tool.ID != "t1" || p.Tool.Title != "Write a.txt" || len(p.Options) != 2 || p.Options[1].ID != "yes" {
+		t.Fatalf("permission.requested = %s", asked.Data)
+	}
+	s.send(event.Command{Type: "answer", RequestID: p.ID, Answer: &event.Answer{OptionID: "yes"}, By: "ada"})
+	done := s.until(event.TurnCompleted)
 	evs := s.close()
 
-	want := strings.Join([]string{event.SessionStarted, event.MessageDelta, event.PermissionAsked, event.ToolStarted, event.TurnCompleted}, " ")
-	if got := types(evs); got != want {
-		t.Fatalf("events = %s\nwant     %s", got, want)
+	if !inOrder(evs, event.SessionStarted, event.MessageDelta, event.PermissionAsked, event.RequestResolved, event.ToolStarted, event.TurnCompleted) {
+		t.Fatalf("events = %s", types(evs))
 	}
-	if d := string(evs[0].Data); !strings.Contains(d, `"sessionId":"s1"`) || !strings.Contains(d, `"resumed":false`) || !strings.Contains(d, `"version":"1.2.3"`) {
-		t.Errorf("session.started = %s", d)
+	for _, e := range evs {
+		switch e.Type {
+		case event.SessionStarted:
+			if d := string(e.Data); !strings.Contains(d, `"sessionId":"s1"`) || !strings.Contains(d, `"resumed":false`) || !strings.Contains(d, `"version":"1.2.3"`) {
+				t.Errorf("session.started = %s", d)
+			}
+		case event.RequestResolved:
+			if d := string(e.Data); !strings.Contains(d, `"outcome":"answered"`) || !strings.Contains(d, `"by":"ada"`) || !strings.Contains(d, `"optionId":"yes"`) {
+				t.Errorf("request.resolved = %s", d)
+			}
+		case event.Commands:
+			if d := string(e.Data); !strings.Contains(d, `"name":"review"`) || !strings.Contains(d, `"hint":"what to review"`) {
+				t.Errorf("agent.commands = %s", d)
+			}
+		}
 	}
-	if d := string(evs[2].Data); !strings.Contains(d, `"decision":"yes"`) || !strings.Contains(d, "sandbox-policy") {
-		t.Errorf("permission event = %s", d)
-	}
-	if d := string(evs[4].Data); !strings.Contains(d, "end_turn") {
+	if d := string(done.Data); !strings.Contains(d, "end_turn") || !strings.Contains(d, `"turn":1`) {
 		t.Errorf("turn.completed = %s", d)
 	}
 }
 
+func TestRunnerReportsTheAgentsOptions(t *testing.T) {
+	s := startSession(t, event.Command{})
+	first := s.until(event.ConfigUpdated)
+	var c event.Config
+	_ = json.Unmarshal(first.Data, &c)
+	if len(c.Options) != 2 || c.Options[0].ID != "model" || c.Options[0].Value != "a" || len(c.Options[0].Choices) != 2 || c.Options[0].Choices[1].Value != "b" {
+		t.Fatalf("session.config = %s; grouped choices must be flattened", first.Data)
+	}
+	s.send(event.Command{Type: "config", Config: map[string]string{"effort": "high"}})
+	changed := s.until(event.ConfigUpdated)
+	if !strings.Contains(string(changed.Data), `"currentValue":"high"`) {
+		t.Errorf("after the change: %s", changed.Data)
+	}
+	s.send(event.Command{Type: "config", Config: map[string]string{"model": "bad"}})
+	failed := s.until(event.ConfigFailed)
+	if !strings.Contains(string(failed.Data), "no such value") {
+		t.Errorf("config.failed = %s", failed.Data)
+	}
+	s.close()
+}
+
+// The run's options apply again when a sandbox starts, before any prompt.
+func TestRunnerAppliesTheRunsOptionsAtStart(t *testing.T) {
+	s := startSession(t, event.Command{Config: map[string]string{"model": "b", "effort": "high"}})
+	s.send(event.Command{Type: "prompt", Text: "hi", Turn: 1})
+	s.until(event.TurnCompleted)
+	var last event.Config
+	for _, e := range s.close() {
+		if e.Type == event.ConfigUpdated {
+			_ = json.Unmarshal(e.Data, &last)
+		}
+	}
+	if len(last.Options) != 2 || last.Options[0].Value != "b" || last.Options[1].Value != "high" {
+		t.Fatalf("options before the first prompt = %+v", last.Options)
+	}
+}
+
+func TestRunnerAsksAQuestion(t *testing.T) {
+	s := startSession(t, event.Command{})
+	s.send(event.Command{Type: "prompt", Text: "ask", Turn: 1})
+	asked := s.until(event.QuestionAsked)
+	var q event.Question
+	_ = json.Unmarshal(asked.Data, &q)
+	if q.Message != "Which color?" || q.ToolID != "t2" || !strings.Contains(string(q.Schema), "oneOf") {
+		t.Fatalf("question.requested = %s", asked.Data)
+	}
+	s.send(event.Command{Type: "answer", RequestID: q.ID, Answer: &event.Answer{Action: "accept", Content: json.RawMessage(`{"question_0":"Blue"}`)}})
+	s.until(event.TurnCompleted)
+	evs := s.close()
+	found := false
+	for _, e := range evs {
+		found = found || e.Type == event.MessageDelta && strings.Contains(string(e.Data), "answer: Blue")
+	}
+	if !found {
+		t.Fatalf("the agent did not get the answer; events %s", types(evs))
+	}
+}
+
+// Cancelling settles open requests as cancelled before the agent stops.
+func TestRunnerCancelSettlesOpenRequests(t *testing.T) {
+	s := startSession(t, event.Command{})
+	s.send(event.Command{Type: "prompt", Text: "do it", Turn: 1})
+	s.until(event.PermissionAsked)
+	s.send(event.Command{Type: "cancel"})
+	resolved := s.until(event.RequestResolved)
+	if !strings.Contains(string(resolved.Data), `"outcome":"cancelled"`) {
+		t.Errorf("request.resolved = %s", resolved.Data)
+	}
+	done := s.until(event.TurnCompleted)
+	if !strings.Contains(string(done.Data), "cancelled") {
+		t.Errorf("turn.completed = %s", done.Data)
+	}
+	s.close()
+}
+
+func TestRunnerReportsAWithdrawnRequest(t *testing.T) {
+	s := startSession(t, event.Command{})
+	s.send(event.Command{Type: "prompt", Text: "withdraw", Turn: 1})
+	s.until(event.PermissionAsked)
+	resolved := s.until(event.RequestResolved)
+	if !strings.Contains(string(resolved.Data), `"outcome":"withdrawn"`) {
+		t.Errorf("request.resolved = %s", resolved.Data)
+	}
+	s.until(event.TurnCompleted)
+	s.close()
+}
+
+// An agent with steering gets a message while it works; the earlier prompt
+// ends and the new one carries on.
+func TestRunnerPassesAMessageToABusyAgentThatSteers(t *testing.T) {
+	t.Setenv("FAKE_STEERING", "1")
+	s := startSession(t, event.Command{})
+	started := s.until(event.SessionStarted)
+	if !strings.Contains(string(started.Data), `"steering":true`) {
+		t.Fatalf("session.started = %s", started.Data)
+	}
+	s.send(event.Command{Type: "prompt", Text: "hang", Turn: 1})
+	s.send(event.Command{Type: "prompt", Text: "more", Turn: 2})
+	first := s.until(event.TurnCompleted)
+	second := s.until(event.TurnCompleted)
+	if !strings.Contains(string(first.Data), `"turn":1`) || !strings.Contains(string(second.Data), `"turn":2`) {
+		t.Fatalf("completions %s then %s", first.Data, second.Data)
+	}
+	s.close()
+}
+
+// Without steering a message waits in the runner until the agent is done.
+func TestRunnerQueuesAMessageForAnAgentWithoutSteering(t *testing.T) {
+	s := startSession(t, event.Command{})
+	s.until(event.SessionStarted)
+	s.send(event.Command{Type: "prompt", Text: "slow", Turn: 1})
+	s.send(event.Command{Type: "prompt", Text: "more", Turn: 2})
+	s.until(event.TurnCompleted)
+	second := s.until(event.TurnCompleted)
+	evs := s.close()
+	if !strings.Contains(string(second.Data), `"turn":2`) {
+		t.Fatalf("second completion %s", second.Data)
+	}
+	for _, e := range evs {
+		if strings.Contains(string(e.Data), "overlap") {
+			t.Fatal("the agent got a prompt while it was busy")
+		}
+	}
+}
+
+func TestRunnerCancelDropsQueuedMessages(t *testing.T) {
+	s := startSession(t, event.Command{})
+	s.until(event.SessionStarted)
+	s.send(event.Command{Type: "prompt", Text: "hang", Turn: 1})
+	s.send(event.Command{Type: "prompt", Text: "more", Turn: 2})
+	s.send(event.Command{Type: "cancel"})
+	a, b := s.until(event.TurnCompleted), s.until(event.TurnCompleted)
+	got := string(a.Data) + string(b.Data)
+	if !strings.Contains(got, `"turn":1`) || !strings.Contains(got, `"turn":2`) || strings.Count(got, "cancelled") != 2 {
+		t.Fatalf("completions %s and %s", a.Data, b.Data)
+	}
+	s.close()
+}
+
+func TestRunnerTakesABaseline(t *testing.T) {
+	work := t.TempDir()
+	if err := os.WriteFile(filepath.Join(work, "a.txt"), []byte("one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := startSession(t, event.Command{Cwd: work})
+	s.until(event.SessionStarted)
+	s.close()
+	home, _ := os.UserHomeDir()
+	if _, err := os.Stat(filepath.Join(inspect.Baseline(home), "refs", "heads", "baseline")); err != nil {
+		t.Fatalf("no baseline after the first start: %v", err)
+	}
+}
+
 func TestRunnerResumesWithoutReplayingHistory(t *testing.T) {
-	s := startSession(t, event.Command{SessionID: "s1", Cwd: "/tmp"})
+	s := startSession(t, event.Command{SessionID: "s1"})
 	started := s.until(event.SessionStarted)
 	evs := s.close()
-	if got := types(evs); got != event.SessionStarted {
-		t.Fatalf("events = %s; history replayed by the agent must not be emitted again", got)
+	for _, e := range evs {
+		if e.Type == event.MessageDelta {
+			t.Fatalf("events = %s; history replayed by the agent must not be emitted again", types(evs))
+		}
 	}
 	if !strings.Contains(string(started.Data), `"resumed":true`) {
 		t.Errorf("session.started = %s", started.Data)
@@ -214,9 +491,9 @@ func TestRunnerResumesWithoutReplayingHistory(t *testing.T) {
 }
 
 func TestRunnerServesSeveralTurns(t *testing.T) {
-	s := startSession(t, event.Command{Cwd: "/tmp"})
-	for _, text := range []string{"one", "two"} {
-		s.send(event.Command{Type: "prompt", Text: text})
+	s := startSession(t, event.Command{})
+	for i, text := range []string{"one", "two"} {
+		s.send(event.Command{Type: "prompt", Text: text, Turn: i + 1})
 		s.until(event.TurnCompleted)
 	}
 	if n := strings.Count(types(s.close()), event.TurnCompleted); n != 2 {
@@ -225,7 +502,7 @@ func TestRunnerServesSeveralTurns(t *testing.T) {
 }
 
 func TestRunnerCancelsATurn(t *testing.T) {
-	s := startSession(t, event.Command{Cwd: "/tmp"})
+	s := startSession(t, event.Command{})
 	s.until(event.SessionStarted)
 	s.send(event.Command{Type: "prompt", Text: "hang"})
 	s.send(event.Command{Type: "cancel"})
@@ -238,7 +515,7 @@ func TestRunnerCancelsATurn(t *testing.T) {
 
 // Closing while a turn runs cancels the turn instead of abandoning it.
 func TestRunnerCloseDuringATurnCancelsIt(t *testing.T) {
-	s := startSession(t, event.Command{Cwd: "/tmp"})
+	s := startSession(t, event.Command{})
 	s.until(event.SessionStarted)
 	s.send(event.Command{Type: "prompt", Text: "hang"})
 	evs := s.close()

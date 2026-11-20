@@ -6,22 +6,33 @@ package server
 
 import (
 	"bufio"
+	"bytes"
 	"context"
-	_ "embed"
+	"embed"
 	"encoding/json"
+	"errors"
 	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
+	"path"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
+	"factory/internal/event"
 	"factory/internal/host"
 )
 
-//go:embed index.html
-var indexHTML []byte
+// The web interface is built from web/ into ui/dist (make ui). Without a
+// build the server still runs and says how to get one.
+//
+//go:embed all:ui
+var uiFiles embed.FS
+
+var uiFS = func() fs.FS { sub, _ := fs.Sub(uiFiles, "ui/dist"); return sub }()
 
 var runIDPattern = regexp.MustCompile(`^[0-9a-f-]{1,64}$`)
 
@@ -37,11 +48,17 @@ type Server struct {
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write(indexHTML)
-	})
+	mux.HandleFunc("GET /", serveUI)
+	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, r *http.Request) { fail(w, http.StatusNotFound, "no such endpoint") })
+	mux.HandleFunc("GET /api/agent", s.getAgent)
 	mux.HandleFunc("GET /api/runs", s.listRuns)
+	mux.HandleFunc("GET /api/runs/{id}", s.getRun)
+	mux.HandleFunc("POST /api/runs/{id}/cancel", s.cancelTurn)
+	mux.HandleFunc("POST /api/runs/{id}/requests/{req}", s.answerRequest)
+	mux.HandleFunc("PUT /api/runs/{id}/config", s.putConfig)
+	mux.HandleFunc("GET /api/runs/{id}/files", s.listFiles)
+	mux.HandleFunc("GET /api/runs/{id}/files/{path...}", s.readFile)
+	mux.HandleFunc("GET /api/runs/{id}/diff", s.diff)
 	mux.HandleFunc("POST /api/runs", s.startTurn)
 	mux.HandleFunc("POST /api/runs/{id}/turns", s.startTurn)
 	mux.HandleFunc("PATCH /api/runs/{id}", s.updateRun)
@@ -82,10 +99,11 @@ func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
 // has begun; progress comes through the event stream.
 func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Prompt      string  `json:"prompt"`
-		Owner       string  `json:"owner"`
-		IdleTimeout *string `json:"idleTimeout"`
-		Keep        *string `json:"keep"`
+		Prompt      string            `json:"prompt"`
+		Owner       string            `json:"owner"`
+		IdleTimeout *string           `json:"idleTimeout"`
+		Keep        *string           `json:"keep"`
+		Config      map[string]string `json:"config"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil || body.Prompt == "" {
 		fail(w, http.StatusBadRequest, "body must be JSON with a non-empty prompt")
@@ -93,6 +111,7 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 	}
 	o := s.Defaults
 	o.Prompt = body.Prompt
+	o.Config = body.Config
 	if id := r.PathValue("id"); id != "" {
 		if !runIDPattern.MatchString(id) {
 			fail(w, http.StatusBadRequest, "invalid run id")
@@ -356,4 +375,145 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, set)
+}
+
+func (s *Server) getAgent(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.Store.LoadCatalog())
+}
+
+func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.runID(w, r)
+	if !ok {
+		return
+	}
+	run, err := s.Store.Load(id)
+	if err != nil {
+		fail(w, http.StatusNotFound, "no such run")
+		return
+	}
+	writeJSON(w, http.StatusOK, run)
+}
+
+// cancelTurn stops what the agent is doing. The sandbox stays awake.
+func (s *Server) cancelTurn(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.runID(w, r)
+	if !ok {
+		return
+	}
+	if err := s.Manager.Cancel(id); err != nil {
+		fail(w, http.StatusConflict, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+// answerRequest settles a permission request ({"optionId"}) or a question
+// ({"action": "accept"|"decline"|"cancel", "content": {...}}). The outcome
+// arrives as request.resolved in the event stream.
+func (s *Server) answerRequest(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.runID(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		event.Answer
+		By string `json:"by"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body); err != nil {
+		fail(w, http.StatusBadRequest, "body must be JSON")
+		return
+	}
+	err := s.Manager.Answer(id, r.PathValue("req"), body.Answer, body.By)
+	switch {
+	case errors.Is(err, host.ErrNoRequest):
+		fail(w, http.StatusNotFound, err.Error())
+	case err != nil:
+		fail(w, http.StatusBadRequest, err.Error())
+	default:
+		w.WriteHeader(http.StatusAccepted)
+	}
+}
+
+// putConfig sets agent options of a run, such as {"model": "opus"}. The
+// options on offer are in the run's session.config events and in
+// GET /api/agent.
+func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.runID(w, r)
+	if !ok {
+		return
+	}
+	var body map[string]string
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body); err != nil || len(body) == 0 {
+		fail(w, http.StatusBadRequest, "body must be a JSON object of option ids and values")
+		return
+	}
+	run, err := s.Manager.SetConfig(id, body)
+	if err != nil {
+		fail(w, http.StatusConflict, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, run)
+}
+
+func (s *Server) inspect(w http.ResponseWriter, r *http.Request, args ...string) {
+	id, ok := s.runID(w, r)
+	if !ok {
+		return
+	}
+	if _, err := s.Store.Load(id); err != nil {
+		fail(w, http.StatusNotFound, "no such run")
+		return
+	}
+	out, err := s.Manager.Inspect(r.Context(), id, args...)
+	if err != nil {
+		msg := err.Error()
+		if i := strings.LastIndex(msg, "factory: "); i >= 0 {
+			msg = msg[i+len("factory: "):] // the sandbox's own message, without the docker wrapping
+		}
+		fail(w, http.StatusConflict, msg)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(out)
+}
+
+// listFiles returns the run's work tree. It works while the run sleeps.
+func (s *Server) listFiles(w http.ResponseWriter, r *http.Request) { s.inspect(w, r, "tree") }
+
+func (s *Server) readFile(w http.ResponseWriter, r *http.Request) {
+	p := r.PathValue("path")
+	if p == "" || strings.HasPrefix(p, "-") {
+		fail(w, http.StatusBadRequest, "invalid path")
+		return
+	}
+	s.inspect(w, r, "file", p)
+}
+
+// diff returns everything the run changed since its first sandbox started.
+func (s *Server) diff(w http.ResponseWriter, r *http.Request) { s.inspect(w, r, "diff") }
+
+// serveUI serves the built web interface. Paths that are not files get the
+// app itself, which routes on the client.
+func serveUI(w http.ResponseWriter, r *http.Request) {
+	ui := uiFS
+	name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+	if name == "" {
+		name = "index.html"
+	}
+	if f, err := fs.Stat(ui, name); err != nil || f.IsDir() {
+		name = "index.html"
+	}
+	b, err := fs.ReadFile(ui, name)
+	if err != nil {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = io.WriteString(w, "The web interface is not part of this build. Build it with `make ui`, then rebuild factory.\nThe API is under /api/.\n")
+		return
+	}
+	if strings.HasPrefix(name, "assets/") {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	} else {
+		w.Header().Set("Cache-Control", "no-cache")
+	}
+	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(b))
 }

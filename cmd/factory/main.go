@@ -5,6 +5,7 @@
 //	factory gc      clean up sandboxes, volumes and expired runs
 //	factory serve   run as a service: HTTP API, event streams, web page, periodic cleanup
 //	factory runner  the in-sandbox side; started by the host, not by people
+//	factory inspect the in-sandbox side of the file tree, file and diff views
 package main
 
 import (
@@ -18,11 +19,13 @@ import (
 	"os"
 	"os/signal"
 	"os/user"
+	"strings"
 	"syscall"
 	"text/tabwriter"
 	"time"
 
 	"factory/internal/host"
+	"factory/internal/inspect"
 	"factory/internal/runner"
 	"factory/internal/server"
 )
@@ -36,7 +39,7 @@ func env(key, fallback string) string {
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: factory <run|serve|ps|gc|runner> [flags]")
+		fmt.Fprintln(os.Stderr, "usage: factory <run|serve|ps|gc|runner|inspect> [flags]")
 		os.Exit(2)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -47,6 +50,8 @@ func main() {
 	switch os.Args[1] {
 	case "runner":
 		err = runner.Run(ctx, os.Stdin, os.Stdout, os.Stderr)
+	case "inspect":
+		err = inspect.Main(os.Args[2:], os.Stdout)
 	case "run":
 		err = cmdRun(ctx, store, os.Args[2:])
 	case "serve":
@@ -81,6 +86,17 @@ func cmdRun(ctx context.Context, store host.Store, args []string) error {
 	fs.DurationVar(&o.MaxRuntime, "max-runtime", 0, "hard limit for this turn (default: host setting)")
 	fs.StringVar(&o.Memory, "memory", "2g", "memory limit")
 	fs.StringVar(&o.CPUs, "cpus", "2", "cpu limit")
+	fs.Func("set", "agent option as id=value, e.g. model=opus or mode=bypassPermissions; repeatable", func(v string) error {
+		k, val, ok := strings.Cut(v, "=")
+		if !ok || k == "" {
+			return fmt.Errorf("want id=value")
+		}
+		if o.Config == nil {
+			o.Config = map[string]string{}
+		}
+		o.Config[k] = val
+		return nil
+	})
 	_ = fs.Parse(args)
 	if o.Prompt == "" {
 		return fmt.Errorf("run: --prompt is required")

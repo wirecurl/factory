@@ -33,7 +33,7 @@ func TestTurnIsRecordedWithGaplessSequence(t *testing.T) {
 	}
 	evs := readEvents(t, m.Store, run.ID)
 	want := []string{event.RunCreated, event.SandboxStarted, event.TurnStarted, event.UserMessage,
-		event.SessionStarted, event.MessageDelta, event.TurnCompleted}
+		event.SessionStarted, event.ConfigUpdated, event.Commands, event.MessageDelta, event.TurnCompleted}
 	if got := strings.Join(eventTypes(evs), " "); got != strings.Join(want, " ") {
 		t.Fatalf("events = %s\nwant     %s", got, strings.Join(want, " "))
 	}
@@ -140,23 +140,197 @@ func TestWokenSandboxWithZeroIdleStaysUntilItsNextTurn(t *testing.T) {
 	}
 }
 
-func TestSecondPromptWhileATurnRunsIsRefused(t *testing.T) {
+// A message sent while the agent works joins the work in progress instead
+// of being refused; each one is its own turn in the log.
+func TestMessageWhileATurnRunsJoinsIt(t *testing.T) {
 	m, _ := newTestManager(t, awake(DefaultSettings()))
-	run, done, err := m.Prompt(context.Background(), func() TurnOptions { o := newRun("ada"); o.Prompt = "hang"; return o }())
+	o := newRun("ada")
+	o.Prompt = "hang"
+	run, first, err := m.Prompt(context.Background(), o)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := m.Prompt(context.Background(), TurnOptions{RunID: run.ID, Prompt: "again"}); err == nil {
-		t.Fatal("a second turn was accepted while the first was running")
+	_, second, err := m.Prompt(context.Background(), TurnOptions{RunID: run.ID, Prompt: "and this"})
+	if err != nil {
+		t.Fatalf("a message during a turn was refused: %v", err)
+	}
+	if err := awaitTurn(t, second); err != nil {
+		t.Fatalf("second turn: %v", err)
+	}
+	if stored, _ := m.Store.Load(run.ID); stored.State != StateRunning || stored.Turns != 2 {
+		t.Fatalf("with the first turn still going: %+v", stored)
 	}
 
 	m.Stop(run.ID, "stopped by request")
-	if err := awaitTurn(t, done); err == nil || !strings.Contains(err.Error(), "stopped by request") {
+	if err := awaitTurn(t, first); err == nil || !strings.Contains(err.Error(), "stopped by request") {
 		t.Fatalf("stopped turn ended with %v", err)
 	}
 	stored, _ := m.Store.Load(run.ID)
 	if stored.State != StateFailed || stored.Container != "" {
 		t.Fatalf("run after a stop mid-turn = %+v", stored)
+	}
+	evs := readEvents(t, m.Store, run.ID)
+	if !strings.Contains(string(evs[len(evs)-2].Data), `"turn":1`) {
+		t.Fatalf("the turn left open is not named: %s", evs[len(evs)-2].Data)
+	}
+}
+
+func TestCancelEndsTheTurnAndKeepsTheSandbox(t *testing.T) {
+	m, _ := newTestManager(t, awake(DefaultSettings()))
+	if err := m.Cancel("nothing"); err != ErrNotBusy {
+		t.Fatalf("cancel without a sandbox = %v", err)
+	}
+	o := newRun("ada")
+	o.Prompt = "hang"
+	run, done, err := m.Prompt(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Cancel(run.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := awaitTurn(t, done); err != nil {
+		t.Fatalf("a cancelled turn is not a failure: %v", err)
+	}
+	stored, _ := m.Store.Load(run.ID)
+	if stored.State != StateIdle || stored.Container == "" {
+		t.Fatalf("after cancel: %+v", stored)
+	}
+	if err := m.Cancel(run.ID); err != ErrNotBusy {
+		t.Fatalf("cancel with nothing to do = %v", err)
+	}
+}
+
+// A run that waits for a person says so, and its runtime limit does not run
+// down meanwhile.
+func TestRunWaitsForAnAnswer(t *testing.T) {
+	m, _ := newTestManager(t, awake(DefaultSettings()))
+	o := newRun("ada")
+	o.Prompt, o.MaxRuntime = "ask", 300*time.Millisecond
+	run, done, err := m.Prompt(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the waiting state", func() bool {
+		r, _ := m.Store.Load(run.ID)
+		return r.State == StateWaiting
+	})
+	time.Sleep(400 * time.Millisecond) // longer than the turn may run
+	if err := m.Answer(run.ID, "r9", event.Answer{OptionID: "yes"}, "ada"); err != ErrNoRequest {
+		t.Fatalf("answer to an unknown request = %v", err)
+	}
+	if err := m.Answer(run.ID, "r1", event.Answer{}, "ada"); err == nil {
+		t.Fatal("an answer without an option was accepted")
+	}
+	if err := m.Answer(run.ID, "r1", event.Answer{OptionID: "yes"}, "grace"); err != nil {
+		t.Fatal(err)
+	}
+	if err := awaitTurn(t, done); err != nil {
+		t.Fatalf("turn after the answer: %v (the runtime limit ran while waiting?)", err)
+	}
+	if stored, _ := m.Store.Load(run.ID); stored.State != StateIdle {
+		t.Fatalf("state after the answer = %q", stored.State)
+	}
+	if err := m.Answer(run.ID, "r1", event.Answer{OptionID: "yes"}, "ada"); err != ErrNoRequest {
+		t.Fatalf("a second answer = %v", err)
+	}
+	evs := readEvents(t, m.Store, run.ID)
+	if types := strings.Join(eventTypes(evs), " "); !strings.Contains(types, event.PermissionAsked+" "+event.RequestResolved+" "+event.TurnCompleted) {
+		t.Fatalf("events = %s", types)
+	}
+}
+
+func TestOpenRequestsAreWithdrawnWhenTheSandboxEnds(t *testing.T) {
+	m, _ := newTestManager(t, awake(DefaultSettings()))
+	o := newRun("ada")
+	o.Prompt = "ask"
+	run, done, err := m.Prompt(context.Background(), o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the waiting state", func() bool { r, _ := m.Store.Load(run.ID); return r.State == StateWaiting })
+	m.Stop(run.ID, "stopped by request")
+	if err := awaitTurn(t, done); err == nil {
+		t.Fatal("the turn did not fail")
+	}
+	evs := readEvents(t, m.Store, run.ID)
+	found := false
+	for _, e := range evs {
+		found = found || e.Type == event.RequestResolved && strings.Contains(string(e.Data), "withdrawn")
+	}
+	if !found {
+		t.Fatalf("no withdrawal in %s", eventTypes(evs))
+	}
+}
+
+// Options chosen for a run are stored, follow what the agent reports, and
+// go to every new sandbox.
+func TestRunOptionsAreKeptAndReapplied(t *testing.T) {
+	m, _ := newTestManager(t, DefaultSettings()) // sleeps after the idle timeout; Stop forces it
+	o := newRun("ada")
+	o.Config = map[string]string{"model": "b"}
+	run, err := prompt(t, m, o, "hello")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run.Config["model"] != "b" {
+		t.Fatalf("config of the new run = %v", run.Config)
+	}
+	updated, err := m.SetConfig(run.ID, map[string]string{"model": "c", "mode": "plan"})
+	if err != nil || updated.Config["model"] != "c" {
+		t.Fatalf("SetConfig = %+v, %v", updated.Config, err)
+	}
+	m.Stop(run.ID, "sleep")
+	if _, err := m.SetConfig(run.ID, map[string]string{"mode": ""}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := prompt(t, m, TurnOptions{RunID: run.ID}, "again"); err != nil {
+		t.Fatal(err)
+	}
+	stored, _ := m.Store.Load(run.ID)
+	if stored.Config["model"] != "c" || stored.Config["mode"] != "" {
+		t.Fatalf("config after a new sandbox = %v", stored.Config)
+	}
+	evs := readEvents(t, m.Store, run.ID)
+	last := ""
+	for _, e := range evs {
+		if e.Type == event.ConfigUpdated {
+			last = string(e.Data)
+		}
+	}
+	if !strings.Contains(last, `"currentValue":"c"`) {
+		t.Fatalf("the new sandbox did not get the model: %s", last)
+	}
+	cat := m.Store.LoadCatalog()
+	if cat.Agent.Name != "fake" || len(cat.Options) != 2 || len(cat.Commands) != 1 {
+		t.Fatalf("catalog = %+v", cat)
+	}
+}
+
+func TestInspectUsesTheLiveSandboxOrAHelper(t *testing.T) {
+	m, f := newTestManager(t, awake(DefaultSettings()))
+	run, err := prompt(t, m, newRun("ada"), "hello")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Inspect(context.Background(), run.ID, "tree"); err != nil {
+		t.Fatal(err)
+	}
+	m.Stop(run.ID, "sleep")
+	if _, err := m.Inspect(context.Background(), run.ID, "file", "a.txt"); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	calls := append([]string(nil), f.inspected...)
+	f.mu.Unlock()
+	if len(calls) != 2 || !strings.HasPrefix(calls[0], "exec factory-"+run.ID) {
+		t.Fatalf("calls = %q", calls)
+	}
+	helper := calls[1]
+	for _, want := range []string{"run --rm --network none", run.WorkVolume + ":/work:ro", run.HomeVolume + ":/home/node:ro", LabelManaged + "=true", "inspect file a.txt"} {
+		if !strings.Contains(helper, want) {
+			t.Errorf("helper %q lacks %q", helper, want)
+		}
 	}
 }
 

@@ -63,8 +63,17 @@ func TestTranslateOtherUpdates(t *testing.T) {
 	if evs := update(t, `{"sessionUpdate":"session_info_update","title":"Fix login"}`); len(evs) != 1 || evs[0].Type != event.SessionInfo {
 		t.Errorf("session info -> %+v", evs)
 	}
-	if evs := update(t, `{"sessionUpdate":"available_commands_update","availableCommands":[]}`); len(evs) != 0 {
-		t.Errorf("command list should be dropped, got %+v", evs)
+	if evs := update(t, `{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"review","description":"Review","input":null}]}`); len(evs) != 1 || evs[0].Type != event.Commands || string(evs[0].Data) != `{"commands":[{"name":"review","description":"Review"}]}` {
+		t.Errorf("command list -> %+v", evs)
+	}
+	plan := update(t, `{"sessionUpdate":"plan","entries":[{"content":"Write tests","priority":"high","status":"in_progress"}]}`)
+	if len(plan) != 1 || plan[0].Type != event.Plan || string(plan[0].Data) != `{"entries":[{"content":"Write tests","priority":"high","status":"in_progress"}]}` {
+		t.Errorf("plan -> %+v", plan)
+	}
+	for _, kind := range []string{"config_option_update", "current_mode_update", "user_message_chunk"} {
+		if evs := update(t, `{"sessionUpdate":"`+kind+`"}`); len(evs) != 0 {
+			t.Errorf("%s should be handled elsewhere or dropped, got %+v", kind, evs)
+		}
 	}
 	// Updates this version does not know are passed on, not lost.
 	if evs := update(t, `{"sessionUpdate":"something_new","x":1}`); len(evs) != 1 || evs[0].Type != event.Unknown {

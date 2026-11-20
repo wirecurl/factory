@@ -1,0 +1,2 @@
+The web interface is built from web/ into dist/ here (make ui) and embedded
+into the binary. dist/ is not in Git.

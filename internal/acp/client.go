@@ -34,7 +34,9 @@ type Client struct {
 	// OnNotify receives notifications in the order the agent sent them.
 	OnNotify func(method string, params json.RawMessage)
 	// OnRequest answers requests from the agent. It runs in its own goroutine.
-	OnRequest func(method string, params json.RawMessage) (any, *RPCError)
+	// ctx ends when the agent withdraws the request ($/cancel_request) or the
+	// agent process exits.
+	OnRequest func(ctx context.Context, method string, params json.RawMessage) (any, *RPCError)
 
 	cmd     *exec.Cmd
 	stdin   io.WriteCloser
@@ -43,6 +45,7 @@ type Client struct {
 	mu      sync.Mutex
 	nextID  int64
 	pending map[int64]chan message
+	inbound map[string]context.CancelFunc // requests from the agent, by raw id
 	closed  error
 	done    chan struct{}
 }
@@ -65,7 +68,8 @@ func Start(ctx context.Context, argv []string, stderr io.Writer) (*Client, error
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("acp: start %s: %w", argv[0], err)
 	}
-	c := &Client{cmd: cmd, stdin: stdin, pending: map[int64]chan message{}, done: make(chan struct{})}
+	c := &Client{cmd: cmd, stdin: stdin, pending: map[int64]chan message{},
+		inbound: map[string]context.CancelFunc{}, done: make(chan struct{})}
 	go c.readLoop(stdout)
 	return c, nil
 }
@@ -101,6 +105,10 @@ func (c *Client) readLoop(r io.Reader) {
 		ch <- message{Error: &RPCError{Code: -1, Message: loopErr.Error()}}
 		delete(c.pending, id)
 	}
+	for id, cancel := range c.inbound {
+		cancel()
+		delete(c.inbound, id)
+	}
 	c.mu.Unlock()
 	close(c.done)
 }
@@ -120,12 +128,27 @@ func (c *Client) dispatch(m message) {
 			ch <- m
 		}
 	case m.ID != nil:
+		key := string(*m.ID)
+		ctx, cancel := context.WithCancel(context.Background())
+		c.mu.Lock()
+		if c.closed != nil {
+			cancel()
+		} else {
+			c.inbound[key] = cancel
+		}
+		c.mu.Unlock()
 		go func() {
+			defer func() {
+				c.mu.Lock()
+				delete(c.inbound, key)
+				c.mu.Unlock()
+				cancel()
+			}()
 			reply := message{JSONRPC: "2.0", ID: m.ID}
 			var result any
 			var rpcErr *RPCError
 			if c.OnRequest != nil {
-				result, rpcErr = c.OnRequest(m.Method, m.Params)
+				result, rpcErr = c.OnRequest(ctx, m.Method, m.Params)
 			} else {
 				rpcErr = &RPCError{Code: -32601, Message: "method not supported"}
 			}
@@ -137,6 +160,18 @@ func (c *Client) dispatch(m message) {
 			}
 			_ = c.write(reply)
 		}()
+	case m.Method == "$/cancel_request":
+		var p struct {
+			RequestID json.RawMessage `json:"requestId"`
+		}
+		if json.Unmarshal(m.Params, &p) == nil {
+			c.mu.Lock()
+			cancel := c.inbound[string(p.RequestID)]
+			c.mu.Unlock()
+			if cancel != nil {
+				cancel()
+			}
+		}
 	default:
 		if c.OnNotify != nil {
 			c.OnNotify(m.Method, m.Params)

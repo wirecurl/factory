@@ -25,6 +25,11 @@ const (
 	Usage           = "usage"
 	Limits          = "limits"
 	PermissionAsked = "permission.requested"
+	QuestionAsked   = "question.requested"
+	RequestResolved = "request.resolved"
+	ConfigUpdated   = "session.config"
+	ConfigFailed    = "config.failed"
+	Commands        = "agent.commands"
 	TurnCompleted   = "turn.completed"
 	TurnFailed      = "turn.failed"
 	Unknown         = "agent.unknown"
@@ -77,11 +82,91 @@ type Tool struct {
 	Input  json.RawMessage `json:"input,omitempty"`
 }
 
+// ConfigOption is one setting the agent offers for a session, such as the
+// model, the reasoning effort or the permission mode.
+type ConfigOption struct {
+	ID          string         `json:"id"`
+	Name        string         `json:"name"`
+	Description string         `json:"description,omitempty"`
+	Category    string         `json:"category,omitempty"` // model, thought_level, mode, ...
+	Type        string         `json:"type"`
+	Value       string         `json:"currentValue"`
+	Choices     []ConfigChoice `json:"options,omitempty"`
+}
+
+type ConfigChoice struct {
+	Value       string `json:"value"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+}
+
+// Config is the payload of session.config: every option with its current
+// value.
+type Config struct {
+	Options []ConfigOption `json:"options"`
+}
+
+// AgentCommand is a slash command the agent accepts at the start of a
+// prompt, such as /review.
+type AgentCommand struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Hint        string `json:"hint,omitempty"`
+}
+
+// PermissionOption is one possible answer to a permission request.
+type PermissionOption struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Kind string `json:"kind"` // allow_once, allow_always, reject_once, reject_always
+}
+
+// Permission is the payload of permission.requested: the agent wants to use
+// a tool and waits until a person picks one of the options.
+type Permission struct {
+	ID      string             `json:"id"`
+	Tool    Tool               `json:"tool"`
+	Options []PermissionOption `json:"options"`
+}
+
+// Question is the payload of question.requested: the agent asks a person to
+// fill in a form. Schema is a flat JSON Schema object; each property is one
+// field.
+type Question struct {
+	ID      string          `json:"id"`
+	ToolID  string          `json:"toolId,omitempty"`
+	Message string          `json:"message"`
+	Schema  json.RawMessage `json:"schema"`
+}
+
+// Answer settles a permission request (OptionID) or a question (Action and
+// Content). Action is accept, decline or cancel.
+type Answer struct {
+	OptionID string          `json:"optionId,omitempty"`
+	Action   string          `json:"action,omitempty"`
+	Content  json.RawMessage `json:"content,omitempty"`
+}
+
+// Resolved is the payload of request.resolved. Outcome is answered,
+// cancelled (the turn was cancelled) or withdrawn (the agent no longer needs
+// the answer, or the sandbox ended).
+type Resolved struct {
+	ID      string  `json:"id"`
+	Outcome string  `json:"outcome"`
+	By      string  `json:"by,omitempty"`
+	Answer  *Answer `json:"answer,omitempty"`
+}
+
 // Command is what the host sends to the runner on stdin, one JSON per line.
 type Command struct {
-	Type      string   `json:"type"` // start, prompt, cancel, close
-	SessionID string   `json:"sessionId,omitempty"`
-	Cwd       string   `json:"cwd,omitempty"`
-	Agent     []string `json:"agent,omitempty"`
-	Text      string   `json:"text,omitempty"`
+	Type      string            `json:"type"` // start, prompt, cancel, answer, config, close
+	SessionID string            `json:"sessionId,omitempty"`
+	Cwd       string            `json:"cwd,omitempty"`
+	Agent     []string          `json:"agent,omitempty"`
+	Text      string            `json:"text,omitempty"`
+	Turn      int               `json:"turn,omitempty"`      // prompt: echoed back in turn.completed or turn.failed
+	Config    map[string]string `json:"config,omitempty"`    // start, config: option id to value
+	RequestID string            `json:"requestId,omitempty"` // answer
+	Answer    *Answer           `json:"answer,omitempty"`    // answer
+	By        string            `json:"by,omitempty"`        // answer: the person who answered
 }
