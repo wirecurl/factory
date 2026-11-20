@@ -1,0 +1,77 @@
+# Runs and conversations
+
+## Starting a run
+
+On **Home**, write what you want in the composer and press Enter. Shift+Enter makes a new line.
+
+- **Pictures**: paste them from the clipboard, drop them on the page, or pick them with the plus button. Up to ten per message; large ones are scaled down before sending. Useful for screenshots of bugs or designs.
+- **Profile and options**: the button next to the plus shows the profile the run starts from and its model, for example "Builder · Default model". Behind it you choose:
+  - the **profile** (see [Agent profiles](./profiles)),
+  - **model**, **effort**, **mode** and any other option the agent offers, on top of the profile,
+  - the **advisor** for this run, when there are advisor profiles,
+  - the **machine**, when there is more than one host; "Any machine" picks the least busy one.
+
+When no credential is connected yet, Home says so and runs cannot start.
+
+## Modes
+
+The mode decides when the agent asks before acting. Factory names them by what they do:
+
+| Mode | The agent… |
+|---|---|
+| Asks first | asks before changing files or running commands that change things |
+| Edits freely | edits files without asking, asks before other actions |
+| Plans only | reads and plans, and asks before leaving the plan to make changes |
+| Asks when risky | decides on its own for safe actions and asks for risky ones |
+| Never asks | acts without asking |
+
+Rules in a profile's rights apply in every mode: what is denied stays denied, also in "Never asks". Factory never answers a request in a person's place.
+
+## Following the work
+
+The conversation shows, in order:
+
+- your messages, with their pictures;
+- the agent's answers, as they are written;
+- its thinking, collapsed to one line ("Thought for 8 seconds"), which you can open;
+- tool calls, grouped: reading files, editing, running commands, searching. A running call shows its command; opening a row shows input and output or the diff;
+- the agent's plan with its steps, updated as it goes;
+- lines for sandbox events: started (and with which instructions, skills, helpers and rules), woke up, went to sleep and why;
+- at the end of each turn: how long it took, tokens, context used and cost.
+
+## Answering the agent
+
+When the agent asks for permission or has a question, the run's state becomes **waiting**, the run appears under "Needs you" in the sidebar and on Home, and a card docks above the composer:
+
+- **Permission**: what the agent wants to do in plain words, the exact command, and the options the agent offers, such as "Allow once", "Always allow …" and "Deny".
+- **Question**: a form with the agent's choices or fields. You can also reply in your own words.
+
+You can answer from Home too, without opening the run.
+
+## Steering and stopping
+
+- Send a message while the agent works to steer it: it joins the turn in progress.
+- **Stop** ends what the agent is doing right now. The sandbox stays awake and the run goes on with your next message.
+- `/` in the composer lists the agent's commands.
+
+## Changing options during a run
+
+The picker in the composer changes model, effort, mode and other options for the run. The choice is kept with the run and applied again whenever a new sandbox starts.
+
+## The sandbox menu
+
+The button at the top right of a run ("Sandbox on factory-test · sleeps in 12:34") opens the sandbox menu:
+
+- the machine and isolation level (gVisor or runc), the profile and credential,
+- **Stay awake**: how long the sandbox waits after a turn before it sleeps: as set for all hosts, right away, 5 or 15 minutes, 1 hour, or until you put it to sleep,
+- **Keep work**: how long the work state stays after the last turn (1, 7 or 30 days, or the run's own value),
+- **Advisor**: whether an advisor reads along in this run, and which,
+- **Sleep now**, **Wake** (start a sandbox without a task, for example to use a preview), **Delete run** (removes the work state now; the conversation stays).
+
+## The Runs page
+
+**Runs** lists every run, grouped by what it needs: Needs you, Working, Resting, Ended. Each row says in plain words what is happening, on which machine, who started it and when. Search and filter at the top.
+
+## Through the API
+
+Everything above is available through the [HTTP API](/reference/api). A run started there behaves the same; the interface shows it like any other.

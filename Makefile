@@ -1,7 +1,7 @@
 # Build the web interface, then the binary that embeds it. The web build
 # needs Node; without it, the binary serves only the API.
 
-.PHONY: all ui factory test clean
+.PHONY: all ui factory test docs clean
 
 all: ui factory
 
@@ -17,5 +17,9 @@ test:
 	go vet ./...
 	go test -race ./...
 
+# The documentation website, as static HTML in docs/.vitepress/dist.
+docs:
+	cd docs && npm install --no-audit --no-fund && npm run build
+
 clean:
-	rm -rf bin internal/server/ui/dist
+	rm -rf bin internal/server/ui/dist docs/.vitepress/dist docs/.vitepress/cache

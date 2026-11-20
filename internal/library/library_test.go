@@ -1,6 +1,7 @@
 package library
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -122,6 +123,22 @@ func TestUntouchedShippedEntriesFollowFactory(t *testing.T) {
 		case "reviewer":
 			if h.Body != "changed here" || !h.Changed {
 				t.Fatalf("a changed helper was overwritten: %+v", h)
+			}
+		}
+	}
+}
+
+// The documentation lists the starter set; this keeps it from falling behind.
+func TestStarterSetIsDocumented(t *testing.T) {
+	doc, err := os.ReadFile("../../docs/reference/starter-set.md")
+	if err != nil {
+		t.Skip("documentation not found:", err)
+	}
+	for _, kind := range []string{"profiles", "skills", "helpers"} {
+		for _, s := range ShippedFiles(kind) {
+			name := s.Fields["name"]
+			if !strings.Contains(string(doc), name) {
+				t.Errorf("docs/reference/starter-set.md does not mention the shipped %s %q", strings.TrimSuffix(kind, "s"), name)
 			}
 		}
 	}

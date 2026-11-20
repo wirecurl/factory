@@ -1,0 +1,155 @@
+# HTTP API
+
+The web interface uses only this API. It is served by `factory serve` on `--addr` (default `127.0.0.1:8080`). There is no authentication yet.
+
+Requests and answers are JSON. Errors are `{"error": "message"}` with a status: 400 for a bad request, 404 for something that does not exist, 409 when the action does not fit the current state, 503 when the run's host is not connected.
+
+## Runs
+
+| Request | What it does |
+|---|---|
+| `GET /api/runs` | All runs, newest first. |
+| `GET /api/runs/{id}` | One run. |
+| `POST /api/runs` | Starts a run. Answers once the turn has begun. |
+| `POST /api/runs/{id}/turns` | Sends a message. While the agent works, it joins the turn in progress. |
+| `POST /api/runs/{id}/cancel` | Stops what the agent is doing; the sandbox stays awake. |
+| `POST /api/runs/{id}/requests/{req}` | Answers a permission request or a question. |
+| `PUT /api/runs/{id}/config` | Sets agent options, such as `{"model": "opus"}`. Kept with the run. |
+| `PATCH /api/runs/{id}` | Changes the run's idle timeout, retention or roles. |
+| `POST /api/runs/{id}/sandbox` | Wakes the run: starts a sandbox without a task. |
+| `DELETE /api/runs/{id}/sandbox` | Puts the run to sleep now. |
+| `DELETE /api/runs/{id}` | Removes the run's work state now; record and event log stay. |
+| `GET /api/runs/{id}/events` | The event log as server-sent events, then live. Resume with `?after=<seq>` or `Last-Event-ID`. |
+| `GET /api/runs/{id}/files` | The tree of `/work`. Also while the run sleeps. |
+| `GET /api/runs/{id}/files/{path}` | One file. |
+| `GET /api/runs/{id}/diff` | Everything the run changed since its first sandbox started. |
+| `GET /api/runs/{id}/attachments/{name}` | A picture sent to the run, as named in its `user.message` event. |
+
+### Starting a run
+
+```json
+POST /api/runs
+{
+  "prompt": "Add a dark mode toggle to the settings page",
+  "owner": "alex",
+  "profile": "p-…",
+  "credential": "c-…",
+  "roles": { "advisor": "p-…" },
+  "config": { "model": "opus", "effort": "high" },
+  "host": "h-…",
+  "idleTimeout": "0s",
+  "keep": "30d",
+  "images": [{ "name": "screen.png", "mimeType": "image/png", "data": "<base64>" }]
+}
+```
+
+Only `prompt` (or `images`) and `owner` are needed.
+
+- `profile`: the profile to start from; default the default worker. `config` goes on top of its options.
+- `credential`: another credential than the profile's.
+- `roles`: per role a profile id, or `""` for none. Roles not named follow their default setting.
+- `host`: a host id or name; default the connected host with the fewest sandboxes.
+- `idleTimeout`: `0s`, a duration, `never` or `default`. `keep`: a duration.
+- `images`: up to 10, PNG, JPEG, GIF or WebP, up to 5 MB each. `data` may also be a `data:` URL.
+
+### Answering a request
+
+A permission request lists options in its event; answer with one of them:
+
+```json
+POST /api/runs/{id}/requests/{req}
+{ "optionId": "allow_once", "by": "alex" }
+```
+
+A question has a form schema; answer with an action and, on accept, the content:
+
+```json
+{ "action": "accept", "content": { "choice": "inline" }, "by": "alex" }
+```
+
+`action` is `accept`, `decline` or `cancel`.
+
+### Changing a run
+
+```json
+PATCH /api/runs/{id}
+{ "idleTimeout": "15m", "keep": "7d", "roles": { "advisor": "" } }
+```
+
+All fields are optional. `idleTimeout: "default"` goes back to the host setting. In `roles`, a profile id turns a role on, `""` turns it off, and roles not named stay.
+
+## Agent and settings
+
+| Request | What it does |
+|---|---|
+| `GET /api/agent` | What the hosts last learned about the agent: its options (models, effort, modes), commands and limits. |
+| `GET /api/settings`, `PUT /api/settings` | Lifetime defaults for all hosts: `idleTimeout`, `maxLifetime`, `maxTurnRuntime`, `keep`. |
+| `POST /api/gc` | Cleanup on every host; `?dryRun=1` only reports. |
+
+## Hosts and server
+
+| Request | What it does |
+|---|---|
+| `GET /api/hosts` | Every host with its connections, mirroring state and machine report. |
+| `GET /api/hosts/stream` | The same as server-sent events, every second, with the latest connection log. |
+| `GET /api/hosts/log?host=` | Connection log. |
+| `GET /api/hosts/tokens` | Open join tokens. |
+| `POST /api/hosts/tokens` | `{"name"}`: a join token and the command that uses it. |
+| `DELETE /api/hosts/tokens/{hash}` | Revokes a join token. |
+| `DELETE /api/hosts/{id}` | Revokes a host. |
+| `GET /api/server` | The server's setup: version, addresses, fingerprint, and what can be changed. |
+| `PUT /api/server/config` | `{"linkPublic", "previewDomain", "previewScheme"}`: changes take effect at once. |
+
+## Credentials
+
+| Request | What it does |
+|---|---|
+| `GET /api/credentials` | The kinds of credential and every credential's metadata. Never the secret. |
+| `POST /api/credentials` | `{"name", "kind", "secret"}`: stores a credential and checks it. `kind` is `claude-subscription` or `anthropic-api-key`. |
+| `PATCH /api/credentials/{id}` | `{"name"}` renames; `{"default": true}` makes it the provider's default. |
+| `POST /api/credentials/{id}/check` | Checks it with the provider again. |
+| `DELETE /api/credentials/{id}` | Forgets it. |
+
+## Network
+
+| Request | What it does |
+|---|---|
+| `GET /api/egress?run=&limit=` | The policy, the default list, the latest traffic (newest first) and totals. |
+| `PUT /api/egress/policy` | `{"open": false, "allow": ["github.com", "*.npmjs.org"]}`. |
+
+## Profiles and library
+
+| Request | What it does |
+|---|---|
+| `GET /api/profiles` | Every profile, the agents a profile can name, and whether each optional role joins new runs. |
+| `POST /api/profiles`, `PUT /api/profiles/{id}` | Creates or replaces a profile. |
+| `DELETE /api/profiles/{id}` | Deletes one; the last worker profile stays. |
+| `POST /api/profiles/{id}/reset` | Puts a shipped profile back as Factory ships it. |
+| `PUT /api/profiles/roles/{role}` | `{"on": true}`: whether the role joins new runs. |
+| `GET /api/library` | Skills, helpers and each role's standing instructions. |
+| `POST /api/library/skills`, `PUT /api/library/skills/{id}` | Creates or changes a skill. |
+| `POST /api/library/helpers`, `PUT /api/library/helpers/{id}` | Creates or changes a helper. |
+| `POST /api/library/{id}/reset` | Puts a shipped skill or helper back. |
+| `DELETE /api/library/{id}` | Deletes a skill or helper. |
+| `PUT /api/library/roles/{role}` | `{"text"}` changes a role's standing instructions; `{"reset": true}` restores Factory's. |
+
+A profile looks like this:
+
+```json
+{
+  "name": "Frontend worker",
+  "role": "worker",
+  "agent": "claude-code",
+  "config": { "model": "opus", "effort": "high", "mode": "auto" },
+  "credential": "",
+  "default": false,
+  "instructions": "Use the design system in packages/ui.",
+  "skills": ["s-…"],
+  "helpers": ["h-…"],
+  "allow": ["Bash(npm test:*)"],
+  "deny": ["Bash(git push:*)"],
+  "onlyTheseRules": false
+}
+```
+
+Advisor profiles also have `cadence` (`turn` or `end`) and `strictness` (`relaxed`, `normal`, `strict`).

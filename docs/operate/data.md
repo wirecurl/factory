@@ -1,0 +1,45 @@
+# Data, backups, upgrades
+
+## Where data lives
+
+Everything is under the state directory, `/var/lib/factory` by default (`FACTORY_STATE`).
+
+On the server:
+
+| Path | Content |
+|---|---|
+| `central/runs/<id>/` | every run's record (`run.json`), full event log (`events.jsonl`) and attachments, mirrored from the hosts |
+| `central/fleet/` | the certificate authority (`ca/`), hosts (`hosts.json`) and join tokens |
+| `central/vault/credentials.json` | stored credentials, encrypted |
+| `central/profiles.json` | agent profiles and role settings |
+| `central/library.json` | skills, helpers, changed role texts |
+| `central/server.json` | settings changed in the interface: join address, preview domain, network rules |
+| `central/settings.json` | lifetime defaults |
+| `vault.key` | the key for stored credentials; outside `central/` on purpose |
+
+On every host (the server's own host uses the same directory):
+
+| Path | Content |
+|---|---|
+| `runs/<id>/` | the run's record, event log, runner log, and the agent's managed files for the current sandbox |
+| `link/` (joined hosts) or `link-local/` (the server's own) | the host's key, certificate and the server's authority |
+| `settings.json`, `agent.json` | the lifetime defaults the server sent, and what the host learned about its agent |
+
+A run's work itself is in Docker volumes named `factory-<run>-work` and `factory-<run>-home`.
+
+## Backups
+
+Back up the server's `central/` directory. Keep `vault.key` **separately**: with both, someone can read your credentials; without the key, a backup of `central/` contains no usable secret. If the key is lost, the stored credentials cannot be read and the server refuses to start until you restore it or remove `central/vault/`.
+
+Work in progress lives in the hosts' volumes and is not part of that backup. Push work you want to keep to a repository.
+
+## Upgrades
+
+1. Build or download the new binary.
+2. On the server: replace `/usr/local/bin/factory` and restart the service. Sandboxes on the server's own host stop; their runs continue with the next message.
+3. On each host: replace the binary and restart `factory-host`.
+4. Rebuild the sandbox image if `sandbox/Dockerfile` changed.
+
+Hosts and server should run the same version. The host page shows each host's version.
+
+Shipped profiles, skills, helpers and role texts that nobody changed take the new version's texts on the server's next start.

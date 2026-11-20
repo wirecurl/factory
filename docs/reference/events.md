@@ -1,0 +1,58 @@
+# Events
+
+Every run has an event log: one JSON object per event, in order, never changed afterwards.
+
+```json
+{ "seq": 42, "time": "2026-11-20T09:15:02.31Z", "run": "20261120-091500-a1b2c3", "type": "tool.started", "data": { … } }
+```
+
+`seq` counts from 0 without gaps. Read the log with `GET /api/runs/{id}/events` (server-sent events, resumable with `?after=<seq>`), or from `events.jsonl` in the run's directory.
+
+## Run and sandbox
+
+| Type | When | Data |
+|---|---|---|
+| `run.created` | The run was made. | `owner`, `image` |
+| `sandbox.started` | A sandbox started for the run. | `container`, `runtime`, `resumed`, `kit` (what the profile gave the agent: `instructions`, `rules`, `skills`, `helpers`) |
+| `sandbox.stopped` | The sandbox ended. | `reason`, the run's `state` afterwards, `expiresAt` |
+| `session.started` | The agent's session is ready. | `sessionId`, `resumed`, `steering` (whether messages can join a turn), `agent` (`name`, `version`) |
+| `session.info` | The agent named the session. | `title` |
+| `session.config` | The agent's options and their current values. | `options` |
+| `config.failed` | An option could not be set. | `id`, `value`, `message` |
+| `agent.commands` | The agent's slash commands. | `commands` |
+| `preview.ports` | Ports listening in the sandbox changed. | `ports`: `port`, `url` |
+
+## Turns and messages
+
+| Type | When | Data |
+|---|---|---|
+| `turn.started` | A turn began. | `turn`, `joins` (true if it joined a turn in progress) |
+| `user.message` | A person's message. | `text`, `owner`, `turn`, `images` (attachments: `id`, `mimeType`, `name`, `size`) |
+| `agent.message.delta` | A piece of the agent's answer. | `text` |
+| `agent.thought.delta` | A piece of the agent's thinking. | `text` |
+| `agent.plan` | The agent's plan, whole, each time it changes. | `entries`: `content`, `priority`, `status` |
+| `turn.completed` | The turn ended. | `turn`, `stopReason` (such as `end_turn` or `cancelled`), and usage as reported by the agent |
+| `turn.failed` | The turn ended with an error. | `turn`, `message` |
+
+## Tools
+
+| Type | When | Data |
+|---|---|---|
+| `tool.started` | The agent called a tool. | `id`, `title`, `kind` (read, edit, execute, search, fetch, think, …), `status`, `input` |
+| `tool.updated` | Its status or output changed. | `id`, `status` (`in_progress`, `completed`, `failed`), `output`, `diffs` (`path`, `oldText`, `newText`) |
+
+## Requests
+
+| Type | When | Data |
+|---|---|---|
+| `permission.requested` | The agent asks before acting. | `id`, `tool`, `options` (`id`, `name`, `kind`: `allow_once`, `allow_always`, `reject_once`, `reject_always`) |
+| `question.requested` | The agent asks a question. | `id`, `message`, `schema` (a JSON schema of the form) |
+| `request.resolved` | A request was settled. | `id`, `outcome` (`answered`, `cancelled`, `withdrawn`), `by`, `answer` |
+
+## Usage
+
+| Type | When | Data |
+|---|---|---|
+| `usage` | The agent reported tokens, context and cost. | as reported by the agent |
+| `limits` | The agent reported its subscription limits. | status, windows with utilization and reset time |
+| `agent.unknown` | Something the agent sent that Factory does not know yet. | the original message |
