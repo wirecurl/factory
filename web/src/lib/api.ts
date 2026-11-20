@@ -390,6 +390,34 @@ export interface DomainsCheck {
   token?: { ok: boolean; zone?: string; text: string }
 }
 
+export interface ImageInfo {
+  name: string
+  id?: string
+  size?: number
+  created?: string
+}
+
+export interface ImageSync {
+  image: string
+  id?: string
+  want?: string
+  state: "ok" | "loading" | "failed" | "checking"
+  error?: string
+  bytes?: number
+  size?: number
+  checked?: string
+}
+
+export interface ImagesView {
+  server: {
+    image: ImageInfo
+    present: boolean
+    dockerfile: string
+    build: { running: boolean; log: string[]; error?: string; started?: string; finished?: string }
+  }
+  hosts: { id: string; name: string; connected: boolean; sync?: ImageSync }[]
+}
+
 export type UserRole = "admin" | "member"
 
 export interface PasskeyView {
@@ -666,6 +694,9 @@ export const api = {
   removeInvite: (hash: string) => call<void>("DELETE", `/api/users/invites/${hash}`),
   setUserRole: (id: string, role: UserRole) => call<UserView>("PATCH", `/api/users/${encodeURIComponent(id)}`, { role }),
   removeUser: (id: string) => call<void>("DELETE", `/api/users/${encodeURIComponent(id)}`),
+  images: () => call<ImagesView>("GET", "/api/images"),
+  buildImage: () => call<ImagesView>("POST", "/api/images/build"),
+  syncHostImage: (id: string) => call<void>("POST", `/api/hosts/${encodeURIComponent(id)}/image`),
   domains: () => call<DomainsView>("GET", "/api/domains"),
   saveDomains: (d: DomainsRequest) => call<DomainsView>("PUT", "/api/domains", d),
   checkDomains: () => call<DomainsCheck>("POST", "/api/domains/check"),

@@ -38,7 +38,7 @@ Work in progress lives in the hosts' volumes and is not part of that backup. Pus
 1. Build or download the new binary.
 2. On the server: replace `/usr/local/bin/factory` and restart the service. Sandboxes on the server's own host stop; their runs continue with the next message.
 3. On each host: replace the binary and restart `factory-host`.
-4. Rebuild the sandbox image if `sandbox/Dockerfile` changed.
+4. If `sandbox/Dockerfile` changed, rebuild the image in Settings → Sandbox image; hosts load the new one by themselves.
 
 Hosts and server should run the same version. The host page shows each host's version.
 

@@ -4,7 +4,7 @@ A host is a machine that runs sandboxes for the server. **Settings → Hosts** l
 
 ## Adding a host
 
-1. Prepare the machine: Linux, Docker, optionally gVisor, and the [sandbox image](./install.md#sandbox-image).
+1. Prepare the machine: Linux, Docker, optionally gVisor. The [sandbox image](./install.md#sandbox-image) comes from the server by itself.
 2. In **Settings → Hosts**, choose **Add host** and give it a name.
 3. Run the command shown on the new machine. It looks like this:
 
@@ -49,6 +49,6 @@ Events reach the server through a sync stream: when the control connection comes
 
 Containers, volumes and networks carry the id of the host that made them. Cleanup on one host never touches another's objects.
 
-## Not yet
+## The sandbox image
 
-New hosts do not get the sandbox image automatically; build or load it on each host.
+A new host loads the sandbox image from the server over its own connection, and checks every ten minutes that it still has the server's. See **Settings → Sandbox image** for each host's state.

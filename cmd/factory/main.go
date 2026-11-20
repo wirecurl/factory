@@ -35,6 +35,7 @@ import (
 	"factory/internal/event"
 	"factory/internal/fleet"
 	"factory/internal/host"
+	"factory/internal/images"
 	"factory/internal/inspect"
 	"factory/internal/library"
 	"factory/internal/link"
@@ -42,6 +43,7 @@ import (
 	"factory/internal/runner"
 	"factory/internal/server"
 	"factory/internal/vault"
+	"factory/sandbox"
 )
 
 func env(key, fallback string) string {
@@ -367,7 +369,16 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 			return run.Host, run.Credential, true
 		},
 	}
-	fl.Hub.Egress = exit
+	// Hosts fetch the sandbox image on their egress connection; requests
+	// from sandboxes carry their run and go to the exit.
+	imgs := &images.Server{Name: d.Image, Dockerfile: sandbox.Dockerfile}
+	fl.Hub.Egress = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, images.Path) && r.Header.Get(egress.HeaderRun) == "" {
+			imgs.ServeHTTP(w, r)
+			return
+		}
+		exit.ServeHTTP(w, r)
+	})
 	go func() { _ = fl.Hub.Serve(ln) }()
 
 	// Factory's own HTTPS: certificates for the interface's domain and the
@@ -431,7 +442,7 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 		}
 	}
 	srv := &server.Server{Fleet: fl, Store: central, Ctx: ctx, Config: cfg, Info: info, Vault: vlt, Egress: exit, Profiles: profiles, Library: lib,
-		Web: web, Auth: &auth.Passkeys{Store: people}}
+		Web: web, Auth: &auth.Passkeys{Store: people}, Images: imgs}
 	go srv.RunGCLoop(*gcEvery)
 	site = srv.Handler()
 	httpSrv := &http.Server{Addr: *addr, Handler: site}

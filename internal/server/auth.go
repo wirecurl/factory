@@ -34,7 +34,7 @@ func adminOnly(r *http.Request) bool {
 		return false
 	}
 	for _, pre := range []string{"/api/settings", "/api/server", "/api/domains", "/api/hosts", "/api/credentials",
-		"/api/egress", "/api/profiles", "/api/library", "/api/gc"} {
+		"/api/egress", "/api/profiles", "/api/library", "/api/gc", "/api/images"} {
 		if p == pre || strings.HasPrefix(p, pre+"/") {
 			return true
 		}

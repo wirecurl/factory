@@ -93,6 +93,9 @@ type Manager struct {
 
 	mu   sync.Mutex
 	live map[string]*sandbox
+	// ImageProblem, when set, says why sandboxes cannot start for want of
+	// their image.
+	ImageProblem func() string
 }
 
 func (m *Manager) settings() Settings {
@@ -599,6 +602,11 @@ func (sb *sandbox) armIdleLocked(justWoke bool) {
 func (m *Manager) startSandbox(run *Run, o TurnOptions, created bool) (*sandbox, error) {
 	if e := m.Egress; e != nil && e.Gateway == "" {
 		return nil, fmt.Errorf("sandboxes on this host have no way out yet: %s", e.Problem)
+	}
+	if m.ImageProblem != nil {
+		if p := m.ImageProblem(); p != "" {
+			return nil, errors.New(p)
+		}
 	}
 	self, err := os.Executable()
 	if err != nil {

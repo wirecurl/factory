@@ -38,7 +38,7 @@ Needs Linux, Docker, Go 1.26+ and Node 24 to build; gVisor is used when installe
 ```sh
 make                                  # bin/factory with the web interface
 sudo install bin/factory /usr/local/bin/
-docker build -t factory-sandbox sandbox/
+docker build -t factory-sandbox sandbox/   # or later in Settings → Sandbox image; other hosts load it from the server
 sudo factory serve --preview-addr :80
 ssh -L 8080:localhost:8080 you@machine   # from your computer, then open http://localhost:8080
 ```

@@ -5,7 +5,7 @@
 - **"No credential is connected"**: connect one in Settings → Credentials.
 - **"no host is connected"**: check Settings → Hosts. The server's own host should be connected a second after the server starts.
 - **"sandboxes on this host have no way out yet"**: the host could not set up the sandbox network or gateway. The host page shows the reason; usually Docker is not running or `iptables` is missing.
-- **The sandbox image is missing**: the host page says so. Build it on that host.
+- **The sandbox image is missing**: build it on the server in Settings → Sandbox image; hosts load it from there. A host whose load failed shows why on that page; "Check now" tries again.
 
 ## The agent says a site is not allowed
 

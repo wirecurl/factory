@@ -26,11 +26,13 @@ The web interface is built into the binary. Without Node the binary still serves
 
 ## Sandbox image
 
-Every host needs the sandbox image locally:
+The server builds the sandbox image from the Dockerfile in the binary: **Settings → Sandbox image → Build**, with the build's log on the page. Or build it by hand from the repository:
 
 ```sh
 docker build -t factory-sandbox sandbox/
 ```
+
+Other hosts need nothing: each checks every ten minutes that it has the same image as the server and loads the server's over its own connection when not, about 1 GB the first time. Until then its sandboxes do not start and say why. The page shows every host's state and checks one at once on request.
 
 Use another image with `--image` or `FACTORY_IMAGE`. It must have an ACP agent on its path (by default `claude-agent-acp`), a non-root user with home `/home/node` who owns `/work`. The host page warns when the image is missing.
 

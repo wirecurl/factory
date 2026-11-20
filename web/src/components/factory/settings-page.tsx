@@ -63,6 +63,7 @@ export function SettingsPage() {
     { href: "/settings/credentials", title: "Credentials", sub: "Subscriptions and API keys the agents borrow", fact: credFact },
     { href: "/settings/network", title: "Network", sub: "Where sandboxes may connect, and what went out", fact: egress ? (egress.policy.open ? "any public address" : `${egress.policy.allow.length} destinations allowed`) : "" },
     { href: "/settings/hosts", title: "Hosts", sub: "Machines that run sandboxes, and adding new ones", fact: hosts.length ? `${hosts.filter((h) => h.connected).length} of ${hosts.length} online` : "" },
+    { href: "/settings/image", title: "Sandbox image", sub: "What sandboxes start from, and getting it to every host", fact: "" },
     { href: "/settings/sandboxes", title: "Sandboxes and runs", sub: "What is awake, what is kept, and cleaning up", fact: runs ? `${awake} awake · ${runs.length} runs` : "" },
     { href: "/settings/lifetimes", title: "Lifetime defaults", sub: "How long sandboxes stay awake and work is kept", fact: settings ? `sleeps after ${settings.idleTimeout}` : "" },
     { href: "/settings/domains", title: "Domains and HTTPS", sub: "Where the interface and previews are reached, and their certificates", fact: domains ? httpsFact(domains) : "" },

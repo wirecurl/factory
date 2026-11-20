@@ -15,7 +15,7 @@ This sets up Factory on one Linux machine, connects a credential and starts a fi
 git clone <repository> factory && cd factory
 make                                   # web interface, then bin/factory
 sudo install bin/factory /usr/local/bin/
-docker build -t factory-sandbox sandbox/
+docker build -t factory-sandbox sandbox/   # or later in Settings → Sandbox image
 ```
 
 `sandbox/Dockerfile` is the default sandbox image: Node.js, Git, ripgrep, the Claude Code agent adapter and a headless Chromium for checking web interfaces. Any image works if it has an ACP agent on its path and a non-root user whose home is `/home/node` and who owns `/work`.

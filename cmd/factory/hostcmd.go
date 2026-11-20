@@ -18,6 +18,7 @@ import (
 	"factory/internal/egress"
 	"factory/internal/host"
 	"factory/internal/hostapi"
+	"factory/internal/images"
 	"factory/internal/link"
 )
 
@@ -116,6 +117,10 @@ func (h *localHost) dial(ctx context.Context, id *link.Identity) {
 	if err := h.startEgress(ctx); err != nil {
 		log.Printf("egress: %v; sandboxes cannot start until this is fixed", err)
 	}
+	// The sandbox image comes from the server, over the same connection.
+	y := &images.Syncer{Name: h.Defaults.Image, Fetch: h.dialer.Egress()}
+	h.Host.Image, h.Host.ImageKick, h.Manager.ImageProblem = y.State, y.Kick, y.Problem
+	go y.Run(ctx, 10*time.Minute)
 	h.dialer.Run(ctx)
 }
 

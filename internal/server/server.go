@@ -31,6 +31,7 @@ import (
 	"factory/internal/fleet"
 	"factory/internal/host"
 	"factory/internal/hostapi"
+	"factory/internal/images"
 	"factory/internal/library"
 	"factory/internal/link"
 	"factory/internal/profile"
@@ -77,6 +78,8 @@ type Server struct {
 	// Auth is who may use the server. Without it, everyone may: only for
 	// tests.
 	Auth *auth.Passkeys
+	// Images builds the sandbox image and hands it out to hosts.
+	Images *images.Server
 }
 
 // ServerInfo is what the settings page shows about the server's setup that
@@ -119,6 +122,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/gc", s.runGC)
 	mux.HandleFunc("GET /api/server", s.getServer)
 	mux.HandleFunc("PUT /api/server/config", s.putConfigServer)
+	mux.HandleFunc("GET /api/images", s.getImages)
+	mux.HandleFunc("POST /api/images/build", s.buildImage)
+	mux.HandleFunc("POST /api/hosts/{id}/image", s.syncHostImage)
 	mux.HandleFunc("GET /api/domains", s.getDomains)
 	mux.HandleFunc("PUT /api/domains", s.putDomains)
 	mux.HandleFunc("POST /api/domains/check", s.checkDomains)

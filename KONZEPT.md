@@ -415,8 +415,10 @@ Arbeitsstand, Zugangsdaten, Events, Vorschau und MCP-Anbindung in einem Stück.
 6. **Zentrale und Hosts trennen** (Abschnitt 3.1). Steht seit 2026-11-20: eigene Verbindung mit Zertifikaten,
    Beitritt per Einmal-Befehl, Sperren, Live-Ansicht jeder Verbindung, Läufe und Event-Log zentral gespiegelt,
    Vorschau über die Zentrale, Einstellungen über die Oberfläche. Seit 2026-11-20 auch Zugangsdaten zentral mit
-   Egress über die Zentrale (Abschnitt 6), und HTTPS mit eigenen Zertifikaten (Abschnitt 3.1). Offen:
-   Anmeldung, Sandbox-Image auf neue Hosts verteilen, Firewall für den Host selbst.
+   Egress über die Zentrale (Abschnitt 6), und HTTPS mit eigenen Zertifikaten (Abschnitt 3.1). Seit
+   2026-11-21: Anmeldung mit Passkeys und API-Schlüsseln; das Sandbox-Image baut der Server aus dem mitgelieferten
+   Dockerfile, Hosts laden es über ihre eigene Verbindung (Einstellungen → Sandbox image). Offen: Firewall für den
+   Host selbst.
 7. **Nach außen:** MCP-Server, Webhooks, API-Schlüssel, erster Aufrufer (ein Ticket mit Umsetzungsplan startet
    einen Lauf und bekommt Stand und PR zurück).
 8. **Mehrere Personen, Git-Anbindung, Sicherung des Arbeitsstands, Härten.**

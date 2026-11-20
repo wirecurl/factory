@@ -153,6 +153,11 @@ func (c *Client) GC(ctx context.Context, dryRun bool) ([]host.Action, error) {
 	return out, c.do(ctx, "POST", "/v1/gc"+q, nil, &out)
 }
 
+// SyncImage asks the host to check its sandbox image now.
+func (c *Client) SyncImage(ctx context.Context) error {
+	return c.do(ctx, "POST", "/v1/image", nil, nil)
+}
+
 // Dial opens a connection to a port in one of the host's sandboxes.
 func (c *Client) Dial(ctx context.Context, key string, port int) (net.Conn, error) {
 	pr, pw := io.Pipe()

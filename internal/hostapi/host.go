@@ -19,6 +19,7 @@ import (
 
 	"factory/internal/event"
 	"factory/internal/host"
+	"factory/internal/images"
 )
 
 var runIDPattern = regexp.MustCompile(`^[0-9a-f-]{1,64}$`)
@@ -44,6 +45,7 @@ type Info struct {
 	Started    time.Time      `json:"started"`
 	Time       time.Time      `json:"time"`
 	Egress     *EgressInfo    `json:"egress,omitempty"`
+	ImageSync  *images.Sync   `json:"imageSync,omitempty"`
 	Errors     []string       `json:"errors,omitempty"`
 	Extra      map[string]any `json:"extra,omitempty"`
 }
@@ -74,6 +76,9 @@ type Host struct {
 	Status func() map[string]any
 	// Egress, when set, reports on the sandboxes' way out.
 	Egress func() *EgressInfo
+	// Image reports on the sandbox image; ImageKick checks it now.
+	Image     func() images.Sync
+	ImageKick func()
 
 	started time.Time
 	once    sync.Once
@@ -127,6 +132,14 @@ func (h *Host) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/dial/{key}/{port}", h.dial)
 	mux.HandleFunc("POST /v1/gc", h.gc)
 	mux.HandleFunc("POST /v1/sync", h.sync)
+	mux.HandleFunc("POST /v1/image", func(w http.ResponseWriter, r *http.Request) {
+		if h.ImageKick == nil {
+			fail(w, http.StatusNotFound, CodeNotFound, errors.New("this host does not load images from the server"))
+			return
+		}
+		h.ImageKick()
+		w.WriteHeader(http.StatusAccepted)
+	})
 	return mux
 }
 
@@ -635,6 +648,10 @@ func (h *Host) collectInfo(ctx context.Context) Info {
 	in := Info{
 		Name: h.Name, Version: h.Version, OS: runtime.GOOS, Arch: runtime.GOARCH, CPUs: runtime.NumCPU(),
 		Runtime: h.Defaults.Runtime, Image: h.Defaults.Image, Started: h.started, Time: time.Now().UTC(),
+	}
+	if h.Image != nil {
+		st := h.Image()
+		in.ImageSync = &st
 	}
 	readSystem(&in, h.Store.Dir)
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)

@@ -45,9 +45,7 @@ All three are the same binary, `factory`.
 
 - Sign-in for the web interface. Until then, keep the server on localhost and reach it through an SSH tunnel.
 - HTTPS and domains managed from the interface.
-- The advisor reading along (its profiles can be prepared already).
 - Codex as an agent.
 - Git integration (cloning repositories, pushing branches, pull requests).
-- Shipping the sandbox image to new hosts automatically.
 
 Next: [Quick start](./quickstart.md).
