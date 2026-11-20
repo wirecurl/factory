@@ -58,8 +58,8 @@ func (s *Server) putHelper(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-func (s *Server) resetHelper(w http.ResponseWriter, r *http.Request) {
-	out, err := s.Library.ResetHelper(r.PathValue("id"))
+func (s *Server) resetLibraryEntry(w http.ResponseWriter, r *http.Request) {
+	out, err := s.Library.Reset(r.PathValue("id"))
 	if err != nil {
 		fail(w, libStatus(err), err.Error())
 		return

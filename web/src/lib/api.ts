@@ -378,6 +378,8 @@ export interface Profile {
   allow?: string[]
   deny?: string[]
   onlyTheseRules?: boolean
+  builtin?: string
+  changed?: boolean
   created: string
   updated: string
 }
@@ -555,7 +557,8 @@ export const api = {
     k.id ? call<Skill>("PUT", `/api/library/skills/${encodeURIComponent(k.id)}`, k) : call<Skill>("POST", "/api/library/skills", k),
   saveHelper: (h: Partial<Helper>) =>
     h.id ? call<Helper>("PUT", `/api/library/helpers/${encodeURIComponent(h.id)}`, h) : call<Helper>("POST", "/api/library/helpers", h),
-  resetHelper: (id: string) => call<Helper>("POST", `/api/library/helpers/${encodeURIComponent(id)}/reset`),
+  resetLibraryEntry: (id: string) => call<Skill | Helper>("POST", `/api/library/${encodeURIComponent(id)}/reset`),
+  resetProfile: (id: string) => call<Profile>("POST", `/api/profiles/${encodeURIComponent(id)}/reset`),
   removeLibraryEntry: (id: string) => call<void>("DELETE", `/api/library/${encodeURIComponent(id)}`),
   saveRoleText: (role: Role, text: string, reset = false) => call<RoleText>("PUT", `/api/library/roles/${role}`, { text, reset }),
   egress: (run?: string, limit = 200) =>

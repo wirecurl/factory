@@ -96,7 +96,7 @@ func (s *Server) getEgress(w http.ResponseWriter, r *http.Request) {
 	var entries []egress.Entry
 	var totals egress.Totals
 	if s.Egress != nil {
-		entries, totals = s.Egress.Log.Recent(n, r.URL.Query().Get("run"))
+		entries, totals = s.Egress.Recent(n, r.URL.Query().Get("run"))
 	}
 	if entries == nil {
 		entries = []egress.Entry{}

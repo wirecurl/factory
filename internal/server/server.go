@@ -136,7 +136,8 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("PUT /api/library/skills/{id}", s.putSkill)
 		mux.HandleFunc("POST /api/library/helpers", s.putHelper)
 		mux.HandleFunc("PUT /api/library/helpers/{id}", s.putHelper)
-		mux.HandleFunc("POST /api/library/helpers/{id}/reset", s.resetHelper)
+		mux.HandleFunc("POST /api/library/{id}/reset", s.resetLibraryEntry)
+		mux.HandleFunc("POST /api/profiles/{id}/reset", s.resetProfile)
 		mux.HandleFunc("DELETE /api/library/{id}", s.removeLibraryEntry)
 		mux.HandleFunc("PUT /api/library/roles/{role}", s.putRoleText)
 	}

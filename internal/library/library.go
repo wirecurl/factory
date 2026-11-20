@@ -1,8 +1,11 @@
 // Package library keeps what agents are given to work with, on the central
 // server: skills (instructions an agent loads when a task matches), helpers
 // (smaller agents it can hand work to) and the standing instructions of each
-// role. Factory ships some of each; all of them can be changed, and shipped
-// ones reset to how they came.
+// role. Factory ships a starter set of each, and of agent profiles; all of
+// them can be changed, and shipped ones reset to how they came.
+//
+// Shipped entries stay current: when a new version of Factory brings a new
+// text for one that nobody changed here, it takes the new text.
 //
 // Kit turns a profile's choices into the files Claude Code reads: managed
 // instructions and permissions it cannot change, and skills and helpers.
@@ -10,12 +13,15 @@ package library
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"path"
 	"regexp"
 	"slices"
 	"sort"
@@ -24,7 +30,7 @@ import (
 	"time"
 )
 
-//go:embed builtin/*.md
+//go:embed builtin
 var builtinFS embed.FS
 
 // Skill is a set of instructions an agent loads when its description
@@ -34,8 +40,10 @@ type Skill struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	Body        string `json:"body"`
-	// Builtin names the shipped original, if it is one.
+	// Builtin names the shipped original, if it is one; Shipped is the sum
+	// of the shipped text it was last set to.
 	Builtin string    `json:"builtin,omitempty"`
+	Shipped string    `json:"shipped,omitempty"`
 	Changed bool      `json:"changed"` // differs from the shipped original
 	Created time.Time `json:"created"`
 	Updated time.Time `json:"updated"`
@@ -53,9 +61,21 @@ type Helper struct {
 	Model   string    `json:"model,omitempty"`
 	Body    string    `json:"body"`
 	Builtin string    `json:"builtin,omitempty"`
+	Shipped string    `json:"shipped,omitempty"`
 	Changed bool      `json:"changed"`
 	Created time.Time `json:"created"`
 	Updated time.Time `json:"updated"`
+}
+
+func (k Skill) sum() string { return sum(k.Name, k.Description, k.Body) }
+func (h Helper) sum() string {
+	return sum(h.Name, h.Description, strings.Join(h.Tools, ","), h.Model, h.Body)
+}
+
+// sum fingerprints the parts of an entry a person can change.
+func sum(parts ...string) string {
+	b := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	return hex.EncodeToString(b[:8])
 }
 
 // RoleText is the standing instructions of a role.
@@ -85,39 +105,69 @@ type Store struct {
 // ErrNotFound means there is no entry with that id.
 var ErrNotFound = errors.New("no such entry")
 
-// shipped is one built-in file: front matter fields and body.
-type shipped struct {
-	fields map[string]string
-	body   string
+// Shipped is one file Factory ships: front matter fields and body.
+type Shipped struct {
+	Key    string // file name without .md
+	Fields map[string]string
+	Body   string
 }
 
-func readShipped(name string) (shipped, bool) {
-	b, err := builtinFS.ReadFile("builtin/" + name + ".md")
+// List returns a front matter field as a list: "a, b" or "[a, b]".
+func (s Shipped) List(field string) []string {
+	return splitList(strings.Trim(s.Fields[field], "[]"))
+}
+
+// ShippedFiles returns the shipped files of a kind: helpers, skills,
+// profiles, roles.
+func ShippedFiles(kind string) []Shipped {
+	entries, err := fs.ReadDir(builtinFS, "builtin/"+kind)
 	if err != nil {
-		return shipped{}, false
+		return nil
 	}
-	return parseFrontMatter(string(b)), true
-}
-
-// parseFrontMatter reads "key: value" lines between --- markers.
-func parseFrontMatter(s string) shipped {
-	out := shipped{fields: map[string]string{}}
-	rest, ok := strings.CutPrefix(s, "---\n")
-	if !ok {
-		out.body = strings.TrimSpace(s)
-		return out
-	}
-	head, body, ok := strings.Cut(rest, "\n---\n")
-	if !ok {
-		out.body = strings.TrimSpace(s)
-		return out
-	}
-	for _, line := range strings.Split(head, "\n") {
-		if k, v, ok := strings.Cut(line, ":"); ok {
-			out.fields[strings.TrimSpace(k)] = strings.TrimSpace(v)
+	var out []Shipped
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") {
+			continue
+		}
+		if s, ok := readShipped(kind, strings.TrimSuffix(e.Name(), ".md")); ok {
+			out = append(out, s)
 		}
 	}
-	out.body = strings.TrimSpace(body)
+	return out
+}
+
+func readShipped(kind, key string) (Shipped, bool) {
+	b, err := builtinFS.ReadFile(path.Join("builtin", kind, key+".md"))
+	if err != nil {
+		return Shipped{}, false
+	}
+	s := parseFrontMatter(string(b))
+	s.Key = key
+	return s, true
+}
+
+// parseFrontMatter reads "key: value" lines between --- markers. A leading
+// HTML comment, a note for whoever edits the file, is dropped from the body.
+func parseFrontMatter(s string) Shipped {
+	out := Shipped{Fields: map[string]string{}}
+	body := s
+	if rest, ok := strings.CutPrefix(s, "---\n"); ok {
+		if head, b, ok := strings.Cut(rest, "\n---\n"); ok {
+			for _, line := range strings.Split(head, "\n") {
+				if k, v, ok := strings.Cut(line, ":"); ok {
+					out.Fields[strings.TrimSpace(k)] = strings.Trim(strings.TrimSpace(v), `"`)
+				}
+			}
+			body = b
+		}
+	}
+	body = strings.TrimSpace(body)
+	if strings.HasPrefix(body, "<!--") {
+		if _, after, ok := strings.Cut(body, "-->"); ok {
+			body = after
+		}
+	}
+	out.Body = strings.TrimSpace(body)
 	return out
 }
 
@@ -131,32 +181,37 @@ func splitList(s string) []string {
 	return out
 }
 
-// builtinHelpers are the helpers Factory ships, by file name.
-var builtinHelpers = []string{"scout", "reviewer", "security-reviewer"}
-
 func helperFrom(key string) (*Helper, bool) {
-	s, ok := readShipped(key)
+	s, ok := readShipped("helpers", key)
 	if !ok {
 		return nil, false
 	}
-	return &Helper{Name: s.fields["name"], Description: s.fields["description"], Tools: splitList(s.fields["tools"]),
-		Model: s.fields["model"], Body: s.body, Builtin: key}, true
+	h := &Helper{Name: s.Fields["name"], Description: s.Fields["description"], Tools: s.List("tools"),
+		Model: s.Fields["model"], Body: s.Body, Builtin: key}
+	if h.Name == "" {
+		h.Name = key
+	}
+	h.Shipped = h.sum()
+	return h, true
 }
 
-// DefaultRoleText is Factory's standing text for a role; the advisor's
-// comes from builtin/advisor.md without its leading comment.
+func skillFrom(key string) (*Skill, bool) {
+	s, ok := readShipped("skills", key)
+	if !ok {
+		return nil, false
+	}
+	k := &Skill{Name: s.Fields["name"], Description: s.Fields["description"], Body: s.Body, Builtin: key}
+	if k.Name == "" {
+		k.Name = key
+	}
+	k.Shipped = k.sum()
+	return k, true
+}
+
+// DefaultRoleText is Factory's standing text for a role.
 func DefaultRoleText(role string) string {
-	if role != "advisor" {
-		return ""
-	}
-	s, _ := readShipped("advisor")
-	body := s.body
-	if strings.HasPrefix(body, "<!--") {
-		if _, after, ok := strings.Cut(body, "-->"); ok {
-			body = after
-		}
-	}
-	return strings.TrimSpace(body)
+	s, _ := readShipped("roles", role)
+	return s.Body
 }
 
 func newID(prefix string) string {
@@ -165,12 +220,14 @@ func newID(prefix string) string {
 	return prefix + hex.EncodeToString(b)
 }
 
-// Open loads the library and adds shipped entries it has not had yet.
+// Open loads the library, adds shipped entries it has not had yet, and
+// brings shipped entries nobody changed up to date.
 func Open(path string) (*Store, error) {
 	s := &Store{path: path}
 	b, err := os.ReadFile(path)
+	fresh := errors.Is(err, os.ErrNotExist)
 	switch {
-	case errors.Is(err, os.ErrNotExist):
+	case fresh:
 	case err != nil:
 		return nil, err
 	default:
@@ -178,25 +235,63 @@ func Open(path string) (*Store, error) {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
 	}
-	added := false
-	now := time.Now().UTC()
-	for _, key := range builtinHelpers {
-		if slices.Contains(s.f.Seeded, "helper:"+key) {
-			continue
-		}
-		h, ok := helperFrom(key)
-		if !ok {
-			continue
-		}
-		h.ID, h.Created, h.Updated = newID("h-"), now, now
-		s.f.Helpers = append(s.f.Helpers, h)
-		s.f.Seeded = append(s.f.Seeded, "helper:"+key)
-		added = true
-	}
-	if added || errors.Is(err, os.ErrNotExist) {
+	if s.syncShipped(time.Now().UTC()) || fresh {
 		return s, s.saveLocked()
 	}
 	return s, nil
+}
+
+// syncShipped seeds and updates shipped skills and helpers; it reports
+// whether anything changed.
+func (s *Store) syncShipped(now time.Time) bool {
+	changed := false
+	for _, sh := range ShippedFiles("helpers") {
+		orig, _ := helperFrom(sh.Key)
+		if i := slices.IndexFunc(s.f.Helpers, func(h *Helper) bool { return h.Builtin == sh.Key }); i >= 0 {
+			h := s.f.Helpers[i]
+			if h.Shipped == "" { // from before entries kept their shipped sum
+				h.Shipped, changed = h.sum(), true
+			}
+			// Untouched here, and Factory's text moved on: take the new one.
+			if h.sum() == h.Shipped && h.Shipped != orig.Shipped {
+				orig.ID, orig.Created, orig.Updated = h.ID, h.Created, now
+				*h = *orig
+				changed = true
+			}
+			continue
+		}
+		if slices.Contains(s.f.Seeded, "helper:"+sh.Key) {
+			continue // deleted here
+		}
+		orig.ID, orig.Created, orig.Updated = newID("h-"), now, now
+		s.f.Helpers = append(s.f.Helpers, orig)
+		s.f.Seeded = append(s.f.Seeded, "helper:"+sh.Key)
+		changed = true
+	}
+	for _, sh := range ShippedFiles("skills") {
+		orig, _ := skillFrom(sh.Key)
+		if i := slices.IndexFunc(s.f.Skills, func(k *Skill) bool { return k.Builtin == sh.Key }); i >= 0 {
+			k := s.f.Skills[i]
+			if k.sum() == k.Shipped && k.Shipped != orig.Shipped {
+				orig.ID, orig.Created, orig.Updated = k.ID, k.Created, now
+				*k = *orig
+				changed = true
+			}
+			continue
+		}
+		if slices.Contains(s.f.Seeded, "skill:"+sh.Key) {
+			continue
+		}
+		// A skill of the same name made here wins; the shipped one waits.
+		if slices.ContainsFunc(s.f.Skills, func(k *Skill) bool { return k.Name == orig.Name }) {
+			continue
+		}
+		orig.ID, orig.Created, orig.Updated = newID("s-"), now, now
+		s.f.Skills = append(s.f.Skills, orig)
+		s.f.Seeded = append(s.f.Seeded, "skill:"+sh.Key)
+		changed = true
+	}
+	return changed
 }
 
 func (s *Store) saveLocked() error {
@@ -208,23 +303,19 @@ func (s *Store) saveLocked() error {
 	return os.Rename(tmp, s.path)
 }
 
-// changedFrom says whether a shipped entry differs from its original.
-func (h Helper) changedFrom() bool {
-	o, ok := helperFrom(h.Builtin)
-	if !ok {
-		return false
-	}
-	return h.Name != o.Name || h.Description != o.Description || h.Model != o.Model || h.Body != o.Body ||
-		strings.Join(h.Tools, ",") != strings.Join(o.Tools, ",")
-}
-
 // Skills returns every skill, by name.
 func (s *Store) Skills() []Skill {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := make([]Skill, 0, len(s.f.Skills))
 	for _, k := range s.f.Skills {
-		out = append(out, *k)
+		c := *k
+		if c.Builtin != "" {
+			if o, ok := skillFrom(c.Builtin); ok {
+				c.Changed = c.sum() != o.Shipped
+			}
+		}
+		out = append(out, c)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
@@ -239,7 +330,9 @@ func (s *Store) Helpers() []Helper {
 		c := *h
 		c.Tools = slices.Clone(h.Tools)
 		if c.Builtin != "" {
-			c.Changed = c.changedFrom()
+			if o, ok := helperFrom(c.Builtin); ok {
+				c.Changed = c.sum() != o.Shipped
+			}
 		}
 		out = append(out, c)
 	}
@@ -275,17 +368,19 @@ func (s *Store) PutSkill(k Skill) (Skill, error) {
 		}
 	}
 	now := time.Now().UTC()
-	k.Updated = now
+	k.Updated, k.Changed = now, false
 	if k.ID == "" {
-		k.ID, k.Created = newID("s-"), now
-		k.Builtin = ""
+		k.ID, k.Created, k.Builtin, k.Shipped = newID("s-"), now, "", ""
 		s.f.Skills = append(s.f.Skills, &k)
 		return k, s.saveLocked()
 	}
 	for _, o := range s.f.Skills {
 		if o.ID == k.ID {
-			k.Created, k.Builtin = o.Created, o.Builtin
+			k.Created, k.Builtin, k.Shipped = o.Created, o.Builtin, o.Shipped
 			*o = k
+			if k.Builtin != "" {
+				k.Changed = k.sum() != k.Shipped
+			}
 			return k, s.saveLocked()
 		}
 	}
@@ -322,18 +417,18 @@ func (s *Store) PutHelper(h Helper) (Helper, error) {
 		}
 	}
 	now := time.Now().UTC()
-	h.Updated = now
+	h.Updated, h.Changed = now, false
 	if h.ID == "" {
-		h.ID, h.Created, h.Builtin = newID("h-"), now, ""
+		h.ID, h.Created, h.Builtin, h.Shipped = newID("h-"), now, "", ""
 		s.f.Helpers = append(s.f.Helpers, &h)
 		return h, s.saveLocked()
 	}
 	for _, o := range s.f.Helpers {
 		if o.ID == h.ID {
-			h.Created, h.Builtin = o.Created, o.Builtin
+			h.Created, h.Builtin, h.Shipped = o.Created, o.Builtin, o.Shipped
 			*o = h
 			if h.Builtin != "" {
-				h.Changed = h.changedFrom()
+				h.Changed = h.sum() != h.Shipped
 			}
 			return h, s.saveLocked()
 		}
@@ -341,23 +436,36 @@ func (s *Store) PutHelper(h Helper) (Helper, error) {
 	return Helper{}, ErrNotFound
 }
 
-// ResetHelper puts a shipped helper back as it came.
-func (s *Store) ResetHelper(id string) (Helper, error) {
+// Reset puts a shipped skill or helper back as Factory ships it now.
+func (s *Store) Reset(id string) (any, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	now := time.Now().UTC()
 	for _, o := range s.f.Helpers {
 		if o.ID != id {
 			continue
 		}
 		orig, ok := helperFrom(o.Builtin)
 		if !ok {
-			return Helper{}, errors.New("this helper was not shipped with Factory")
+			return nil, errors.New("this helper was not shipped with Factory")
 		}
-		orig.ID, orig.Created, orig.Updated = o.ID, o.Created, time.Now().UTC()
+		orig.ID, orig.Created, orig.Updated = o.ID, o.Created, now
 		*o = *orig
 		return *orig, s.saveLocked()
 	}
-	return Helper{}, ErrNotFound
+	for _, o := range s.f.Skills {
+		if o.ID != id {
+			continue
+		}
+		orig, ok := skillFrom(o.Builtin)
+		if !ok {
+			return nil, errors.New("this skill was not shipped with Factory")
+		}
+		orig.ID, orig.Created, orig.Updated = o.ID, o.Created, now
+		*o = *orig
+		return *orig, s.saveLocked()
+	}
+	return nil, ErrNotFound
 }
 
 // Remove deletes a skill or helper.
@@ -375,6 +483,21 @@ func (s *Store) Remove(id string) error {
 	return ErrNotFound
 }
 
+// IDs maps names of skills and helpers to their ids, for shipped profiles
+// that name them.
+func (s *Store) IDs() (skills, helpers map[string]string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	skills, helpers = map[string]string{}, map[string]string{}
+	for _, k := range s.f.Skills {
+		skills[k.Name] = k.ID
+	}
+	for _, h := range s.f.Helpers {
+		helpers[h.Name] = h.ID
+	}
+	return skills, helpers
+}
+
 // Roles lists the roles that have standing instructions.
 var Roles = []string{"worker", "advisor"}
 
@@ -390,7 +513,7 @@ func (s *Store) Role(role string) RoleText {
 }
 
 // SetRole changes a role's standing instructions; reset goes back to
-// Factory's text.
+// Factory's text, which then follows Factory's updates again.
 func (s *Store) SetRole(role, text string, reset bool) (RoleText, error) {
 	if !slices.Contains(Roles, role) {
 		return RoleText{}, fmt.Errorf("no role %q", role)

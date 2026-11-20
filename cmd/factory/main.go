@@ -276,6 +276,10 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 	if err != nil {
 		return err
 	}
+	// Shipped profiles come with the server and stay current.
+	if err := profiles.Seed(lib); err != nil {
+		return err
+	}
 	// A run's agent gets its role's standing instructions, its profile's
 	// own, and the profile's skills, helpers and permission rules.
 	fl.Kit = func(id string) map[string]string {

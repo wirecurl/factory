@@ -230,6 +230,10 @@ wird in der Oberfläche gepflegt. In der Sandbox landet es schreibgeschützt dor
 Einstellungen liest, so dass der Agent es nicht ändern kann und es Vorrang vor Repo-Dateien hat. Vorbild war der
 Aufbau bei oh-my-pi (Rollen-Prompt, Werkzeugliste, Ergebnisformat), die Texte sind eigene.
 
+Eine neue Installation bringt einen Startsatz mit: Profile für Bauen (Standard), UI/UX, Planen, Debuggen, Review,
+Sicherheit, Betrieb, Doku und den Advisor, dazu 13 Skills und 5 Helfer, ausgerichtet am Stand Ende 2026 (Agent-Skills-
+Standard, kurze Regeln mit festem Ergebnis). Was hier niemand geändert hat, folgt neuen Fassungen aus Factory-Updates.
+
 oh-my-pi selbst wurde geprüft und nicht übernommen: Es nutzt das Claude-Abo, indem es sich gegenüber Anthropic als
 Claude Code ausgibt (Entscheidung 5), und bringt sonst wenig, was Claude Code nicht hat.
 

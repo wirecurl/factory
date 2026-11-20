@@ -190,6 +190,21 @@ skills and helpers into `~/.claude/skills` and `~/.claude/agents`, next to any t
 hold in every mode, also in "Never asks". Profile changes reach a run with its next sandbox; the run's log says
 what the sandbox started with.
 
+Factory ships a starter set, in `internal/library/builtin`, that a new server has from its first start:
+
+- profiles: Builder (the default worker), UI/UX designer, Planner, Debugger, Reviewer, Security reviewer, Operator,
+  Technical writer, and the Advisor,
+- skills: clarifying-requirements, planning-work, test-first, debugging-systematically, verifying-before-done,
+  reviewing-changes, handling-review-feedback, reviewing-security, designing-interfaces, verifying-ui,
+  finishing-work, writing-docs, fixing-ci,
+- helpers: scout, reviewer, security-reviewer, test-runner, ui-checker,
+- standing instructions for workers (how the sandbox, network and previews work) and for advisors.
+
+They follow the Agent Skills format and current practice (short rules, a fixed result, gotchas), in Factory's own
+words. A shipped entry nobody changed here takes the new text when a new version of Factory brings one; one changed
+here keeps its changes and can be reset; a deleted one does not come back. The sandbox image has a headless Chromium
+for Playwright, so agents can look at the interfaces they build.
+
 Roles beside the worker (for now the advisor) can be on or off for new runs by default, and each run can turn them
 on or off, at the start or later, and pick which profile. A run keeps them as role to profile id.
 
@@ -201,7 +216,8 @@ on or off, at the start or later, and pick which profile. A run keeps them as ro
 | `PUT /api/profiles/roles/{role}` with `{"on"}` | whether the role joins new runs by default |
 | `GET /api/library` | skills, helpers and every role's standing instructions |
 | `POST /api/library/skills`, `PUT /api/library/skills/{id}` | creates or changes a skill |
-| `POST /api/library/helpers`, `PUT /api/library/helpers/{id}`, `POST …/{id}/reset` | creates, changes or resets a helper |
+| `POST /api/library/helpers`, `PUT /api/library/helpers/{id}` | creates or changes a helper |
+| `POST /api/library/{id}/reset`, `POST /api/profiles/{id}/reset` | puts a shipped skill, helper or profile back as Factory ships it |
 | `DELETE /api/library/{id}` | deletes a skill or helper |
 | `PUT /api/library/roles/{role}` with `{"text"}` or `{"reset": true}` | changes a role's standing instructions |
 | `POST /api/runs` with `"profile"`, `"credential"`, `"roles"` | starts a run from a profile; `roles` maps a role to a profile id, or `""` for off |

@@ -5,6 +5,7 @@ package profile
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -82,6 +83,12 @@ type Profile struct {
 	Allow          []string `json:"allow,omitempty"`
 	Deny           []string `json:"deny,omitempty"`
 	OnlyTheseRules bool     `json:"onlyTheseRules,omitempty"`
+	// Builtin names the shipped profile this is, Shipped the sum of the
+	// shipped version it was last set to; Changed says it differs from what
+	// Factory ships now.
+	Builtin string `json:"builtin,omitempty"`
+	Shipped string `json:"shipped,omitempty"`
+	Changed bool   `json:"changed"`
 	// For advisors: when they read along, and how much they say.
 	Cadence    string    `json:"cadence,omitempty"`    // turn, end
 	Strictness string    `json:"strictness,omitempty"` // relaxed, normal, strict
@@ -157,15 +164,17 @@ func tidy(in []string) []string {
 
 // Store keeps the profiles in a file.
 type Store struct {
-	path  string
-	mu    sync.Mutex
-	list  []*Profile
-	roles map[string]RoleSetting
+	path   string
+	mu     sync.Mutex
+	list   []*Profile
+	roles  map[string]RoleSetting
+	seeded []string
 }
 
 type file struct {
 	Profiles []*Profile             `json:"profiles"`
 	Roles    map[string]RoleSetting `json:"roles"`
+	Seeded   []string               `json:"seeded,omitempty"`
 }
 
 // ErrNotFound means there is no profile with that id.
@@ -178,8 +187,12 @@ func Open(path string) (*Store, error) {
 	b, err := os.ReadFile(path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
+		// Seed brings the shipped profiles; without them a run still
+		// needs a worker.
 		now := time.Now().UTC()
-		s.list = []*Profile{{ID: newID(), Name: "Claude Code", Role: Worker, Agent: "claude-code", Default: true, Created: now, Updated: now}}
+		if len(library.ShippedFiles("profiles")) == 0 {
+			s.list = []*Profile{{ID: newID(), Name: "Claude Code", Role: Worker, Agent: "claude-code", Default: true, Created: now, Updated: now}}
+		}
 		return s, s.saveLocked()
 	case err != nil:
 		return nil, err
@@ -192,6 +205,7 @@ func Open(path string) (*Store, error) {
 		}
 	}
 	s.list = f.Profiles
+	s.seeded = f.Seeded
 	for k, v := range f.Roles {
 		s.roles[k] = v
 	}
@@ -206,7 +220,7 @@ func newID() string {
 
 func (s *Store) saveLocked() error {
 	sort.SliceStable(s.list, func(i, j int) bool { return s.list[i].Created.Before(s.list[j].Created) })
-	b, _ := json.MarshalIndent(file{Profiles: s.list, Roles: s.roles}, "", "  ")
+	b, _ := json.MarshalIndent(file{Profiles: s.list, Roles: s.roles, Seeded: s.seeded}, "", "  ")
 	tmp := s.path + ".tmp"
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err
@@ -268,15 +282,15 @@ func (s *Store) Put(p Profile) (Profile, error) {
 		if old == nil {
 			return Profile{}, ErrNotFound
 		}
-		p.Created = old.Created
+		p.Created, p.Builtin, p.Shipped = old.Created, old.Builtin, old.Shipped
 		// A role keeps a default: it moves only to another profile.
 		if old.Default && old.Role == p.Role {
 			p.Default = true
 		}
 	} else {
-		p.ID, p.Created = newID(), now
+		p.ID, p.Created, p.Builtin, p.Shipped = newID(), now, "", ""
 	}
-	p.Updated = now
+	p.Updated, p.Changed = now, false
 	hasDefault := false
 	for _, o := range s.list {
 		if o.ID != p.ID && o.Role == p.Role && o.Default {
@@ -401,4 +415,147 @@ func (s *Store) Join(asked map[string]string) (map[string]string, error) {
 		}
 	}
 	return out, nil
+}
+
+// sum fingerprints what a shipped profile sets. Default and credential are
+// left out: choosing them here is not a change to the profile itself.
+func (p Profile) sum() string {
+	keys := make([]string, 0, len(p.Config))
+	for k := range p.Config {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var cfg []string
+	for _, k := range keys {
+		cfg = append(cfg, k+"="+p.Config[k])
+	}
+	parts := []string{p.Name, p.Role, p.Agent, strings.Join(cfg, ";"), p.Instructions, strings.Join(p.Skills, ","),
+		strings.Join(p.Helpers, ","), strings.Join(p.Allow, ","), strings.Join(p.Deny, ","),
+		fmt.Sprint(p.OnlyTheseRules), p.Cadence, p.Strictness}
+	b := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	return hex.EncodeToString(b[:8])
+}
+
+// fromShipped builds a profile from a shipped file, naming skills and
+// helpers by their library ids.
+func fromShipped(sh library.Shipped, skills, helpers map[string]string) (Profile, error) {
+	p := Profile{
+		Name: sh.Fields["name"], Role: sh.Fields["role"], Agent: sh.Fields["agent"], Instructions: sh.Body,
+		Allow: sh.List("allow"), Deny: sh.List("deny"), OnlyTheseRules: sh.Fields["only-these-rules"] == "true",
+		Cadence: sh.Fields["cadence"], Strictness: sh.Fields["strictness"], Builtin: sh.Key,
+		Config: map[string]string{},
+	}
+	if p.Agent == "" {
+		p.Agent = "claude-code"
+	}
+	for _, k := range []string{"model", "effort", "mode"} {
+		if v := sh.Fields[k]; v != "" {
+			p.Config[k] = v
+		}
+	}
+	for _, name := range sh.List("skills") {
+		if id, ok := skills[name]; ok {
+			p.Skills = append(p.Skills, id)
+		}
+	}
+	for _, name := range sh.List("helpers") {
+		if id, ok := helpers[name]; ok {
+			p.Helpers = append(p.Helpers, id)
+		}
+	}
+	if err := p.clean(); err != nil {
+		return Profile{}, fmt.Errorf("shipped profile %s: %w", sh.Key, err)
+	}
+	p.Shipped = p.sum()
+	return p, nil
+}
+
+// Seed adds the shipped profiles this server has not had yet and brings
+// the ones nobody changed here up to date. On a new server the shipped
+// defaults become the defaults; on one that has profiles, its own stay.
+func (s *Store) Seed(lib *library.Store) error {
+	skills, helpers := lib.IDs()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	fresh := len(s.list) == 0
+	now := time.Now().UTC()
+	changed := false
+	for _, sh := range library.ShippedFiles("profiles") {
+		want, err := fromShipped(sh, skills, helpers)
+		if err != nil {
+			return err
+		}
+		if i := slices.IndexFunc(s.list, func(p *Profile) bool { return p.Builtin == sh.Key }); i >= 0 {
+			p := s.list[i]
+			if p.sum() == p.Shipped && p.Shipped != want.Shipped {
+				want.ID, want.Created, want.Updated = p.ID, p.Created, now
+				want.Default, want.Credential = p.Default, p.Credential
+				*p = want
+				changed = true
+			}
+			continue
+		}
+		if slices.Contains(s.seeded, sh.Key) {
+			continue // deleted here
+		}
+		want.ID, want.Created, want.Updated = newID(), now, now
+		want.Default = fresh && sh.Fields["default"] == "true"
+		np := want
+		s.list = append(s.list, &np)
+		s.seeded = append(s.seeded, sh.Key)
+		changed = true
+	}
+	if !changed {
+		return nil
+	}
+	s.ensureDefaultLocked()
+	return s.saveLocked()
+}
+
+// ResetShipped puts a shipped profile back as Factory ships it now,
+// keeping whether it is a default and its credential.
+func (s *Store) ResetShipped(id string, lib *library.Store) (Profile, error) {
+	skills, helpers := lib.IDs()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range s.list {
+		if p.ID != id {
+			continue
+		}
+		var sh *library.Shipped
+		for _, f := range library.ShippedFiles("profiles") {
+			if f.Key == p.Builtin {
+				sh = &f
+			}
+		}
+		if sh == nil {
+			return Profile{}, errors.New("this profile was not shipped with Factory")
+		}
+		want, err := fromShipped(*sh, skills, helpers)
+		if err != nil {
+			return Profile{}, err
+		}
+		want.ID, want.Created, want.Updated = p.ID, p.Created, time.Now().UTC()
+		want.Default, want.Credential = p.Default, p.Credential
+		*p = want
+		return clone(p), s.saveLocked()
+	}
+	return Profile{}, ErrNotFound
+}
+
+// MarkChanged fills in Changed for shipped profiles in a list.
+func MarkChanged(list []Profile, lib *library.Store) []Profile {
+	skills, helpers := lib.IDs()
+	shipped := map[string]string{}
+	for _, f := range library.ShippedFiles("profiles") {
+		if p, err := fromShipped(f, skills, helpers); err == nil {
+			shipped[f.Key] = p.Shipped
+		}
+	}
+	for i := range list {
+		if list[i].Builtin != "" {
+			list[i].Changed = list[i].sum() != shipped[list[i].Builtin]
+		}
+	}
+	return list
 }

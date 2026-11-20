@@ -13,7 +13,7 @@ func TestShippedHelpersComeOnceAndReset(t *testing.T) {
 		t.Fatal(err)
 	}
 	hs := s.Helpers()
-	if len(hs) != 3 {
+	if len(hs) != len(ShippedFiles("helpers")) || len(hs) < 3 {
 		t.Fatalf("helpers = %d", len(hs))
 	}
 	var scout Helper
@@ -22,14 +22,14 @@ func TestShippedHelpersComeOnceAndReset(t *testing.T) {
 			scout = h
 		}
 	}
-	if scout.Model != "haiku" || strings.Join(scout.Tools, ",") != "Read,Grep,Glob,WebSearch" || scout.Changed || scout.Body == "" {
+	if scout.Model != "haiku" || scout.Changed || scout.Body == "" || scout.Shipped == "" {
 		t.Fatalf("scout = %+v", scout)
 	}
 	scout.Body = "Look around."
 	if changed, err := s.PutHelper(scout); err != nil || !changed.Changed {
 		t.Fatalf("changed = %+v %v", changed, err)
 	}
-	if back, err := s.ResetHelper(scout.ID); err != nil || back.Body == "Look around." {
+	if back, err := s.Reset(scout.ID); err != nil || back.(Helper).Body == "Look around." {
 		t.Fatalf("reset = %+v %v", back, err)
 	}
 	// A deleted shipped helper does not come back.
@@ -40,7 +40,7 @@ func TestShippedHelpersComeOnceAndReset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(again.Helpers()) != 2 {
+	if len(again.Helpers()) != len(hs)-1 {
 		t.Fatalf("after deleting one: %d", len(again.Helpers()))
 	}
 	if _, err := again.PutSkill(Skill{Name: "Bad Name", Description: "x"}); err == nil {
@@ -85,5 +85,44 @@ func TestRoleTextAndKit(t *testing.T) {
 	}
 	if CheckRules([]string{"Bash(npm test:*)", "Read", "mcp__github__create_issue"}) != nil || CheckRules([]string{"rm -rf"}) == nil {
 		t.Fatal("rule check")
+	}
+}
+
+func TestUntouchedShippedEntriesFollowFactory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "library.json")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Pretend both were shipped with an older text; one was changed here.
+	s.mu.Lock()
+	for _, h := range s.f.Helpers {
+		switch h.Name {
+		case "scout":
+			h.Body = "old shipped text"
+			h.Shipped = h.sum()
+		case "reviewer":
+			h.Shipped = "an older version"
+			h.Body = "changed here"
+		}
+	}
+	_ = s.saveLocked()
+	s.mu.Unlock()
+
+	again, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range again.Helpers() {
+		switch h.Name {
+		case "scout":
+			if h.Body == "old shipped text" || h.Changed {
+				t.Fatalf("an untouched helper kept the old text: %+v", h)
+			}
+		case "reviewer":
+			if h.Body != "changed here" || !h.Changed {
+				t.Fatalf("a changed helper was overwritten: %+v", h)
+			}
+		}
 	}
 }

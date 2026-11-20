@@ -3,18 +3,28 @@ package profile
 import (
 	"path/filepath"
 	"testing"
+
+	"factory/internal/library"
 )
 
-func TestEachRoleKeepsADefault(t *testing.T) {
+// bare is a store with one plain worker profile and nothing shipped.
+func bare(t *testing.T) (*Store, string, Profile) {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "profiles.json")
 	s, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := s.Pick("", Worker)
-	if err != nil || first.Name != "Claude Code" || !first.Default {
-		t.Fatalf("starting profile = %+v %v", first, err)
+	s.list = nil
+	first, err := s.Put(Profile{Name: "Claude Code", Role: Worker, Agent: "claude-code"})
+	if err != nil || !first.Default {
+		t.Fatalf("first profile = %+v %v", first, err)
 	}
+	return s, path, first
+}
+
+func TestEachRoleKeepsADefault(t *testing.T) {
+	s, path, first := bare(t)
 	if _, err := s.Pick("", Advisor); err == nil {
 		t.Fatal("an advisor default without advisor profiles")
 	}
@@ -62,10 +72,7 @@ func TestEachRoleKeepsADefault(t *testing.T) {
 }
 
 func TestRolesJoinByDefaultOrByChoice(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "profiles.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	s, _, _ := bare(t)
 	adv, _ := s.Put(Profile{Name: "GPT second opinion", Role: Advisor, Agent: "claude-code"})
 	other, _ := s.Put(Profile{Name: "Strict", Role: Advisor, Agent: "claude-code"})
 	worker, _ := s.Pick("", Worker)
@@ -95,5 +102,81 @@ func TestRolesJoinByDefaultOrByChoice(t *testing.T) {
 	again, _ := Open(s.path)
 	if !again.Roles()[Advisor].On {
 		t.Fatal("the setting was not kept")
+	}
+}
+
+func TestShippedProfilesArriveAndStayCurrent(t *testing.T) {
+	shipped := library.ShippedFiles("profiles")
+	if len(shipped) == 0 {
+		t.Skip("no shipped profiles")
+	}
+	lib, err := library.Open(filepath.Join(t.TempDir(), "library.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "profiles.json")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Seed(lib); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.List()) != len(shipped) {
+		t.Fatalf("seeded %d of %d", len(s.List()), len(shipped))
+	}
+	if _, err := s.Pick("", Worker); err != nil {
+		t.Fatal("no default worker on a new server")
+	}
+	for _, p := range MarkChanged(s.List(), lib) {
+		if p.Changed || p.Builtin == "" || p.Shipped == "" {
+			t.Fatalf("fresh shipped profile looks changed: %+v", p)
+		}
+	}
+
+	// One changed here, one deleted, one left alone; then Factory ships
+	// new texts.
+	list := s.List()
+	changed, deleted, alone := list[0], list[1], list[len(list)-1]
+	changed.Instructions = "Mine."
+	if _, err := s.Put(changed); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Remove(deleted.ID); err != nil && deleted.Role != Worker {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	for _, p := range s.list {
+		if p.ID == alone.ID {
+			p.Instructions = "older shipped text"
+			p.Shipped = p.sum()
+		}
+	}
+	_ = s.saveLocked()
+	s.mu.Unlock()
+
+	again, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := again.Seed(lib); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range again.List() {
+		switch p.ID {
+		case changed.ID:
+			if p.Instructions != "Mine." {
+				t.Fatal("a profile changed here was overwritten")
+			}
+		case alone.ID:
+			if p.Instructions == "older shipped text" {
+				t.Fatal("an untouched profile kept the old text")
+			}
+		case deleted.ID:
+			t.Fatal("a deleted profile came back")
+		}
+	}
+	if back, err := again.ResetShipped(changed.ID, lib); err != nil || back.Instructions == "Mine." {
+		t.Fatalf("reset = %+v %v", back, err)
 	}
 }

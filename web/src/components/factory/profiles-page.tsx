@@ -147,6 +147,7 @@ export function ProfilesPage() {
                     <span className="truncate font-medium">
                       {p.name}
                       {p.default && <span className="font-normal text-muted-foreground"> · default</span>}
+                      {p.builtin && p.changed && <span className="font-normal text-muted-foreground"> · changed here</span>}
                     </span>
                     <span className="truncate text-muted-foreground text-sm">
                       {[agents.find((a) => a.id === p.agent)?.name ?? p.agent, profileSummary(p, options), credentialName(p, credentials), kitSummary(p)]
@@ -308,8 +309,23 @@ export function ProfilePage({ id, role }: { id?: string; role?: Role }) {
       <PageHeader
         back={<BackToSettings to="/settings/profiles" label="Agent profiles" />}
         title={p.id ? existing?.name : `New ${p.role === "advisor" ? "advisor" : "profile"}`}
-        sub="Applies to runs that start from it, from their next sandbox on."
-        action={<Button size="lg" onClick={save} disabled={busy || !p.name?.trim()}>Save</Button>}
+        sub={
+          existing?.builtin
+            ? existing.changed
+              ? "Shipped with Factory and changed here, so Factory's updates no longer reach it. Applies to runs from their next sandbox on."
+              : "Shipped with Factory. It follows Factory's updates until it is changed here. Applies to runs from their next sandbox on."
+            : "Applies to runs that start from it, from their next sandbox on."
+        }
+        action={
+          <div className="flex gap-2">
+            {existing?.builtin && existing.changed && (
+              <Button variant="ghost" size="lg" onClick={() => api.resetProfile(existing.id).then(() => { toast.success("Back to Factory's version"); navigate("/settings/profiles") }, (e) => toast.error(e.message))}>
+                Reset to Factory's version
+              </Button>
+            )}
+            <Button size="lg" onClick={save} disabled={busy || !p.name?.trim()}>Save</Button>
+          </div>
+        }
       />
 
       <Section title="Basics">

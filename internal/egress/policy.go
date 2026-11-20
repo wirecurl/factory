@@ -35,6 +35,8 @@ var DefaultAllow = []string{
 	"proxy.golang.org", "sum.golang.org", "storage.googleapis.com",
 	"crates.io", "index.crates.io", "static.crates.io",
 	"rubygems.org", "repo.maven.apache.org", "repo1.maven.org",
+	// Browsers for Playwright, which interface checks use.
+	"cdn.playwright.dev", "playwright.azureedge.net", "playwright.download.prss.microsoft.com",
 }
 
 // Validate checks the patterns.

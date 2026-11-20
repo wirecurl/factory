@@ -75,6 +75,13 @@ func (e *Exit) init() {
 	})
 }
 
+// Recent returns the latest entries of the log, newest first, optionally of
+// one run, and the totals since the server started.
+func (e *Exit) Recent(n int, run string) ([]Entry, Totals) {
+	e.init()
+	return e.Log.Recent(n, run)
+}
+
 func (e *Exit) upstream(provider string) string {
 	if u, ok := e.Upstreams[provider]; ok {
 		return u

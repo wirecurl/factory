@@ -51,7 +51,10 @@ export function LibraryPage() {
           {data?.skills.map((k) => (
             <button key={k.id} type="button" onClick={() => setEditing({ kind: "skill", item: k })} className="flex min-h-(--row-h) w-full cursor-pointer items-center gap-3 px-4 py-2.5 text-left hover:bg-muted">
               <span className="flex min-w-0 flex-1 flex-col">
-                <span className="mono truncate font-medium">{k.name}</span>
+                <span className="truncate">
+                  <span className="mono font-medium">{k.name}</span>
+                  {k.builtin && <span className="text-muted-foreground text-sm">{k.changed ? " · shipped, changed here" : " · shipped with Factory"}</span>}
+                </span>
                 <span className="truncate text-muted-foreground text-sm">{k.description}</span>
               </span>
               <span className="shrink-0 text-muted-foreground text-sm">{usedBy(k.id, profiles, "skills")}</span>
@@ -140,7 +143,7 @@ function Editor({ entry, onClose, onDone, onRemove }: {
     p.then(() => { onClose(); onDone(); toast.success("Saved. Runs get it with their next sandbox.") }, (e) => toast.error(e.message)).finally(() => setBusy(false))
   }
   const reset = () =>
-    item.id && api.resetHelper(item.id).then(() => { onClose(); onDone(); toast.success("Back to the shipped version") }, (e) => toast.error(e.message))
+    item.id && api.resetLibraryEntry(item.id).then(() => { onClose(); onDone(); toast.success("Back to the shipped version") }, (e) => toast.error(e.message))
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
@@ -182,7 +185,7 @@ function Editor({ entry, onClose, onDone, onRemove }: {
           </Field>
           <div className="flex flex-wrap items-center gap-2">
             {item.id && <Button type="button" variant="outline" onClick={() => onRemove(item.id!, item.name ?? "")}>Delete</Button>}
-            {helper && item.builtin && (entry.item as Helper).changed && <Button type="button" variant="ghost" onClick={reset}>Reset to shipped</Button>}
+            {item.builtin && entry.item.changed && <Button type="button" variant="ghost" onClick={reset}>Reset to shipped</Button>}
             <span className="flex-1" />
             <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
             <Button type="submit" size="lg" disabled={busy || !item.name?.trim()}>Save</Button>

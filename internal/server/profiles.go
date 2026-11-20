@@ -15,7 +15,11 @@ func (s *Server) listProfiles(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "this server has no agent profiles")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"profiles": s.Profiles.List(), "agents": profile.Agents, "roles": s.Profiles.Roles()})
+	list := s.Profiles.List()
+	if s.Library != nil {
+		list = profile.MarkChanged(list, s.Library)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"profiles": list, "agents": profile.Agents, "roles": s.Profiles.Roles()})
 }
 
 func (s *Server) putProfile(w http.ResponseWriter, r *http.Request) {
@@ -107,4 +111,17 @@ func (s *Server) runRoles(runID string, change map[string]string) (map[string]st
 		}
 	}
 	return out, nil
+}
+
+// resetProfile puts a shipped profile back as Factory ships it now.
+func (s *Server) resetProfile(w http.ResponseWriter, r *http.Request) {
+	out, err := s.Profiles.ResetShipped(r.PathValue("id"), s.Library)
+	switch {
+	case errors.Is(err, profile.ErrNotFound):
+		fail(w, http.StatusNotFound, err.Error())
+	case err != nil:
+		fail(w, http.StatusBadRequest, err.Error())
+	default:
+		writeJSON(w, http.StatusOK, out)
+	}
 }

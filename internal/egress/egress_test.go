@@ -266,6 +266,13 @@ func TestOpenPolicyStillKeepsPrivateAddressesOut(t *testing.T) {
 	}
 }
 
+func TestLogCanBeReadBeforeAnyTraffic(t *testing.T) {
+	entries, totals := (&Exit{}).Recent(10, "")
+	if len(entries) != 0 || totals.Requests != 0 {
+		t.Fatalf("fresh log = %v %v", entries, totals)
+	}
+}
+
 func TestPolicyAndAddresses(t *testing.T) {
 	p := Policy{Allow: []string{"github.com", "*.npmjs.org", "db.example:5432"}}
 	for _, c := range []struct {
