@@ -132,3 +132,18 @@ func TestPicturesAreCheckedAndServed(t *testing.T) {
 		t.Fatalf("a path outside the attachments: %d", code)
 	}
 }
+
+func TestDocsAreServedUnderDocs(t *testing.T) {
+	mux := (&Server{}).Handler()
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest("GET", "/docs", nil))
+	if rec.Code != http.StatusMovedPermanently || rec.Header().Get("Location") != "/docs/" {
+		t.Fatalf("/docs: %d %s", rec.Code, rec.Header().Get("Location"))
+	}
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest("GET", "/docs/use/runs", nil))
+	// With the site built, the page; without, a note how to build it.
+	if rec.Code != http.StatusOK && !strings.Contains(rec.Body.String(), "make ui") {
+		t.Fatalf("/docs/use/runs: %d %s", rec.Code, rec.Body.String())
+	}
+}

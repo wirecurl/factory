@@ -1,8 +1,14 @@
 import { defineConfig } from "vitepress"
 
 // The documentation site. `npm run build` writes static HTML to
-// .vitepress/dist, which any web server can host.
+// .vitepress/dist, which any web server can host. The pages are plain
+// Markdown with relative links, so they also read well on GitHub.
 export default defineConfig({
+  // Where the site lives: "/" on its own domain, "/factory/" on GitHub
+  // Pages, "/docs/" inside the Factory app.
+  base: process.env.DOCS_BASE || "/",
+  // README.md is the table of contents for reading on GitHub.
+  srcExclude: ["README.md"],
   title: "Factory",
   description: "Sandboxes for coding agents on your own Linux machines",
   lang: "en",

@@ -1,6 +1,6 @@
 # Agent profiles
 
-A profile describes how an agent works in a run. **Settings → Agent profiles** lists them by role; a new server comes with a [starter set](/reference/starter-set).
+A profile describes how an agent works in a run. **Settings → Agent profiles** lists them by role; a new server comes with a [starter set](../reference/starter-set.md).
 
 ## What a profile holds
 

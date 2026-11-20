@@ -36,4 +36,4 @@ Command-line flags set the starting values; once something is changed in the int
 | `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY` | A placeholder; the server adds the real secret. |
 | `PLAYWRIGHT_BROWSERS_PATH` | `/ms-playwright`, where the image's Chromium is. |
 
-Files on disk are described in [Data, backups, upgrades](/operate/data).
+Files on disk are described in [Data, backups, upgrades](../operate/data.md).

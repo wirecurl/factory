@@ -30,7 +30,7 @@ From a credential's menu: **Check now**, **Use for new runs** (make it the defau
 
 A run keeps its credential while it exists. If it is disconnected, the run uses the default from its next request on.
 
-Secrets are stored encrypted with AES-256-GCM. The key is in a file of its own (by default `/var/lib/factory/vault.key`), apart from the data. See [Data, backups, upgrades](/operate/data).
+Secrets are stored encrypted with AES-256-GCM. The key is in a file of its own (by default `/var/lib/factory/vault.key`), apart from the data. See [Data, backups, upgrades](../operate/data.md).
 
 ## Running Factory without a server
 

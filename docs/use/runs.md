@@ -6,7 +6,7 @@ On **Home**, write what you want in the composer and press Enter. Shift+Enter ma
 
 - **Pictures**: paste them from the clipboard, drop them on the page, or pick them with the plus button. Up to ten per message; large ones are scaled down before sending. Useful for screenshots of bugs or designs.
 - **Profile and options**: the button next to the plus shows the profile the run starts from and its model, for example "Builder · Default model". Behind it you choose:
-  - the **profile** (see [Agent profiles](./profiles)),
+  - the **profile** (see [Agent profiles](./profiles.md)),
   - **model**, **effort**, **mode** and any other option the agent offers, on top of the profile,
   - the **advisor** for this run, when there are advisor profiles,
   - the **machine**, when there is more than one host; "Any machine" picks the least busy one.
@@ -74,4 +74,4 @@ The button at the top right of a run ("Sandbox on factory-test · sleeps in 12:3
 
 ## Through the API
 
-Everything above is available through the [HTTP API](/reference/api). A run started there behaves the same; the interface shows it like any other.
+Everything above is available through the [HTTP API](../reference/api.md). A run started there behaves the same; the interface shows it like any other.

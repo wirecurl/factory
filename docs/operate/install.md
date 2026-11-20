@@ -61,7 +61,7 @@ sudo systemctl enable --now factory
 journalctl -u factory -f
 ```
 
-What the flags do is in [Command line](/reference/cli). Most settings can be changed later in the interface without a restart: lifetimes, the address hosts use to join, the preview domain, network rules.
+What the flags do is in [Command line](../reference/cli.md). Most settings can be changed later in the interface without a restart: lifetimes, the address hosts use to join, the preview domain, network rules.
 
 ## Reach the interface
 
@@ -81,6 +81,6 @@ On its first start the server:
 - creates the key for stored credentials (`/var/lib/factory/vault.key`),
 - registers itself as host "local" with the machine's name,
 - sets up the sandbox network and firewall for its own sandboxes,
-- creates the [starter set](/reference/starter-set) of profiles, skills and helpers.
+- creates the [starter set](../reference/starter-set.md) of profiles, skills and helpers.
 
-Then [connect a credential](/use/credentials) and start a run.
+Then [connect a credential](../use/credentials.md) and start a run.

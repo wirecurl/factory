@@ -87,7 +87,7 @@ Ask the agent to start a web server, for example "start a small HTTP server on p
 
 ## Next steps
 
-- [Concepts](./concepts): runs, sandboxes, hosts, profiles in one page.
-- [Agent profiles](/use/profiles): pick the UI/UX designer or the Planner for a run, or make your own.
-- [Hosts](/operate/hosts): add a second machine.
-- [Network](/use/network): allow a destination your project needs.
+- [Concepts](./concepts.md): runs, sandboxes, hosts, profiles in one page.
+- [Agent profiles](../use/profiles.md): pick the UI/UX designer or the Planner for a run, or make your own.
+- [Hosts](../operate/hosts.md): add a second machine.
+- [Network](../use/network.md): allow a destination your project needs.

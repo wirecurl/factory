@@ -1,0 +1,2 @@
+The documentation website is built from docs/ into dist/ here (make ui) and
+embedded into the binary, served under /docs/. dist/ is not in Git.

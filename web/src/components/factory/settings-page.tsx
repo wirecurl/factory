@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
 import { Link } from "wouter"
-import { CaretLeftIcon, CaretRightIcon } from "@phosphor-icons/react"
+import { ArrowSquareOutIcon, CaretLeftIcon, CaretRightIcon } from "@phosphor-icons/react"
 
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -68,6 +68,12 @@ export function SettingsPage() {
             <CaretRightIcon weight="bold" className="size-3.5 text-muted-foreground" />
           </Row>
         ))}
+      </ListCard>
+      <ListCard>
+        <a href="/docs/" target="_blank" rel="noreferrer" className="flex min-h-(--row-h) w-full items-center gap-3 px-4 py-2.5 text-left transition-colors duration-(--duration-quick) hover:bg-muted">
+          <RowText title="Documentation" sub="How Factory works, how to run it, and the reference for its API and events" />
+          <ArrowSquareOutIcon weight="bold" className="size-3.5 text-muted-foreground" />
+        </a>
       </ListCard>
     </Page>
   )

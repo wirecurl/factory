@@ -7,6 +7,7 @@ all: ui factory
 
 ui:
 	cd web && npm ci && npm run build
+	cd docs && npm install --no-audit --no-fund && DOCS_BASE=/docs/ npx vitepress build --outDir ../internal/server/docs/dist
 
 VERSION ?= $(shell git describe --always --dirty 2>/dev/null || echo dev)
 
@@ -22,4 +23,4 @@ docs:
 	cd docs && npm install --no-audit --no-fund && npm run build
 
 clean:
-	rm -rf bin internal/server/ui/dist docs/.vitepress/dist docs/.vitepress/cache
+	rm -rf bin internal/server/ui/dist internal/server/docs/dist docs/.vitepress/dist docs/.vitepress/cache

@@ -27,17 +27,17 @@ A **sandbox** is the container a run works in. It mounts the run's **work state*
 
 ## Event log
 
-Everything that happens in a run is an **event** in its log: the messages, the agent's thinking, tool calls and their results, file changes, plans, requests and answers, sandboxes starting and stopping, usage and costs. The log only grows; each event has a sequence number. The interface, the API stream and later integrations all read the same log. See [Events](/reference/events).
+Everything that happens in a run is an **event** in its log: the messages, the agent's thinking, tool calls and their results, file changes, plans, requests and answers, sandboxes starting and stopping, usage and costs. The log only grows; each event has a sequence number. The interface, the API stream and later integrations all read the same log. See [Events](../reference/events.md).
 
 ## Server and hosts
 
 The **server** keeps every run's record and full event log, and everything shared. **Hosts** run the sandboxes and keep the work state. A run stays on the host it started on, because its volumes are there. The server's own machine is a host too, unless you turn that off.
 
-Hosts connect to the server, not the other way round. Each host keeps three connections open: one for commands and events, one for previews, and one for everything its sandboxes send out. See [Hosts](/operate/hosts).
+Hosts connect to the server, not the other way round. Each host keeps three connections open: one for commands and events, one for previews, and one for everything its sandboxes send out. See [Hosts](../operate/hosts.md).
 
 ## Credential
 
-A **credential** is a Claude subscription token or an API key, stored encrypted on the server. Runs borrow it: the sandbox has a placeholder, and the server puts in the real secret as a request leaves. See [Credentials](/use/credentials).
+A **credential** is a Claude subscription token or an API key, stored encrypted on the server. Runs borrow it: the sandbox has a placeholder, and the server puts in the real secret as a request leaves. See [Credentials](../use/credentials.md).
 
 ## Profile and role
 
@@ -46,12 +46,12 @@ A **profile** says how an agent works in a run: which agent, which model, effort
 - a **worker** does the work of a run;
 - an **advisor** reads along and gives a second opinion (being built).
 
-Every role has standing instructions that all its profiles share. Each role has a default profile; new runs start from it unless they pick another. See [Agent profiles](/use/profiles) and [Roles and the advisor](/use/roles).
+Every role has standing instructions that all its profiles share. Each role has a default profile; new runs start from it unless they pick another. See [Agent profiles](../use/profiles.md) and [Roles and the advisor](../use/roles.md).
 
 ## Skill and helper
 
-A **skill** is a set of instructions the agent loads when a task matches its description, for example how to verify a user interface in a browser. A **helper** is a smaller agent the main agent can hand work to, with its own instructions, tools and model, for example a fast read-only scout. Both live in the server's library and are given to agents through profiles. See [Skills and helpers](/use/skills).
+A **skill** is a set of instructions the agent loads when a task matches its description, for example how to verify a user interface in a browser. A **helper** is a smaller agent the main agent can hand work to, with its own instructions, tools and model, for example a fast read-only scout. Both live in the server's library and are given to agents through profiles. See [Skills and helpers](../use/skills.md).
 
 ## Preview
 
-A **preview** is the address at which a server inside a sandbox can be opened in a browser. Factory finds ports the agent listens on by itself and publishes each one at an address with a secret part per run. See [Previews](/operate/previews).
+A **preview** is the address at which a server inside a sandbox can be opened in a browser. Factory finds ports the agent listens on by itself and publishes each one at an address with a secret part per run. See [Previews](../operate/previews.md).

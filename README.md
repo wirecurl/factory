@@ -6,7 +6,7 @@ Factory runs agents such as Claude Code in isolated containers on hosts you cont
 
 Working name. Not released yet. Concept and decisions (German): [KONZEPT.md](KONZEPT.md).
 
-**Documentation: [docs/](docs/)**, also as a website: `make docs` builds it to `docs/.vitepress/dist`.
+**Documentation: [docs](docs/README.md)**. The same pages are a website: in the app under `/docs`, on GitHub Pages once enabled, or built with `make docs`.
 
 ## How it fits together
 

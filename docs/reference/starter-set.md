@@ -1,6 +1,6 @@
 # Starter set
 
-A new server comes with these profiles, skills and helpers, and with standing instructions for workers and advisors. They live in `internal/library/builtin` in the source. Entries nobody changed take new texts from Factory updates; see [Agent profiles](/use/profiles#shipped-profiles-stay-current).
+A new server comes with these profiles, skills and helpers, and with standing instructions for workers and advisors. They live in `internal/library/builtin` in the source. Entries nobody changed take new texts from Factory updates; see [Agent profiles](../use/profiles.md#shipped-profiles-stay-current).
 
 The texts follow current practice for agent instructions: short rules the agent would get wrong without, a fixed form for results, and the mistakes to avoid. The skills use the [Agent Skills](https://agentskills.io) format. They draw on ideas from obra/superpowers, Anthropic's skills, Vercel's web interface guidelines, mattpocock/skills and oh-my-pi, in Factory's own words.
 

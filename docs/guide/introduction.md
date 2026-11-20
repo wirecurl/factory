@@ -50,4 +50,4 @@ All three are the same binary, `factory`.
 - Git integration (cloning repositories, pushing branches, pull requests).
 - Shipping the sandbox image to new hosts automatically.
 
-Next: [Quick start](./quickstart).
+Next: [Quick start](./quickstart.md).

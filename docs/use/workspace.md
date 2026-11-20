@@ -21,4 +21,4 @@ Every port something listens on inside the sandbox appears here by itself, usual
 - Servers that listen only on `localhost` inside the sandbox work too. The app sees itself as running on `localhost:<port>`, as on a developer's machine; hot reload over WebSockets passes through.
 - Using a preview keeps the sandbox awake. Servers end when the sandbox goes to sleep; wake the run and start them again.
 
-How previews are published is described in [Previews](/operate/previews).
+How previews are published is described in [Previews](../operate/previews.md).

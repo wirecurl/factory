@@ -25,6 +25,6 @@ A helper is a smaller agent the main agent can hand work to: it gets a task, wor
 
 ## Shipped entries
 
-Factory ships a set of skills and helpers ([starter set](/reference/starter-set)). Like shipped profiles, they follow Factory's updates until you change them, show "changed here" when you did, can be reset, and stay deleted when you delete them.
+Factory ships a set of skills and helpers ([starter set](../reference/starter-set.md)). Like shipped profiles, they follow Factory's updates until you change them, show "changed here" when you did, can be reset, and stay deleted when you delete them.
 
 The list shows for each entry which profiles use it.

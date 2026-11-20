@@ -4,7 +4,7 @@ A host is a machine that runs sandboxes for the server. **Settings → Hosts** l
 
 ## Adding a host
 
-1. Prepare the machine: Linux, Docker, optionally gVisor, and the [sandbox image](./install#sandbox-image).
+1. Prepare the machine: Linux, Docker, optionally gVisor, and the [sandbox image](./install.md#sandbox-image).
 2. In **Settings → Hosts**, choose **Add host** and give it a name.
 3. Run the command shown on the new machine. It looks like this:
 

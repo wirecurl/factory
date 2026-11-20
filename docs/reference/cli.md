@@ -23,7 +23,7 @@ The central server: web interface and API, event logs, credentials, network exit
 
 ## factory host install
 
-Joins a server and installs the host as the systemd service `factory-host`. The interface shows the complete command; see [Hosts](/operate/hosts).
+Joins a server and installs the host as the systemd service `factory-host`. The interface shows the complete command; see [Hosts](../operate/hosts.md).
 
 | Flag | Meaning |
 |---|---|

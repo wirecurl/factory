@@ -88,6 +88,8 @@ type ServerInfo struct {
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /", serveUI)
+	mux.HandleFunc("GET /docs/", serveDocs)
+	mux.Handle("GET /docs", http.RedirectHandler("/docs/", http.StatusMovedPermanently))
 	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, r *http.Request) { fail(w, http.StatusNotFound, "no such endpoint") })
 	mux.HandleFunc("GET /api/agent", s.getAgent)
 	mux.HandleFunc("GET /api/runs", s.listRuns)
