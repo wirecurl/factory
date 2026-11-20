@@ -15,7 +15,7 @@ func (s *Server) listProfiles(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "this server has no agent profiles")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"profiles": s.Profiles.List(), "agents": profile.Agents})
+	writeJSON(w, http.StatusOK, map[string]any{"profiles": s.Profiles.List(), "agents": profile.Agents, "roles": s.Profiles.Roles()})
 }
 
 func (s *Server) putProfile(w http.ResponseWriter, r *http.Request) {
@@ -61,4 +61,50 @@ func (s *Server) removeProfile(w http.ResponseWriter, r *http.Request) {
 	default:
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+// putRole says whether an optional role joins new runs by default.
+func (s *Server) putRole(w http.ResponseWriter, r *http.Request) {
+	var body profile.RoleSetting
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<10)).Decode(&body); err != nil {
+		fail(w, http.StatusBadRequest, "body must be JSON")
+		return
+	}
+	if err := s.Profiles.SetRole(r.PathValue("role"), body.On); err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.listProfiles(w, r)
+}
+
+// runRoles applies a change of roles to what a run has now: a profile id
+// turns a role on, "" turns it off, roles not named stay.
+func (s *Server) runRoles(runID string, change map[string]string) (map[string]string, error) {
+	run, err := s.Store.Load(runID)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for k, v := range run.Roles {
+		out[k] = v
+	}
+	asked := map[string]string{}
+	for role, id := range change {
+		if id == "" {
+			delete(out, role)
+		}
+		asked[role] = id
+	}
+	if s.Profiles != nil {
+		chosen, err := s.Profiles.Join(asked)
+		if err != nil {
+			return nil, err
+		}
+		for role := range asked {
+			if id, ok := chosen[role]; ok {
+				out[role] = id
+			}
+		}
+	}
+	return out, nil
 }

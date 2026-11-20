@@ -177,6 +177,7 @@ type TurnRequest struct {
 	Credential string            `json:"credential,omitempty"`
 	Env        map[string]string `json:"env,omitempty"`
 	Profile    string            `json:"profile,omitempty"`
+	Roles      map[string]string `json:"roles,omitempty"`
 }
 
 func (h *Host) turn(w http.ResponseWriter, r *http.Request) {
@@ -199,7 +200,7 @@ func (h *Host) turn(w http.ResponseWriter, r *http.Request) {
 		o.RunID = id
 	}
 	o.Prompt, o.Images, o.Config, o.IdleTimeout, o.Keep = req.Prompt, req.Images, req.Config, req.IdleTimeout, req.Keep
-	o.Credential, o.Env, o.Profile = req.Credential, req.Env, req.Profile
+	o.Credential, o.Env, o.Profile, o.Roles = req.Credential, req.Env, req.Profile, req.Roles
 	if req.Owner != "" {
 		o.Owner = req.Owner
 	}
@@ -271,6 +272,9 @@ type UpdateRequest struct {
 	SetIdle     bool           `json:"setIdle"`
 	IdleTimeout *host.Duration `json:"idleTimeout,omitempty"`
 	Keep        *host.Duration `json:"keep,omitempty"`
+	// Roles, when not nil, replace the run's agents beside the worker. An
+	// empty map turns them all off, so it is sent even when empty.
+	Roles map[string]string `json:"roles"`
 }
 
 func (h *Host) update(w http.ResponseWriter, r *http.Request) {
@@ -281,6 +285,12 @@ func (h *Host) update(w http.ResponseWriter, r *http.Request) {
 	var req UpdateRequest
 	if !decode(w, r, &req, 1<<16) {
 		return
+	}
+	if req.Roles != nil {
+		if _, err := h.Manager.SetRoles(id, req.Roles); err != nil {
+			fail(w, http.StatusConflict, CodeConflict, err)
+			return
+		}
 	}
 	run, err := h.Manager.Update(id, req.SetIdle, req.IdleTimeout, req.Keep)
 	if err != nil {

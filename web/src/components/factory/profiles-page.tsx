@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Switch } from "@/components/ui/switch"
 import { usePolled } from "@/hooks/use-run"
 import { api, type AgentKind, type ConfigOption, type Credential, type Profile, type Role } from "@/lib/api"
 import { modeLabels } from "@/lib/states"
@@ -88,6 +89,26 @@ export function ProfilesPage() {
               {role === "advisor" && <Button variant="ghost" size="sm" onClick={() => setEditing(fresh("advisor"))}>New advisor</Button>}
             </div>
             <p className="-mt-1 px-1 text-muted-foreground text-sm">{roleNames[role].note}</p>
+            {role !== "worker" && data && (
+              <label className="flex items-center gap-3 rounded-lg border bg-card px-4 py-3 shadow-card">
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="font-medium">Joins new runs</span>
+                  <span className="text-muted-foreground text-sm">
+                    {list.length === 0
+                      ? "Make an advisor profile first."
+                      : data.roles[role]?.on
+                        ? `New runs get ${list.find((p) => p.default)?.name ?? "the default"} unless they turn it off.`
+                        : "New runs go without, unless they turn it on. Each run can change it later in its sandbox menu."}
+                  </span>
+                </span>
+                <Switch
+                  checked={!!data.roles[role]?.on}
+                  disabled={list.length === 0}
+                  onCheckedChange={(on) => api.setRole(role, on).then(refresh, (e) => toast.error(e.message))}
+                  aria-label={`${roleNames[role].many} join new runs`}
+                />
+              </label>
+            )}
             {list.length > 0 && (
               <ListCard>
                 {list.map((p) => (

@@ -219,7 +219,8 @@ und Zugangsdaten. Die erste zusätzliche Rolle ist der **Advisor**, nach dem Vor
   Agenten nicht wieder auf, wenn ein Mensch ihn gestoppt hat
 - jeder Hinweis erscheint als eigene Karte im Chat, mit Modell und Kosten
 
-Eingestellt wird alles in **Agentenprofilen** in der Oberfläche: je Rolle Agent, Modell, Denkaufwand, Freigabemodus,
+Ob der Advisor bei neuen Läufen dabei ist, ist einstellbar; jeder Lauf kann ihn beim Start und später an- oder
+abschalten und das Profil wählen. Eingestellt wird alles in **Agentenprofilen** in der Oberfläche: je Rolle Agent, Modell, Denkaufwand, Freigabemodus,
 Zugangsdaten; beim Advisor zusätzlich Takt und Strenge.
 
 oh-my-pi selbst wurde geprüft und nicht übernommen: Es nutzt das Claude-Abo, indem es sich gegenüber Anthropic als

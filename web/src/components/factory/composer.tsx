@@ -17,6 +17,9 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import type { AgentCommand, ConfigOption, ImageUpload } from "@/lib/api"
@@ -102,10 +105,9 @@ export function ConfigPicker({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="max-h-(--radix-dropdown-menu-content-available-height) w-72 overflow-y-auto">
-        {groupsFirst.map((g, i) => (
+      <DropdownMenuContent align="start" className="w-72">
+        {groupsFirst.map((g) => (
           <div key={g.id}>
-            {i > 0 && <DropdownMenuSeparator />}
             <DropdownMenuLabel className="px-3 font-medium text-muted-foreground text-sm">{g.label}</DropdownMenuLabel>
             <DropdownMenuRadioGroup value={g.value} onValueChange={g.onChange}>
               {g.choices.map((c) => (
@@ -114,33 +116,43 @@ export function ConfigPicker({
                 </DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>
+            <DropdownMenuSeparator />
           </div>
         ))}
-        {selects.map((o, i) => (
-          <div key={o.id}>
-            {(i > 0 || groupsFirst.length > 0) && <DropdownMenuSeparator />}
-            <DropdownMenuLabel className="px-3 font-medium text-muted-foreground text-sm">{o.name}</DropdownMenuLabel>
-            <DropdownMenuRadioGroup value={o.currentValue} onValueChange={(v) => onConfig(o.id, v)}>
-              {o.options!.map((c) => (
-                <DropdownMenuRadioItem key={c.value} value={c.value} title={c.description}>
-                  {choiceName(o, c.value, c.name)}
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-          </div>
+        {selects.map((o) => (
+          <DropdownMenuSub key={o.id}>
+            <DropdownMenuSubTrigger className="gap-3">
+              <span className="flex-1">{o.name}</span>
+              <span className="truncate text-muted-foreground">{choiceName(o, o.currentValue, o.options!.find((c) => c.value === o.currentValue)?.name ?? o.currentValue)}</span>
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className="w-60">
+              <DropdownMenuRadioGroup value={o.currentValue} onValueChange={(v) => onConfig(o.id, v)}>
+                {o.options!.map((c) => (
+                  <DropdownMenuRadioItem key={c.value} value={c.value} title={c.description}>
+                    {choiceName(o, c.value, c.name)}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
         ))}
-        {groups.map((g, i) => (
-          <div key={g.id}>
-            {(selects.length > 0 || i > 0) && <DropdownMenuSeparator />}
-            <DropdownMenuLabel className="px-3 font-medium text-muted-foreground text-sm">{g.label}</DropdownMenuLabel>
-            <DropdownMenuRadioGroup value={g.value} onValueChange={g.onChange}>
-              {g.choices.map((c) => (
-                <DropdownMenuRadioItem key={c.value} value={c.value} disabled={c.disabled}>
-                  {c.name}
-                </DropdownMenuRadioItem>
-              ))}
-            </DropdownMenuRadioGroup>
-          </div>
+        {groups.length > 0 && selects.length > 0 && <DropdownMenuSeparator />}
+        {groups.map((g) => (
+          <DropdownMenuSub key={g.id}>
+            <DropdownMenuSubTrigger className="gap-3">
+              <span className="flex-1">{g.label}</span>
+              <span className="truncate text-muted-foreground">{g.choices.find((c) => c.value === g.value)?.name ?? g.value}</span>
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className="w-64">
+              <DropdownMenuRadioGroup value={g.value} onValueChange={g.onChange}>
+                {g.choices.map((c) => (
+                  <DropdownMenuRadioItem key={c.value} value={c.value} disabled={c.disabled}>
+                    {c.name}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
         ))}
       </DropdownMenuContent>
     </DropdownMenu>

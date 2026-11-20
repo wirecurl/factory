@@ -120,6 +120,18 @@ function SandboxButton({ run, host, onChange }: { run: Run; host?: HostView; onC
                 <SelectTrigger size="sm" className="w-full"><SelectValue /></SelectTrigger>
                 <SelectContent>{idleChoices.map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}</SelectContent>
               </Select>
+              {(profiles?.profiles ?? []).some((p) => p.role === "advisor") && (
+                <>
+                  <span className="text-muted-foreground">Advisor</span>
+                  <Select value={run.roles?.advisor ?? "off"} onValueChange={(v) => act(api.update(run.id, { roles: { advisor: v === "off" ? "" : v } }))}>
+                    <SelectTrigger size="sm" className="w-full"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="off">None</SelectItem>
+                      {profiles!.profiles.filter((p) => p.role === "advisor").map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </>
+              )}
               <span className="text-muted-foreground">Keep work</span>
               <Select value={run.keep} onValueChange={(v) => act(api.update(run.id, { keep: v }))}>
                 <SelectTrigger size="sm" className="w-full"><SelectValue /></SelectTrigger>

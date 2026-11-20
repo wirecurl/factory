@@ -18,6 +18,7 @@ export interface Run {
   host?: string
   credential?: string
   profile?: string
+  roles?: Record<string, string>
   created: string
   updated: string
   expiresAt?: string
@@ -375,6 +376,13 @@ export interface Profile {
   updated: string
 }
 
+export interface ProfilesView {
+  profiles: Profile[]
+  agents: AgentKind[]
+  // How each role beside the worker takes part in new runs.
+  roles: Record<string, { on: boolean }>
+}
+
 export interface AgentKind {
   id: string
   name: string
@@ -454,7 +462,15 @@ export const api = {
   agent: () => call<Catalog>("GET", "/api/agent"),
   runs: () => call<Run[]>("GET", "/api/runs"),
   run: (id: string) => call<Run>("GET", run(id)),
-  start: (body: { prompt: string; images?: ImageUpload[]; owner: string; host?: string; config?: Record<string, string>; profile?: string }) =>
+  start: (body: {
+    prompt: string
+    images?: ImageUpload[]
+    owner: string
+    host?: string
+    config?: Record<string, string>
+    profile?: string
+    roles?: Record<string, string>
+  }) =>
     call<Run>("POST", "/api/runs", body),
   send: (id: string, prompt: string, owner: string, images?: ImageUpload[]) =>
     call<Run>("POST", `${run(id)}/turns`, { prompt, owner, images }),
@@ -462,7 +478,7 @@ export const api = {
   answer: (id: string, request: string, answer: Answer & { by?: string }) =>
     call<void>("POST", `${run(id)}/requests/${encodeURIComponent(request)}`, answer),
   setConfig: (id: string, config: Record<string, string>) => call<Run>("PUT", `${run(id)}/config`, config),
-  update: (id: string, body: { idleTimeout?: string; keep?: string }) => call<Run>("PATCH", run(id), body),
+  update: (id: string, body: { idleTimeout?: string; keep?: string; roles?: Record<string, string> }) => call<Run>("PATCH", run(id), body),
   wake: (id: string) => call<Run>("POST", `${run(id)}/sandbox`),
   sleep: (id: string) => call<void>("DELETE", `${run(id)}/sandbox`),
   remove: (id: string) => call<Run>("DELETE", run(id)),
@@ -487,7 +503,8 @@ export const api = {
     call<Credential>("PATCH", `/api/credentials/${encodeURIComponent(id)}`, body),
   removeCredential: (id: string) => call<void>("DELETE", `/api/credentials/${encodeURIComponent(id)}`),
   checkCredential: (id: string) => call<Credential>("POST", `/api/credentials/${encodeURIComponent(id)}/check`),
-  profiles: () => call<{ profiles: Profile[]; agents: AgentKind[] }>("GET", "/api/profiles"),
+  profiles: () => call<ProfilesView>("GET", "/api/profiles"),
+  setRole: (role: Role, on: boolean) => call<ProfilesView>("PUT", `/api/profiles/roles/${role}`, { on }),
   saveProfile: (p: Partial<Profile>) =>
     p.id ? call<Profile>("PUT", `/api/profiles/${encodeURIComponent(p.id)}`, p) : call<Profile>("POST", "/api/profiles", p),
   removeProfile: (id: string) => call<void>("DELETE", `/api/profiles/${encodeURIComponent(id)}`),

@@ -24,6 +24,17 @@ const (
 	Advisor = "advisor" // reads along and gives a second opinion
 )
 
+// Optional are the roles beside the worker. Each can join new runs by
+// default or not, and every run can turn it on or off.
+var Optional = []string{Advisor}
+
+// RoleSetting is how a role takes part in new runs.
+type RoleSetting struct {
+	// On means new runs get the role's default profile unless they say
+	// otherwise. The worker is always on.
+	On bool `json:"on"`
+}
+
 // Agents a profile can name, and the provider whose credential each needs.
 var Agents = []Agent{
 	{ID: "claude-code", Name: "Claude Code", Provider: "anthropic"},
@@ -113,9 +124,15 @@ func (p *Profile) clean() error {
 
 // Store keeps the profiles in a file.
 type Store struct {
-	path string
-	mu   sync.Mutex
-	list []*Profile
+	path  string
+	mu    sync.Mutex
+	list  []*Profile
+	roles map[string]RoleSetting
+}
+
+type file struct {
+	Profiles []*Profile             `json:"profiles"`
+	Roles    map[string]RoleSetting `json:"roles"`
 }
 
 // ErrNotFound means there is no profile with that id.
@@ -124,7 +141,7 @@ var ErrNotFound = errors.New("no such profile")
 // Open loads the profiles. A new server starts with one worker profile
 // that uses the agent's own defaults.
 func Open(path string) (*Store, error) {
-	s := &Store{path: path}
+	s := &Store{path: path, roles: map[string]RoleSetting{}}
 	b, err := os.ReadFile(path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
@@ -134,8 +151,16 @@ func Open(path string) (*Store, error) {
 	case err != nil:
 		return nil, err
 	}
-	if err := json.Unmarshal(b, &s.list); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+	var f file
+	if err := json.Unmarshal(b, &f); err != nil {
+		// The first version kept only the list.
+		if err2 := json.Unmarshal(b, &f.Profiles); err2 != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+	}
+	s.list = f.Profiles
+	for k, v := range f.Roles {
+		s.roles[k] = v
 	}
 	return s, nil
 }
@@ -148,7 +173,7 @@ func newID() string {
 
 func (s *Store) saveLocked() error {
 	sort.SliceStable(s.list, func(i, j int) bool { return s.list[i].Created.Before(s.list[j].Created) })
-	b, _ := json.MarshalIndent(s.list, "", "  ")
+	b, _ := json.MarshalIndent(file{Profiles: s.list, Roles: s.roles}, "", "  ")
 	tmp := s.path + ".tmp"
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err
@@ -287,4 +312,58 @@ func (s *Store) Remove(id string) error {
 	s.list = slices.Delete(s.list, i, i+1)
 	s.ensureDefaultLocked()
 	return s.saveLocked()
+}
+
+// Roles returns how each optional role takes part in new runs.
+func (s *Store) Roles() map[string]RoleSetting {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]RoleSetting{}
+	for _, r := range Optional {
+		out[r] = s.roles[r]
+	}
+	return out
+}
+
+// SetRole says whether an optional role joins new runs by default.
+func (s *Store) SetRole(role string, on bool) error {
+	if !slices.Contains(Optional, role) {
+		return fmt.Errorf("%q is not a role that can be turned on or off", role)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.roles[role] = RoleSetting{On: on}
+	return s.saveLocked()
+}
+
+// Join picks the agents beside the worker for a run. asked holds what the
+// caller chose, by role: a profile id, or "" for off. A role it does not
+// mention follows its setting, with the role's default profile.
+func (s *Store) Join(asked map[string]string) (map[string]string, error) {
+	out := map[string]string{}
+	for role, id := range asked {
+		if !slices.Contains(Optional, role) {
+			return nil, fmt.Errorf("%q is not a role that can be turned on or off", role)
+		}
+		if id == "" {
+			continue
+		}
+		p, err := s.Pick(id, role)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", role, err)
+		}
+		if p.Role != role {
+			return nil, fmt.Errorf("%s is a %s profile, not an %s profile", p.Name, p.Role, role)
+		}
+		out[role] = p.ID
+	}
+	for role, set := range s.Roles() {
+		if _, ok := asked[role]; ok || !set.On {
+			continue
+		}
+		if p, err := s.Pick("", role); err == nil {
+			out[role] = p.ID
+		}
+	}
+	return out, nil
 }

@@ -125,6 +125,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/profiles", s.listProfiles)
 	mux.HandleFunc("POST /api/profiles", s.putProfile)
 	mux.HandleFunc("PUT /api/profiles/{id}", s.putProfile)
+	mux.HandleFunc("PUT /api/profiles/roles/{role}", s.putRole)
 	mux.HandleFunc("DELETE /api/profiles/{id}", s.removeProfile)
 	mux.HandleFunc("GET /api/egress", s.getEgress)
 	mux.HandleFunc("PUT /api/egress/policy", s.putEgressPolicy)
@@ -184,6 +185,9 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		// other than the profile's.
 		Profile    string `json:"profile"`
 		Credential string `json:"credential"`
+		// Roles turns the agents beside the worker on (profile id) or off
+		// (""); roles not named follow their setting.
+		Roles map[string]string `json:"roles"`
 	}
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, (maxImages*maxImageBytes*4/3)+(1<<20))).Decode(&body)
 	var tooLarge *http.MaxBytesError
@@ -224,6 +228,10 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		req.Config, req.Profile = cfg, p.ID
 		if req.Credential == "" {
 			req.Credential = p.Credential
+		}
+		if req.Roles, err = s.Profiles.Join(body.Roles); err != nil {
+			fail(w, http.StatusBadRequest, err.Error())
+			return
 		}
 	}
 	if _, req.IdleTimeout, err = optionalDuration(body.IdleTimeout); err != nil {
@@ -475,6 +483,9 @@ func (s *Server) updateRun(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		IdleTimeout *string `json:"idleTimeout"`
 		Keep        *string `json:"keep"`
+		// Roles turns agents beside the worker on (profile id) or off ("");
+		// roles not named stay as they are.
+		Roles map[string]string `json:"roles"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body); err != nil {
 		fail(w, http.StatusBadRequest, "body must be JSON")
@@ -490,7 +501,14 @@ func (s *Server) updateRun(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "keep: "+err.Error())
 		return
 	}
-	run, err := s.Fleet.Update(r.Context(), id, hostapi.UpdateRequest{SetIdle: setIdle, IdleTimeout: idle, Keep: keep})
+	up := hostapi.UpdateRequest{SetIdle: setIdle, IdleTimeout: idle, Keep: keep}
+	if body.Roles != nil {
+		if up.Roles, err = s.runRoles(id, body.Roles); err != nil {
+			fail(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	run, err := s.Fleet.Update(r.Context(), id, up)
 	if err != nil {
 		fail(w, status(err), err.Error())
 		return

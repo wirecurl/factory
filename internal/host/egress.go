@@ -71,6 +71,9 @@ func applyCredential(run *Run, o TurnOptions) {
 	if o.Profile != "" {
 		run.Profile = o.Profile
 	}
+	if o.Roles != nil {
+		run.Roles = maps.Clone(o.Roles)
+	}
 }
 
 // SetupEgress makes sure the sandboxes' network of this host exists and

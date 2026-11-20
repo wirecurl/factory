@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"sort"
@@ -38,8 +39,11 @@ type TurnOptions struct {
 	Env        map[string]string
 	// Profile is the agent profile the run started from, for the record.
 	Profile string
-	Memory  string
-	CPUs    string
+	// Roles, when set, become the run's other agents besides the worker:
+	// role to profile id.
+	Roles  map[string]string
+	Memory string
+	CPUs   string
 	// IdleTimeout and Keep, when set, become the run's own values.
 	IdleTimeout *Duration
 	Keep        *Duration
@@ -497,6 +501,25 @@ func (m *Manager) Update(runID string, setIdle bool, idle, keep *Duration) (Run,
 		return Run{}, fmt.Errorf("run %s has expired", runID)
 	}
 	apply(run)
+	return run.copy(), m.Store.Save(run)
+}
+
+// SetRoles replaces the agents beside the worker that take part in a run.
+func (m *Manager) SetRoles(runID string, roles map[string]string) (Run, error) {
+	m.mu.Lock()
+	sb := m.live[runID]
+	m.mu.Unlock()
+	if sb != nil {
+		sb.mu.Lock()
+		defer sb.mu.Unlock()
+		sb.run.Roles = maps.Clone(roles)
+		return sb.run.copy(), m.Store.Save(sb.run)
+	}
+	run, err := m.Store.Load(runID)
+	if err != nil {
+		return Run{}, err
+	}
+	run.Roles = maps.Clone(roles)
 	return run.copy(), m.Store.Save(run)
 }
 

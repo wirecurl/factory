@@ -175,12 +175,17 @@ role has a default profile. A new run starts from the profile it names, or the d
 the run go on top. The run keeps the profile's id. Settings, Agent profiles edits them; the composer on Home picks
 one. Advisor profiles also have a cadence and a strictness; advisors do not join runs yet.
 
+Roles beside the worker (for now the advisor) can be on or off for new runs by default, and each run can turn them
+on or off, at the start or later, and pick which profile. A run keeps them as role to profile id.
+
 | Request | What it does |
 |---|---|
 | `GET /api/profiles` | every profile and the agents a profile can name |
 | `POST /api/profiles`, `PUT /api/profiles/{id}` | creates or replaces a profile |
 | `DELETE /api/profiles/{id}` | deletes one; the last worker profile stays |
-| `POST /api/runs` with `"profile"` and optionally `"credential"` | starts a run from a profile |
+| `PUT /api/profiles/roles/{role}` with `{"on"}` | whether the role joins new runs by default |
+| `POST /api/runs` with `"profile"`, `"credential"`, `"roles"` | starts a run from a profile; `roles` maps a role to a profile id, or `""` for off |
+| `PATCH /api/runs/{id}` with `"roles"` | turns roles on or off for a run; roles not named stay |
 
 `factory run` on its own, without a server, still takes an env file with the credential (`--credentials`) and
 gives it to the sandbox directly.

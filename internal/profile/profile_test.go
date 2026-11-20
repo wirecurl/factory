@@ -60,3 +60,40 @@ func TestEachRoleKeepsADefault(t *testing.T) {
 		t.Fatalf("stored = %+v", again.List())
 	}
 }
+
+func TestRolesJoinByDefaultOrByChoice(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "profiles.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	adv, _ := s.Put(Profile{Name: "GPT second opinion", Role: Advisor, Agent: "claude-code"})
+	other, _ := s.Put(Profile{Name: "Strict", Role: Advisor, Agent: "claude-code"})
+	worker, _ := s.Pick("", Worker)
+
+	// Off by default: a run gets no advisor unless it asks for one.
+	if got, _ := s.Join(nil); len(got) != 0 {
+		t.Fatalf("off by default: %v", got)
+	}
+	if got, _ := s.Join(map[string]string{Advisor: other.ID}); got[Advisor] != other.ID {
+		t.Fatalf("asked for one: %v", got)
+	}
+	if err := s.SetRole(Advisor, true); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Join(nil); got[Advisor] != adv.ID {
+		t.Fatalf("on by default: %v", got)
+	}
+	if got, _ := s.Join(map[string]string{Advisor: ""}); len(got) != 0 {
+		t.Fatalf("turned off for one run: %v", got)
+	}
+	if _, err := s.Join(map[string]string{Advisor: worker.ID}); err == nil {
+		t.Fatal("a worker profile taken as advisor")
+	}
+	if err := s.SetRole(Worker, false); err == nil {
+		t.Fatal("the worker was turned off")
+	}
+	again, _ := Open(s.path)
+	if !again.Roles()[Advisor].On {
+		t.Fatal("the setting was not kept")
+	}
+}

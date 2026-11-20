@@ -25,7 +25,13 @@ function NewRun({ catalog }: { catalog?: Catalog }) {
   const [owner] = useOwner()
   const { data: profileData } = usePolled(api.profiles, 30000)
   const workers = (profileData?.profiles ?? []).filter((p) => p.role === "worker")
+  const advisors = (profileData?.profiles ?? []).filter((p) => p.role === "advisor")
   const [picked, setPicked] = useState<string>()
+  // The advisor follows its setting until it is picked here.
+  const [advisorPick, setAdvisorPick] = useState<string>()
+  const advisorDefault = profileData?.roles.advisor?.on ? (advisors.find((p) => p.default)?.id ?? "off") : "off"
+  const advisor = advisorPick ?? advisorDefault
+  const advisorProfile = advisors.find((p) => p.id === advisor)
   const current = workers.find((p) => p.id === picked) ?? workers.find((p) => p.default)
   // The run starts with the profile's choices; what is picked here goes on top.
   const base = useMemo(() => withConfig(catalog?.options ?? [], current?.config), [catalog?.options, current?.id, current?.updated])
@@ -34,7 +40,11 @@ function NewRun({ catalog }: { catalog?: Catalog }) {
   const hosts = (snapshot?.hosts ?? []).filter((h) => !h.removed)
   const [host, setHost] = useState("auto")
   const model = selectOptions(config.options).find((o) => o.category === "model")
-  const profile = [current?.name ?? agentName(catalog?.agent.name), model && choiceLabel(model)].filter(Boolean).join(" · ")
+  const profile = [
+    current?.name ?? agentName(catalog?.agent.name),
+    model && choiceLabel(model),
+    advisorProfile && `with ${advisorProfile.name}`,
+  ].filter(Boolean).join(" · ")
   // What is shown is what the run gets: the host's last values, or what was
   // picked here. A new session would otherwise start with the agent's
   // defaults.
@@ -56,7 +66,13 @@ function NewRun({ catalog }: { catalog?: Catalog }) {
           onChange: (v) => { setPicked(v); config.reset() },
           choices: workers.map((p) => ({ value: p.id, name: p.name })),
         }] : []}
-        groups={hosts.length > 1 ? [{
+        groups={[...(advisors.length > 0 ? [{
+          id: "advisor",
+          label: "Advisor",
+          value: advisor,
+          onChange: setAdvisorPick,
+          choices: [{ value: "off", name: "None" }, ...advisors.map((p) => ({ value: p.id, name: p.name }))],
+        }] : []), ...(hosts.length > 1 ? [{
           id: "host",
           label: "Machine",
           value: host,
@@ -65,10 +81,11 @@ function NewRun({ catalog }: { catalog?: Catalog }) {
             { value: "auto", name: "Any machine, the least busy" },
             ...hosts.map((h) => ({ value: h.id, name: h.connected ? h.name : `${h.name} · offline`, disabled: !h.connected })),
           ],
-        }] : []}
+        }] : [])]}
         onSubmit={async (prompt, images) => {
           try {
-            const run = await api.start({ prompt, images, owner, config: chosen(), profile: current?.id, host: host === "auto" ? undefined : host })
+            const run = await api.start({ prompt, images, owner, config: chosen(), profile: current?.id,
+              roles: advisors.length > 0 ? { advisor: advisor === "off" ? "" : advisor } : undefined, host: host === "auto" ? undefined : host })
             navigate(`/runs/${run.id}`)
           } catch (e: any) {
             toast.error(e.message)

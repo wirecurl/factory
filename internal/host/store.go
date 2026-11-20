@@ -57,11 +57,14 @@ type Run struct {
 	Credential string            `json:"credential,omitempty"`
 	Env        map[string]string `json:"env,omitempty"`
 	// Profile is the agent profile the run started from.
-	Profile    string     `json:"profile,omitempty"`
-	Created    time.Time  `json:"created"`
-	Updated    time.Time  `json:"updated"`
-	ExpiresAt  *time.Time `json:"expiresAt,omitempty"`
-	ExpiredWhy string     `json:"expiredWhy,omitempty"`
+	Profile string `json:"profile,omitempty"`
+	// Roles are the agents beside the worker that take part, as role to
+	// profile id, such as an advisor.
+	Roles      map[string]string `json:"roles,omitempty"`
+	Created    time.Time         `json:"created"`
+	Updated    time.Time         `json:"updated"`
+	ExpiresAt  *time.Time        `json:"expiresAt,omitempty"`
+	ExpiredWhy string            `json:"expiredWhy,omitempty"`
 }
 
 // copy returns the record with its own Config, so a caller can read it while
@@ -70,6 +73,7 @@ func (r *Run) copy() Run {
 	c := *r
 	c.Config = maps.Clone(r.Config)
 	c.Env = maps.Clone(r.Env)
+	c.Roles = maps.Clone(r.Roles)
 	return c
 }
 
