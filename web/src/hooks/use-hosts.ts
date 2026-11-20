@@ -55,9 +55,11 @@ function useHostsStream(): HostsState {
           const prev = last.current.get(key)
           const fresh = !prev || prev.since !== c.since
           const dt = fresh ? 0 : (t - prev.t) / 1000
+          // On egress the host asks and measures; the server has no figure.
+          const rtt = c.kind === "egress" ? (h.info?.extra?.link?.find((d) => d.kind === "egress")?.rttMillis ?? 0) : c.rttMillis
           const sample: Sample = {
             t,
-            rtt: c.rttMillis,
+            rtt,
             inRate: dt > 0 ? Math.max(0, (c.bytesIn - prev!.bytesIn) / dt) : 0,
             outRate: dt > 0 ? Math.max(0, (c.bytesOut - prev!.bytesOut) / dt) : 0,
           }

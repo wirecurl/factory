@@ -51,11 +51,15 @@ type Run struct {
 	Host string `json:"host,omitempty"`
 	// PreviewKey is the secret part of the addresses the sandbox's ports are
 	// published at. It stays the same across sandboxes.
-	PreviewKey string     `json:"previewKey,omitempty"`
-	Created    time.Time  `json:"created"`
-	Updated    time.Time  `json:"updated"`
-	ExpiresAt  *time.Time `json:"expiresAt,omitempty"`
-	ExpiredWhy string     `json:"expiredWhy,omitempty"`
+	PreviewKey string `json:"previewKey,omitempty"`
+	// Credential is the id of the credential the central server lends the
+	// run's agent; Env holds what the agent gets instead of it.
+	Credential string            `json:"credential,omitempty"`
+	Env        map[string]string `json:"env,omitempty"`
+	Created    time.Time         `json:"created"`
+	Updated    time.Time         `json:"updated"`
+	ExpiresAt  *time.Time        `json:"expiresAt,omitempty"`
+	ExpiredWhy string            `json:"expiredWhy,omitempty"`
 }
 
 // copy returns the record with its own Config, so a caller can read it while
@@ -63,6 +67,7 @@ type Run struct {
 func (r *Run) copy() Run {
 	c := *r
 	c.Config = maps.Clone(r.Config)
+	c.Env = maps.Clone(r.Env)
 	return c
 }
 

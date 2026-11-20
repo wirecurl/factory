@@ -7,6 +7,8 @@ import { HostPage, HostsPage } from "@/components/factory/hosts-page"
 import { Home } from "@/components/factory/home"
 import { RunPage } from "@/components/factory/run-page"
 import { RunsPage } from "@/components/factory/runs-page"
+import { CredentialsPage } from "@/components/factory/credentials-page"
+import { NetworkPage } from "@/components/factory/network-page"
 import { LifetimesPage, SandboxesPage, ServerPage, SettingsPage } from "@/components/factory/settings-page"
 import { Sidebar } from "@/components/factory/sidebar"
 import { ResizeHandle } from "@/components/factory/resize-handle"
@@ -68,6 +70,8 @@ function Shell({ catalog }: { catalog?: Catalog }) {
           <Route path="/settings/sandboxes"><SandboxesPage /></Route>
           <Route path="/settings/lifetimes"><LifetimesPage /></Route>
           <Route path="/settings/server"><ServerPage /></Route>
+          <Route path="/settings/credentials"><CredentialsPage /></Route>
+          <Route path="/settings/network"><NetworkPage /></Route>
           <Route path="/hosts"><Redirect to="/settings/hosts" /></Route>
           <Route path="/new"><Redirect to="/" /></Route>
           <Route><Home catalog={catalog} /></Route>

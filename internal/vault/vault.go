@@ -1,0 +1,429 @@
+// Package vault keeps the credentials agents use, on the central server
+// only. Secrets are encrypted with AES-256-GCM under a key kept in a file of
+// its own, apart from the records. Nothing outside this package sees a
+// secret except the egress proxy, at the moment it sends a request on.
+package vault
+
+import (
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Kind is what sort of secret a credential is.
+type Kind string
+
+const (
+	// ClaudeSubscription is a token from "claude setup-token": a Claude
+	// subscription, valid for a year.
+	ClaudeSubscription Kind = "claude-subscription"
+	// AnthropicAPIKey is a key from the Anthropic Console, billed per use.
+	AnthropicAPIKey Kind = "anthropic-api-key"
+)
+
+// KindInfo describes a kind of credential.
+type KindInfo struct {
+	Kind     Kind   `json:"kind"`
+	Provider string `json:"provider"` // whose API it is for
+	Label    string `json:"label"`
+	// Env is the variable the agent in the sandbox reads it from. It gets a
+	// placeholder; the egress proxy puts in the real secret.
+	Env    string `json:"env"`
+	Prefix string `json:"prefix"` // how the secret starts
+	// Lifetime is how long such a secret is valid, when that is known.
+	Lifetime time.Duration `json:"-"`
+	Help     string        `json:"help"`
+}
+
+// Kinds are the kinds of credential there are.
+var Kinds = []KindInfo{
+	{Kind: ClaudeSubscription, Provider: "anthropic", Label: "Claude subscription", Env: "CLAUDE_CODE_OAUTH_TOKEN",
+		Prefix: "sk-ant-oat", Lifetime: 365 * 24 * time.Hour,
+		Help: "Run claude setup-token on any computer with Claude Code and paste the token it prints. It is valid for a year."},
+	{Kind: AnthropicAPIKey, Provider: "anthropic", Label: "Anthropic API key", Env: "ANTHROPIC_API_KEY",
+		Prefix: "sk-ant-api",
+		Help:   "Create a key in the Anthropic Console under API keys. Use is billed to its organization."},
+}
+
+// Info returns what is known about a kind.
+func Info(k Kind) (KindInfo, bool) {
+	for _, i := range Kinds {
+		if i.Kind == k {
+			return i, true
+		}
+	}
+	return KindInfo{}, false
+}
+
+// Placeholder is what the agent gets instead of the secret. It means
+// nothing outside Factory.
+const Placeholder = "factory-placeholder-not-a-secret"
+
+// Credential is what can be known of a credential without its secret.
+type Credential struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Kind     Kind   `json:"kind"`
+	Provider string `json:"provider"`
+	Owner    string `json:"owner,omitempty"`
+	// Hint is the last few characters of the secret, to tell credentials
+	// apart.
+	Hint    string    `json:"hint"`
+	Default bool      `json:"default"` // used by runs that did not choose one
+	Created time.Time `json:"created"`
+	// ExpiresAt is an estimate from the kind's lifetime.
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+
+	LastUsed   *time.Time `json:"lastUsed,omitempty"`
+	Requests   int64      `json:"requests"`
+	LastStatus int        `json:"lastStatus,omitempty"`
+	LastError  string     `json:"lastError,omitempty"`
+	LastErrAt  *time.Time `json:"lastErrorAt,omitempty"`
+	// Limits are the rate limit headers of the provider's last answer, such
+	// as the subscription's 5-hour and weekly use.
+	Limits   map[string]string `json:"limits,omitempty"`
+	LimitsAt *time.Time        `json:"limitsAt,omitempty"`
+	Check    *Check            `json:"check,omitempty"`
+}
+
+// Check is the result of the last explicit test of a credential.
+type Check struct {
+	At      time.Time `json:"at"`
+	OK      bool      `json:"ok"`
+	Message string    `json:"message"`
+}
+
+type record struct {
+	Credential
+	Sealed string `json:"sealed"`
+}
+
+// Vault holds the credentials.
+type Vault struct {
+	path string
+	aead cipher.AEAD
+
+	mu    sync.Mutex
+	creds map[string]*record
+	dirty bool
+	timer *time.Timer
+}
+
+// Open loads the credentials in dir, with the key in keyFile. A missing
+// key file is created with a new key, but only while there are no
+// credentials yet: a lost key must not quietly start over.
+func Open(dir, keyFile string) (*Vault, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	v := &Vault{path: filepath.Join(dir, "credentials.json"), creds: map[string]*record{}}
+	if b, err := os.ReadFile(v.path); err == nil {
+		var list []*record
+		if err := json.Unmarshal(b, &list); err != nil {
+			return nil, fmt.Errorf("%s: %w", v.path, err)
+		}
+		for _, r := range list {
+			v.creds[r.ID] = r
+		}
+	}
+	key, err := os.ReadFile(keyFile)
+	switch {
+	case errors.Is(err, os.ErrNotExist) && len(v.creds) == 0:
+		key = make([]byte, 32)
+		if _, err := rand.Read(key); err != nil {
+			return nil, err
+		}
+		if err := os.MkdirAll(filepath.Dir(keyFile), 0o700); err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(keyFile, []byte(hex.EncodeToString(key)+"\n"), 0o600); err != nil {
+			return nil, err
+		}
+	case err != nil:
+		return nil, fmt.Errorf("the key to the stored credentials is missing (%s): %w", keyFile, err)
+	default:
+		if key, err = hex.DecodeString(strings.TrimSpace(string(key))); err != nil || len(key) != 32 {
+			return nil, fmt.Errorf("%s does not hold a 256-bit key in hex", keyFile)
+		}
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, err
+	}
+	if v.aead, err = cipher.NewGCM(block); err != nil {
+		return nil, err
+	}
+	for _, r := range v.creds {
+		if _, err := v.open(r); err != nil {
+			return nil, fmt.Errorf("credential %s cannot be read with this key: %w", r.Name, err)
+		}
+	}
+	return v, nil
+}
+
+func (v *Vault) seal(id, secret string) string {
+	nonce := make([]byte, v.aead.NonceSize())
+	if _, err := rand.Read(nonce); err != nil {
+		panic(err)
+	}
+	return base64.StdEncoding.EncodeToString(v.aead.Seal(nonce, nonce, []byte(secret), []byte(id)))
+}
+
+func (v *Vault) open(r *record) (string, error) {
+	b, err := base64.StdEncoding.DecodeString(r.Sealed)
+	if err != nil || len(b) < v.aead.NonceSize() {
+		return "", errors.New("damaged record")
+	}
+	n := v.aead.NonceSize()
+	out, err := v.aead.Open(nil, b[:n], b[n:], []byte(r.ID))
+	if err != nil {
+		return "", err
+	}
+	return string(out), nil
+}
+
+// saveLocked writes the records. The caller holds v.mu.
+func (v *Vault) saveLocked() error {
+	v.dirty = false
+	list := make([]*record, 0, len(v.creds))
+	for _, r := range v.creds {
+		list = append(list, r)
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].Created.Before(list[j].Created) })
+	b, _ := json.MarshalIndent(list, "", "  ")
+	tmp := v.path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, v.path)
+}
+
+// saveSoon writes the records a little later, so that use counts from many
+// requests make one write.
+func (v *Vault) saveSoonLocked() {
+	v.dirty = true
+	if v.timer == nil {
+		v.timer = time.AfterFunc(5*time.Second, func() {
+			v.mu.Lock()
+			defer v.mu.Unlock()
+			v.timer = nil
+			if v.dirty {
+				_ = v.saveLocked()
+			}
+		})
+	}
+}
+
+// Flush writes pending changes now.
+func (v *Vault) Flush() error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if !v.dirty {
+		return nil
+	}
+	return v.saveLocked()
+}
+
+// List returns every credential, oldest first.
+func (v *Vault) List() []Credential {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	out := make([]Credential, 0, len(v.creds))
+	for _, r := range v.creds {
+		out = append(out, r.Credential)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Created.Before(out[j].Created) })
+	return out
+}
+
+// Get returns one credential.
+func (v *Vault) Get(id string) (Credential, bool) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	r := v.creds[id]
+	if r == nil {
+		return Credential{}, false
+	}
+	return r.Credential, true
+}
+
+// Add stores a new credential. The first one for a provider becomes its
+// default.
+func (v *Vault) Add(name string, kind Kind, owner, secret string) (Credential, error) {
+	info, ok := Info(kind)
+	if !ok {
+		return Credential{}, fmt.Errorf("unknown kind of credential %q", kind)
+	}
+	secret = strings.TrimSpace(secret)
+	name = strings.TrimSpace(name)
+	switch {
+	case secret == "":
+		return Credential{}, errors.New("the secret is empty")
+	case strings.ContainsAny(secret, " \t\r\n"):
+		return Credential{}, errors.New("the secret contains spaces or line breaks; paste only the token")
+	case !strings.HasPrefix(secret, info.Prefix):
+		for _, other := range Kinds {
+			if other.Kind != kind && strings.HasPrefix(secret, other.Prefix) {
+				return Credential{}, fmt.Errorf("this looks like %s, not %s", article(other.Label), article(info.Label))
+			}
+		}
+		return Credential{}, fmt.Errorf("%s starts with %s", article(info.Label), info.Prefix)
+	}
+	if name == "" {
+		name = info.Label
+	}
+	idb := make([]byte, 6)
+	_, _ = rand.Read(idb)
+	now := time.Now().UTC()
+	c := Credential{ID: "c-" + hex.EncodeToString(idb), Name: name, Kind: kind, Provider: info.Provider, Owner: owner,
+		Hint: secret[len(secret)-4:], Created: now}
+	if info.Lifetime > 0 {
+		exp := now.Add(info.Lifetime)
+		c.ExpiresAt = &exp
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	c.Default = true
+	for _, r := range v.creds {
+		if r.Provider == c.Provider && r.Default {
+			c.Default = false
+		}
+	}
+	v.creds[c.ID] = &record{Credential: c, Sealed: v.seal(c.ID, secret)}
+	return c, v.saveLocked()
+}
+
+// article puts "a" or "an" before a label.
+func article(label string) string {
+	if strings.ContainsRune("AEIOU", rune(label[0])) {
+		return "an " + label
+	}
+	return "a " + label
+}
+
+// ErrNotFound means there is no credential with that id.
+var ErrNotFound = errors.New("no such credential")
+
+// Remove deletes a credential and its secret. If it was the default, the
+// oldest other one for the provider takes its place.
+func (v *Vault) Remove(id string) error {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	r := v.creds[id]
+	if r == nil {
+		return ErrNotFound
+	}
+	delete(v.creds, id)
+	if r.Default {
+		var next *record
+		for _, o := range v.creds {
+			if o.Provider == r.Provider && (next == nil || o.Created.Before(next.Created)) {
+				next = o
+			}
+		}
+		if next != nil {
+			next.Default = true
+		}
+	}
+	return v.saveLocked()
+}
+
+// Update renames a credential or makes it the default for its provider.
+func (v *Vault) Update(id string, name *string, makeDefault bool) (Credential, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	r := v.creds[id]
+	if r == nil {
+		return Credential{}, ErrNotFound
+	}
+	if name != nil {
+		if n := strings.TrimSpace(*name); n != "" {
+			r.Name = n
+		}
+	}
+	if makeDefault {
+		for _, o := range v.creds {
+			if o.Provider == r.Provider {
+				o.Default = o == r
+			}
+		}
+	}
+	return r.Credential, v.saveLocked()
+}
+
+// For picks the credential a run uses for a provider: the one it chose if
+// that still exists, else the provider's default. It returns the secret
+// too, which the caller must not keep or log.
+func (v *Vault) For(provider, id string) (Credential, string, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	r := v.creds[id]
+	if r == nil || r.Provider != provider {
+		r = nil
+		for _, o := range v.creds {
+			if o.Provider == provider && o.Default {
+				r = o
+			}
+		}
+	}
+	if r == nil {
+		return Credential{}, "", fmt.Errorf("no credential for %s is connected; add one in Settings, Credentials", provider)
+	}
+	secret, err := v.open(r)
+	if err != nil {
+		return Credential{}, "", err
+	}
+	return r.Credential, secret, nil
+}
+
+// Resolve is For without the secret.
+func (v *Vault) Resolve(provider, id string) (Credential, error) {
+	c, _, err := v.For(provider, id)
+	return c, err
+}
+
+// Used records a request made with a credential: its status and, when
+// the answer had them, the provider's rate limit headers.
+func (v *Vault) Used(id string, status int, errMsg string, limits map[string]string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	r := v.creds[id]
+	if r == nil {
+		return
+	}
+	now := time.Now().UTC()
+	r.LastUsed = &now
+	r.Requests++
+	r.LastStatus = status
+	if errMsg != "" {
+		r.LastError, r.LastErrAt = errMsg, &now
+	}
+	if len(limits) > 0 {
+		r.Limits, r.LimitsAt = limits, &now
+	}
+	v.saveSoonLocked()
+}
+
+// Checked records the result of testing a credential.
+func (v *Vault) Checked(id string, ok bool, msg string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if r := v.creds[id]; r != nil {
+		r.Check = &Check{At: time.Now().UTC(), OK: ok, Message: msg}
+		if ok {
+			r.LastError, r.LastErrAt = "", nil
+		}
+		_ = v.saveLocked()
+	}
+}

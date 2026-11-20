@@ -82,10 +82,25 @@ func (f *Fleet) pick(want string) (string, error) {
 	return ok[0].ID, nil
 }
 
+// lend picks the credential for a run, from the one asked for or the one it
+// had, and fills in what the agent gets in its place.
+func (f *Fleet) lend(want, had string) (string, map[string]string, error) {
+	if f.Credentials == nil {
+		return "", nil, nil
+	}
+	if want == "" {
+		want = had
+	}
+	return f.Credentials(want)
+}
+
 // Start begins a new run on a host.
 func (f *Fleet) Start(ctx context.Context, hostID string, req hostapi.TurnRequest) (host.Run, error) {
 	hid, err := f.pick(hostID)
 	if err != nil {
+		return host.Run{}, err
+	}
+	if req.Credential, req.Env, err = f.lend(req.Credential, ""); err != nil {
 		return host.Run{}, err
 	}
 	id := host.NewRunID()
@@ -107,8 +122,11 @@ func (f *Fleet) Start(ctx context.Context, hostID string, req hostapi.TurnReques
 
 // Send starts the next turn of a run.
 func (f *Fleet) Send(ctx context.Context, runID string, req hostapi.TurnRequest) (host.Run, error) {
-	c, _, err := f.hostOf(runID)
+	c, run, err := f.hostOf(runID)
 	if err != nil {
+		return host.Run{}, err
+	}
+	if req.Credential, req.Env, err = f.lend(req.Credential, run.Credential); err != nil {
 		return host.Run{}, err
 	}
 	if _, _, err := f.Store.SaveUploads(runID, req.Images); err != nil {
@@ -158,11 +176,15 @@ func (f *Fleet) Delete(ctx context.Context, runID string) (host.Run, error) {
 }
 
 func (f *Fleet) Wake(ctx context.Context, runID string) (host.Run, error) {
-	c, _, err := f.hostOf(runID)
+	c, run, err := f.hostOf(runID)
 	if err != nil {
 		return host.Run{}, err
 	}
-	return c.Wake(ctx, runID)
+	var req hostapi.WakeRequest
+	if req.Credential, req.Env, err = f.lend("", run.Credential); err != nil {
+		return host.Run{}, err
+	}
+	return c.Wake(ctx, runID, req)
 }
 
 func (f *Fleet) Sleep(ctx context.Context, runID string) error {

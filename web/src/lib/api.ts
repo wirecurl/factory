@@ -16,6 +16,7 @@ export interface Run {
   idleTimeout?: string
   config?: Record<string, string>
   host?: string
+  credential?: string
   created: string
   updated: string
   expiresAt?: string
@@ -192,8 +193,10 @@ export interface GCAction {
   error?: string
 }
 
+export type ConnKind = "control" | "data" | "egress"
+
 export interface ConnStatus {
-  kind: "control" | "data"
+  kind: ConnKind
   remote: string
   since: string
   tlsVersion: string
@@ -227,6 +230,18 @@ export interface DialState {
   attempts: number
   lastError?: string
   nextAttempt?: string
+  rttMillis?: number
+}
+
+export interface EgressInfo {
+  problem?: string
+  network: string
+  gateway: string
+  firewall: string
+  requests: number
+  denied: number
+  failed: number
+  active: number
 }
 
 export interface HostInfo {
@@ -248,6 +263,7 @@ export interface HostInfo {
   runs: number
   started: string
   time: string
+  egress?: EgressInfo
   errors?: string[]
   extra?: { link?: DialState[] }
 }
@@ -309,6 +325,75 @@ export interface ServerConfig {
   linkPublic: string
   previewDomain: string
   previewScheme: "http" | "https"
+}
+
+export type CredentialKind = "claude-subscription" | "anthropic-api-key"
+
+export interface CredentialKindInfo {
+  kind: CredentialKind
+  provider: string
+  label: string
+  env: string
+  prefix: string
+  help: string
+}
+
+export interface Credential {
+  id: string
+  name: string
+  kind: CredentialKind
+  provider: string
+  owner?: string
+  hint: string
+  default: boolean
+  created: string
+  expiresAt?: string
+  lastUsed?: string
+  requests: number
+  lastStatus?: number
+  lastError?: string
+  lastErrorAt?: string
+  limits?: Record<string, string>
+  limitsAt?: string
+  check?: { at: string; ok: boolean; message: string }
+}
+
+export interface EgressPolicy {
+  open: boolean
+  allow: string[]
+}
+
+export interface EgressEntry {
+  id: number
+  time: string
+  host: string
+  run: string
+  kind: "api" | "tunnel"
+  target: string
+  decision: "allowed" | "denied" | "failed" | ""
+  status?: number
+  up: number
+  down: number
+  millis: number
+  credential?: string
+  note?: string
+  open?: boolean
+}
+
+export interface EgressTotals {
+  requests: number
+  denied: number
+  failed: number
+  up: number
+  down: number
+  open: number
+}
+
+export interface EgressView {
+  policy: EgressPolicy
+  defaultAllow: string[]
+  entries: EgressEntry[]
+  totals: EgressTotals
 }
 
 export class APIError extends Error {
@@ -373,6 +458,15 @@ export const api = {
   removeHost: (id: string) => call<void>("DELETE", `/api/hosts/${encodeURIComponent(id)}`),
   server: () => call<{ info: ServerInfo; config: ServerConfig }>("GET", "/api/server"),
   saveServerConfig: (c: ServerConfig) => call<{ info: ServerInfo; config: ServerConfig }>("PUT", "/api/server/config", c),
+  credentials: () => call<{ kinds: CredentialKindInfo[]; credentials: Credential[] }>("GET", "/api/credentials"),
+  addCredential: (body: { name: string; kind: CredentialKind; secret: string }) => call<Credential>("POST", "/api/credentials", body),
+  updateCredential: (id: string, body: { name?: string; default?: boolean }) =>
+    call<Credential>("PATCH", `/api/credentials/${encodeURIComponent(id)}`, body),
+  removeCredential: (id: string) => call<void>("DELETE", `/api/credentials/${encodeURIComponent(id)}`),
+  checkCredential: (id: string) => call<Credential>("POST", `/api/credentials/${encodeURIComponent(id)}/check`),
+  egress: (run?: string, limit = 200) =>
+    call<EgressView>("GET", `/api/egress?limit=${limit}${run ? `&run=${encodeURIComponent(run)}` : ""}`),
+  saveEgressPolicy: (p: EgressPolicy) => call<EgressView>("PUT", "/api/egress/policy", p),
 }
 
 export const eventsURL = (id: string) => `${run(id)}/events`

@@ -43,8 +43,21 @@ type Info struct {
 	Runs       int            `json:"runs"`
 	Started    time.Time      `json:"started"`
 	Time       time.Time      `json:"time"`
+	Egress     *EgressInfo    `json:"egress,omitempty"`
 	Errors     []string       `json:"errors,omitempty"`
 	Extra      map[string]any `json:"extra,omitempty"`
+}
+
+// EgressInfo is how the host's sandboxes reach the outside.
+type EgressInfo struct {
+	Problem  string `json:"problem,omitempty"` // why sandboxes have no way out
+	Network  string `json:"network"`
+	Gateway  string `json:"gateway"`
+	Firewall string `json:"firewall"`
+	Requests int64  `json:"requests"`
+	Denied   int64  `json:"denied"`
+	Failed   int64  `json:"failed"`
+	Active   int64  `json:"active"`
 }
 
 // Host serves the host side.
@@ -59,6 +72,8 @@ type Host struct {
 	Ctx context.Context
 	// Status, when set, adds to the host's info, such as its link state.
 	Status func() map[string]any
+	// Egress, when set, reports on the sandboxes' way out.
+	Egress func() *EgressInfo
 
 	started time.Time
 	once    sync.Once
@@ -157,6 +172,10 @@ type TurnRequest struct {
 	Config      map[string]string `json:"config,omitempty"`
 	IdleTimeout *host.Duration    `json:"idleTimeout,omitempty"`
 	Keep        *host.Duration    `json:"keep,omitempty"`
+	// Credential and Env come from the server: which credential the run
+	// uses, and the placeholders the agent gets for it.
+	Credential string            `json:"credential,omitempty"`
+	Env        map[string]string `json:"env,omitempty"`
 }
 
 func (h *Host) turn(w http.ResponseWriter, r *http.Request) {
@@ -179,6 +198,7 @@ func (h *Host) turn(w http.ResponseWriter, r *http.Request) {
 		o.RunID = id
 	}
 	o.Prompt, o.Images, o.Config, o.IdleTimeout, o.Keep = req.Prompt, req.Images, req.Config, req.IdleTimeout, req.Keep
+	o.Credential, o.Env = req.Credential, req.Env
 	if req.Owner != "" {
 		o.Owner = req.Owner
 	}
@@ -282,6 +302,12 @@ func (h *Host) remove(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, run)
 }
 
+// WakeRequest optionally carries the run's credential.
+type WakeRequest struct {
+	Credential string            `json:"credential,omitempty"`
+	Env        map[string]string `json:"env,omitempty"`
+}
+
 func (h *Host) wake(w http.ResponseWriter, r *http.Request) {
 	id, ok := runID(w, r)
 	if !ok {
@@ -289,6 +315,14 @@ func (h *Host) wake(w http.ResponseWriter, r *http.Request) {
 	}
 	o := h.Defaults
 	o.RunID = id
+	// The server may bring the run's credential, as with a turn.
+	var req WakeRequest
+	if r.ContentLength != 0 {
+		if !decode(w, r, &req, 1<<16) {
+			return
+		}
+	}
+	o.Credential, o.Env = req.Credential, req.Env
 	run, err := h.Manager.Wake(h.Ctx, o)
 	if err != nil {
 		fail(w, http.StatusConflict, CodeConflict, err)
@@ -601,6 +635,14 @@ func (h *Host) collectInfo(ctx context.Context) Info {
 	}
 	if h.Status != nil {
 		in.Extra = h.Status()
+	}
+	if h.Egress != nil {
+		in.Egress = h.Egress()
+		if in.Egress != nil && in.Egress.Problem != "" {
+			in.Errors = append(in.Errors, "sandboxes cannot start, they have no way out: "+in.Egress.Problem)
+		} else if in.Egress != nil && in.Egress.Firewall != "active" {
+			in.Errors = append(in.Errors, "firewall for sandboxes "+in.Egress.Firewall)
+		}
 	}
 	return in
 }

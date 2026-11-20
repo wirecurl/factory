@@ -63,6 +63,8 @@ function sleepsAt(run: Run, defaultIdle?: string): number | undefined {
 function SandboxButton({ run, host, onChange }: { run: Run; host?: HostView; onChange: () => void }) {
   const now = useNow()
   const { data: settings } = usePolled(api.settings, 60000)
+  const { data: creds } = usePolled(api.credentials, 60000)
+  const cred = creds?.credentials.find((c) => c.id === run.credential) ?? creds?.credentials.find((c) => c.default)
   const [confirm, setConfirm] = useState(false)
   const state = viewState(run)
   const expired = state === "expired"
@@ -102,6 +104,7 @@ function SandboxButton({ run, host, onChange }: { run: Run; host?: HostView; onC
             items={[
               ["Machine", host ? <>{host.name}{!host.connected && <span className="text-muted-foreground"> · offline</span>}</> : "–"],
               ["Isolation", <>{iso.name} <span className="text-muted-foreground">· {iso.detail}</span></>],
+              ["Credential", cred ? <>{cred.name}{cred.id !== run.credential && <span className="text-muted-foreground"> · default</span>}</> : "none connected"],
               ["Started", <span className="tnum">{new Date(run.created).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span>],
               ...(at ? [["Sleeps in", <span className="tnum">{countdown(at - now)}</span>] as [string, React.ReactNode]] : []),
               ["Work kept", expired ? "–" : run.expiresAt ? `until removed ${until(run.expiresAt)}` : `${run.keep} after the last turn`],

@@ -13,7 +13,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from "@/components/ui/input"
 import { useHosts, type Sample } from "@/hooks/use-hosts"
 import { usePolled } from "@/hooks/use-run"
-import { api, type ConnStatus, type HostView, type JoinToken, type LinkEvent } from "@/lib/api"
+import { api, type ConnKind, type ConnStatus, type HostView, type JoinToken, type LinkEvent } from "@/lib/api"
 import { isolationLabel } from "@/lib/states"
 import { cn } from "@/lib/utils"
 
@@ -259,12 +259,19 @@ export function HostsPage() {
   )
 }
 
-function Channel({ host, kind, now, history }: { host: HostView; kind: "control" | "data"; now: number; history: Map<string, Sample[]> }) {
+const channels: Record<ConnKind, { name: string; what: string }> = {
+  control: { name: "Control", what: "commands and events" },
+  data: { name: "Data", what: "previews" },
+  egress: { name: "Egress", what: "model APIs and internet for sandboxes, asked by the host" },
+}
+
+function Channel({ host, kind, now, history }: { host: HostView; kind: ConnKind; now: number; history: Map<string, Sample[]> }) {
   const c: ConnStatus | undefined = host.conns.find((x) => x.kind === kind)
   const samples = history.get(`${host.id}/${kind}`) ?? []
   const own = host.info?.extra?.link?.find((d) => d.kind === kind)
-  const name = kind === "control" ? "Control" : "Data"
-  const what = kind === "control" ? "commands and events" : "previews"
+  const { name, what } = channels[kind]
+  // On egress the host asks, so the host measures the round trip.
+  const rtt = kind === "egress" ? own?.rttMillis : c?.rttMillis
   if (!c) {
     return (
       <Row>
@@ -276,8 +283,8 @@ function Channel({ host, kind, now, history }: { host: HostView; kind: "control"
     <Row className="flex-wrap">
       <RowText className="basis-40" title={name} sub={`Open for ${span(c.since, now)} · ${what}`} />
       <span className="flex w-28 flex-col text-sm">
-        <span className="tnum">{c.rttMillis.toFixed(1)} ms</span>
-        <Sparkline values={samples.map((s) => s.rtt)} />
+        <span className="tnum">{rtt ? `${rtt.toFixed(1)} ms` : "–"}</span>
+        <Sparkline values={samples.map((s) => s.rtt).filter((v) => v > 0)} />
       </span>
       <span className="flex w-24 flex-col text-sm tnum">
         <span>{rate(samples.at(-1)?.inRate ?? 0)}</span>
@@ -336,6 +343,7 @@ export function HostPage({ id }: { id: string }) {
           <ListCard>
             <Channel host={host} kind="control" now={now} history={history} />
             <Channel host={host} kind="data" now={now} history={history} />
+            <Channel host={host} kind="egress" now={now} history={history} />
           </ListCard>
         </section>
       )}
@@ -362,6 +370,20 @@ export function HostPage({ id }: { id: string }) {
               <Row>
                 <RowText title={info.image} sub={info.imageReady ? "Sandbox image is ready" : "Sandbox image is missing. Build it on the host."} />
               </Row>
+              {info.egress && (
+                <Row className="flex-wrap">
+                  <RowText
+                    className="basis-60"
+                    title={info.egress.problem ? "Sandboxes have no way out" : `Sandboxes reach out through ${info.egress.gateway}`}
+                    sub={info.egress.problem ?? `Network ${info.egress.network} · firewall ${info.egress.firewall}`}
+                  />
+                  {!info.egress.problem && (
+                    <Link href="/settings/network" className="text-muted-foreground text-sm tnum hover:text-foreground">
+                      {info.egress.requests.toLocaleString()} requests · {info.egress.denied} refused · {info.egress.active} open
+                    </Link>
+                  )}
+                </Row>
+              )}
               {info.errors?.map((e) => <Row key={e}><RowText strong={false} title={e} /></Row>)}
             </>
           ) : (

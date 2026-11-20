@@ -71,6 +71,10 @@ type Fleet struct {
 	// PreviewURL, when set, is the public address of a run's port. Hosts
 	// report ports without one; the server knows where it publishes them.
 	PreviewURL func(key string, port int) string
+	// Credentials, when set, picks the credential a run's agent uses: the
+	// one with this id, or the default. It returns the credential's id and
+	// the placeholders the agent gets in the sandbox.
+	Credentials func(id string) (string, map[string]string, error)
 
 	mu       sync.Mutex
 	hosts    map[string]*Host

@@ -1,0 +1,301 @@
+package egress
+
+import (
+	"bufio"
+	"context"
+	"crypto/x509"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"factory/internal/link"
+	"factory/internal/vault"
+)
+
+type allowAll struct{}
+
+func (allowAll) Allow(string, *x509.Certificate) error { return nil }
+
+const secret = "sk-ant-oat01-realrealrealrealrealrealrealrealreal-9999"
+
+// chain is a server with an exit, a host connected to it, and a gateway on
+// the host that takes requests from 127.0.0.1 as run 1234-abcd.
+type chain struct {
+	exit    *Exit
+	gateway string // address of the gateway
+	seen    chan *http.Request
+	vault   *vault.Vault
+}
+
+func newChain(t *testing.T, policy Policy) *chain {
+	t.Helper()
+	ch := &chain{seen: make(chan *http.Request, 10)}
+
+	// The provider: answers like the model API, with rate limit headers,
+	// and remembers what reached it.
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ch.seen <- r.Clone(context.Background())
+		w.Header().Set("Anthropic-Ratelimit-Unified-5h-Utilization", "0.25")
+		if r.URL.Path == "/v1/fail" {
+			w.WriteHeader(401)
+			io.WriteString(w, `{"type":"error","error":{"type":"authentication_error","message":"token expired"}}`)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprintf(w, "data: hello %s\n\n", r.URL.Path)
+	}))
+	t.Cleanup(provider.Close)
+	// A destination for tunnels and plain HTTP.
+	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "web says hi to "+r.Host)
+	}))
+	t.Cleanup(web.Close)
+
+	var err error
+	ch.vault, err = vault.Open(t.TempDir(), filepath.Join(t.TempDir(), "k"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ch.vault.Add("", vault.ClaudeSubscription, "", secret); err != nil {
+		t.Fatal(err)
+	}
+	webAddr := web.Listener.Addr().String()
+	ch.exit = &Exit{
+		Vault:     ch.vault,
+		Run:       func(id string) (string, string, bool) { return "h1", "", id == "1234-abcd" },
+		Policy:    func() Policy { return policy },
+		Upstreams: map[string]string{"anthropic": provider.URL},
+		// Destinations are named, but all lead to the local web server.
+		Dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			if strings.HasPrefix(addr, "private.example:") {
+				return nil, ErrPrivate
+			}
+			var d net.Dialer
+			if addr == provider.Listener.Addr().String() {
+				return d.DialContext(ctx, network, addr)
+			}
+			return d.DialContext(ctx, network, webAddr)
+		},
+	}
+
+	ca, err := link.LoadOrCreateCA(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hub := &link.Hub{CA: ca, Registry: allowAll{}, Egress: ch.exit, PingEvery: time.Second}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go hub.Serve(ln)
+	t.Cleanup(func() { ln.Close() })
+	id, err := link.IssueLocal(ca, "h1", "box", ln.Addr().String(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	d := &link.Dialer{ID: id, Handler: http.NotFoundHandler()}
+	go d.Run(ctx)
+
+	g := &Gateway{Link: d.Egress(), RunFor: func(_ context.Context, ip string) (string, bool) { return "1234-abcd", ip == "127.0.0.1" }}
+	gln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go g.Serve(gln)
+	t.Cleanup(func() { gln.Close() })
+	ch.gateway = gln.Addr().String()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var egress *link.DialState
+		for _, s := range d.State() {
+			if s.Kind == link.KindEgress {
+				egress = &s
+			}
+		}
+		if egress != nil && egress.State == "connected" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the egress connection did not come up: %+v", d.State())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return ch
+}
+
+func TestModelRequestsGetTheRealCredential(t *testing.T) {
+	ch := newChain(t, Policy{})
+	req, _ := http.NewRequest("POST", "http://"+ch.gateway+"/anthropic/v1/messages?beta=true", strings.NewReader(`{"model":"x"}`))
+	req.Header.Set("Authorization", "Bearer "+vault.Placeholder)
+	req.Header.Set("Anthropic-Beta", "oauth-2025-04-20")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != 200 || string(body) != "data: hello /v1/messages\n\n" {
+		t.Fatalf("answer %d %q", res.StatusCode, body)
+	}
+	got := <-ch.seen
+	if got.Header.Get("Authorization") != "Bearer "+secret || got.URL.RawQuery != "beta=true" || got.Header.Get(HeaderRun) != "" {
+		t.Fatalf("the provider saw %v %v", got.Header, got.URL)
+	}
+	c, _ := ch.vault.Resolve("anthropic", "")
+	if c.Requests != 1 || c.Limits["anthropic-ratelimit-unified-5h-utilization"] != "0.25" {
+		t.Fatalf("use of the credential = %+v", c)
+	}
+
+	// The provider's refusal reaches the agent and is kept with the credential.
+	res, err = http.Post("http://"+ch.gateway+"/anthropic/v1/fail", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.ReadAll(res.Body)
+	res.Body.Close()
+	<-ch.seen
+	if c, _ := ch.vault.Resolve("anthropic", ""); res.StatusCode != 401 || c.LastError != "token expired" {
+		t.Fatalf("refusal: %d %+v", res.StatusCode, c)
+	}
+	entries, totals := ch.exit.Log.Recent(10, "1234-abcd")
+	if len(entries) != 2 || entries[1].Target != "anthropic /v1/messages" || entries[1].Down == 0 || totals.Requests != 2 {
+		t.Fatalf("log = %+v %+v", entries, totals)
+	}
+}
+
+func proxyClient(gateway string) *http.Client {
+	u, _ := url.Parse("http://" + gateway)
+	return &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(u)}}
+}
+
+func TestOtherTrafficGoesOnlyWhereAllowed(t *testing.T) {
+	ch := newChain(t, Policy{Allow: []string{"allowed.example", "*.pkg.example:8443"}})
+
+	// Plain HTTP through the proxy.
+	res, err := proxyClient(ch.gateway).Get("http://allowed.example/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != 200 || string(b) != "web says hi to allowed.example" {
+		t.Fatalf("plain HTTP: %d %q", res.StatusCode, b)
+	}
+	res, err = proxyClient(ch.gateway).Get("http://other.example/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ = io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != 403 || !strings.Contains(string(b), "not on the server's allowlist") {
+		t.Fatalf("not allowed: %d %q", res.StatusCode, b)
+	}
+
+	// CONNECT, as HTTPS clients do. Bytes pass both ways untouched.
+	connect := func(target string) (string, *bufio.Reader, net.Conn) {
+		c, err := net.Dial("tcp", ch.gateway)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(c, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", target, target)
+		br := bufio.NewReader(c)
+		line, _ := br.ReadString('\n')
+		return line, br, c
+	}
+	line, br, c := connect("api.pkg.example:8443")
+	if !strings.Contains(line, "200") {
+		t.Fatalf("connect: %q", line)
+	}
+	for l, _ := br.ReadString('\n'); l != "\r\n"; l, _ = br.ReadString('\n') {
+	}
+	fmt.Fprintf(c, "GET / HTTP/1.1\r\nHost: tunnel.example\r\nConnection: close\r\n\r\n")
+	rest, _ := io.ReadAll(br)
+	c.Close()
+	if !strings.Contains(string(rest), "web says hi to tunnel.example") {
+		t.Fatalf("through the tunnel: %q", rest)
+	}
+	for _, target := range []string{"api.pkg.example:443", "allowed.example:22"} {
+		line, _, c := connect(target)
+		c.Close()
+		if !strings.Contains(line, "403") {
+			t.Fatalf("connect to %s: %q", target, line)
+		}
+	}
+
+	// Only sandboxes of the host may use it, and only for its own runs.
+	ch.exit.Run = func(string) (string, string, bool) { return "another-host", "", true }
+	res, err = proxyClient(ch.gateway).Get("http://allowed.example/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 403 {
+		t.Fatalf("a run of another host: %d", res.StatusCode)
+	}
+}
+
+func TestOpenPolicyStillKeepsPrivateAddressesOut(t *testing.T) {
+	ch := newChain(t, Policy{Open: true})
+	res, err := proxyClient(ch.gateway).Get("http://anything.example/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != 200 {
+		t.Fatalf("open: %d", res.StatusCode)
+	}
+	res, err = proxyClient(ch.gateway).Get("http://private.example/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != 502 || !strings.Contains(string(b), "not public") {
+		t.Fatalf("private: %d %q", res.StatusCode, b)
+	}
+}
+
+func TestPolicyAndAddresses(t *testing.T) {
+	p := Policy{Allow: []string{"github.com", "*.npmjs.org", "db.example:5432"}}
+	for _, c := range []struct {
+		host string
+		port int
+		want bool
+	}{
+		{"github.com", 443, true}, {"GitHub.com.", 80, true}, {"api.github.com", 443, false},
+		{"registry.npmjs.org", 443, true}, {"npmjs.org", 443, false}, {"evilnpmjs.org", 443, false},
+		{"github.com", 22, false}, {"db.example", 5432, true}, {"db.example", 443, false},
+	} {
+		if got := p.Permits(c.host, c.port); got != c.want {
+			t.Errorf("%s:%d = %v", c.host, c.port, got)
+		}
+	}
+	if (Policy{Open: true}).Permits("x.example", 22) {
+		t.Error("open policy lets other ports through")
+	}
+	for _, bad := range []string{"*", "localhost", "a b.com", "x.com:99999"} {
+		if (Policy{Allow: []string{bad}}).Validate() == nil {
+			t.Errorf("%q is accepted", bad)
+		}
+	}
+	for a, want := range map[string]bool{
+		"1.1.1.1": true, "127.0.0.1": false, "10.1.2.3": false, "172.18.0.1": false, "192.168.1.1": false,
+		"169.254.169.254": false, "100.64.1.1": false, "::1": false, "fd00::1": false, "2a01:4f8::1": true,
+		"::ffff:127.0.0.1": false, "0.0.0.0": false,
+	} {
+		if got := Public(netip.MustParseAddr(a)); got != want {
+			t.Errorf("Public(%s) = %v", a, got)
+		}
+	}
+}

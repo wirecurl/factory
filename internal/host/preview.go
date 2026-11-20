@@ -142,25 +142,14 @@ func (m *Manager) DialPort(ctx context.Context, key string, port int) (net.Conn,
 	}
 
 	sb.mu.Lock()
-	name, fwd, ip, stopping := sb.run.Container, sb.fwdKey, sb.ip, sb.stopping
+	fwd, stopping := sb.fwdKey, sb.stopping
 	sb.mu.Unlock()
 	if stopping || fwd == "" {
 		return nil, ErrAsleep
 	}
-	if ip == "" {
-		out, err := docker(ctx, "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", name)
-		if err != nil {
-			return nil, err
-		}
-		if f := strings.Fields(out); len(f) > 0 {
-			ip = f[0]
-		}
-		if ip == "" {
-			return nil, errors.New("the sandbox has no network address")
-		}
-		sb.mu.Lock()
-		sb.ip = ip
-		sb.mu.Unlock()
+	ip, err := sb.address(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	d := net.Dialer{Timeout: 5 * time.Second}

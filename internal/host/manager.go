@@ -29,9 +29,15 @@ type TurnOptions struct {
 	Owner       string   // the person who triggered the run
 	Image       string
 	Runtime     string
-	Credentials string // env file handed to the sandbox, never read here
-	Memory      string
-	CPUs        string
+	Credentials string // env file handed to the sandbox when there is no egress, never read here
+	// Credential and Env, when set, become the run's: the id of the
+	// credential the central server lends it, and the variables the agent
+	// gets in its place (placeholders, never secrets). They apply from the
+	// next sandbox on.
+	Credential string
+	Env        map[string]string
+	Memory     string
+	CPUs       string
 	// IdleTimeout and Keep, when set, become the run's own values.
 	IdleTimeout *Duration
 	Keep        *Duration
@@ -66,6 +72,10 @@ type Manager struct {
 	// unless set.
 	PreviewDomain string
 	PreviewScheme string
+
+	// Egress, when set, puts sandboxes on a network of their own with no
+	// way out but the egress gateway.
+	Egress *Egress
 
 	mu   sync.Mutex
 	live map[string]*sandbox
@@ -224,6 +234,7 @@ func (m *Manager) acquire(ctx context.Context, o TurnOptions) (*sandbox, error) 
 				Created: time.Now().UTC(),
 			}
 			mergeConfig(run, o.Config)
+			applyCredential(run, o)
 			for _, v := range []string{run.WorkVolume, run.HomeVolume} {
 				if err := createVolume(ctx, v, id, m.HostID); err != nil {
 					return nil, err
@@ -242,6 +253,7 @@ func (m *Manager) acquire(ctx context.Context, o TurnOptions) (*sandbox, error) 
 				return nil, fmt.Errorf("run %s has expired, its work state is gone (%s)", run.ID, run.ExpiredWhy)
 			}
 			mergeConfig(run, o.Config)
+			applyCredential(run, o)
 		}
 		var err error
 		if sb, err = m.startSandbox(run, o, created); err != nil {
@@ -256,6 +268,7 @@ func (m *Manager) acquire(ctx context.Context, o TurnOptions) (*sandbox, error) 
 	}
 
 	sb.mu.Lock()
+	applyCredential(sb.run, o)
 	if o.IdleTimeout != nil {
 		sb.run.IdleTimeout = o.IdleTimeout
 	}
@@ -527,6 +540,9 @@ func (sb *sandbox) armIdleLocked(justWoke bool) {
 }
 
 func (m *Manager) startSandbox(run *Run, o TurnOptions, created bool) (*sandbox, error) {
+	if e := m.Egress; e != nil && e.Gateway == "" {
+		return nil, fmt.Errorf("sandboxes on this host have no way out yet: %s", e.Problem)
+	}
 	self, err := os.Executable()
 	if err != nil {
 		return nil, err
@@ -564,7 +580,9 @@ func (m *Manager) startSandbox(run *Run, o TurnOptions, created bool) (*sandbox,
 		"-v", run.HomeVolume+":/home/node",
 		"-v", self+":/factory/factory:ro",
 	)
-	if o.Credentials != "" {
+	if m.Egress != nil {
+		args = append(args, m.Egress.dockerArgs(run.Env)...)
+	} else if o.Credentials != "" {
 		args = append(args, "--env-file", o.Credentials)
 	}
 	args = append(args, run.Image, "/factory/factory", "runner")

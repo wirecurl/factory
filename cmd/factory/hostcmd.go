@@ -6,13 +6,16 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"time"
 
+	"factory/internal/egress"
 	"factory/internal/host"
 	"factory/internal/hostapi"
 	"factory/internal/link"
@@ -52,14 +55,15 @@ func version() string {
 func hostFlags(fs *flag.FlagSet, d *host.TurnOptions) {
 	fs.StringVar(&d.Image, "image", env("FACTORY_IMAGE", "factory-sandbox"), "sandbox image")
 	fs.StringVar(&d.Runtime, "runtime", "", "container runtime (default: runsc if installed, else runc)")
-	fs.StringVar(&d.Credentials, "credentials", env("FACTORY_CREDENTIALS", ""), "env file with the agent credentials")
+	fs.StringVar(&d.Credentials, "credentials", env("FACTORY_CREDENTIALS", ""), "env file with agent credentials; ignored once the host is joined, the server lends credentials then")
 	fs.StringVar(&d.Memory, "memory", "2g", "memory limit per sandbox")
 	fs.StringVar(&d.CPUs, "cpus", "2", "cpu limit per sandbox")
 }
 
 type localHost struct {
 	*hostapi.Host
-	dialer *link.Dialer
+	dialer  *link.Dialer
+	gateway *egress.Gateway
 }
 
 // hostIdentity is the id this machine's sandboxes are labelled with: the
@@ -90,12 +94,60 @@ func newHost(ctx context.Context, store host.Store, d host.TurnOptions, name str
 		}
 		return map[string]any{"link": h.dialer.State()}
 	}
+	h.Host.Egress = func() *hostapi.EgressInfo {
+		e := h.Manager.Egress
+		switch {
+		case e == nil:
+			return nil
+		case e.Gateway == "" || h.gateway == nil:
+			return &hostapi.EgressInfo{Problem: e.Problem}
+		}
+		st := h.gateway.Stats()
+		return &hostapi.EgressInfo{Network: e.Network, Gateway: e.Proxy(), Firewall: e.Firewall,
+			Requests: st.Requests, Denied: st.Denied, Failed: st.Failed, Active: st.Active}
+	}
 	return h
 }
 
+// dial keeps the host's connections to the server, and gives its sandboxes
+// their way out through the server.
 func (h *localHost) dial(ctx context.Context, id *link.Identity) {
 	h.dialer = &link.Dialer{ID: id, Version: version(), Handler: h.Handler(), Logf: log.Printf}
+	if err := h.startEgress(ctx); err != nil {
+		log.Printf("egress: %v; sandboxes cannot start until this is fixed", err)
+	}
 	h.dialer.Run(ctx)
+}
+
+// startEgress sets up the sandboxes' network and the gateway on it.
+// Without it, sandboxes would not start: they get no credential any other
+// way.
+func (h *localHost) startEgress(ctx context.Context) error {
+	if h.Defaults.Credentials != "" {
+		log.Printf("egress: ignoring the credentials file %s; the server lends credentials now", h.Defaults.Credentials)
+		h.Defaults.Credentials = ""
+	}
+	// Until it is set up, sandboxes refuse to start.
+	h.Manager.Egress = &host.Egress{Problem: "setting up"}
+	e, err := host.SetupEgress(ctx, h.Manager.HostID)
+	if err != nil {
+		h.Manager.Egress = &host.Egress{Problem: err.Error()}
+		return err
+	}
+	if e.Firewall != "active" {
+		log.Printf("egress: firewall %s", e.Firewall)
+	}
+	ln, err := net.Listen("tcp", net.JoinHostPort(e.Gateway, strconv.Itoa(host.EgressPort)))
+	if err != nil {
+		h.Manager.Egress = &host.Egress{Problem: "gateway: " + err.Error()}
+		return fmt.Errorf("gateway: %w", err)
+	}
+	context.AfterFunc(ctx, func() { ln.Close() })
+	h.gateway = &egress.Gateway{Link: h.dialer.Egress(), RunFor: h.Manager.RunForIP}
+	go func() { _ = h.gateway.Serve(ln) }()
+	h.Manager.Egress = e
+	log.Printf("egress: sandboxes on %s reach out through %s", e.Network, e.Proxy())
+	return nil
 }
 
 func cmdHost(ctx context.Context, store host.Store, args []string) error {

@@ -130,9 +130,9 @@ func (c *Client) Delete(ctx context.Context, id string) (host.Run, error) {
 	return run, c.do(ctx, "DELETE", runPath(id, ""), nil, &run)
 }
 
-func (c *Client) Wake(ctx context.Context, id string) (host.Run, error) {
+func (c *Client) Wake(ctx context.Context, id string, req WakeRequest) (host.Run, error) {
 	var run host.Run
-	return run, c.do(ctx, "POST", runPath(id, "/sandbox"), nil, &run)
+	return run, c.do(ctx, "POST", runPath(id, "/sandbox"), req, &run)
 }
 
 func (c *Client) Sleep(ctx context.Context, id, reason string) error {

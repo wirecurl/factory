@@ -24,11 +24,13 @@ import (
 	"strings"
 	"time"
 
+	"factory/internal/egress"
 	"factory/internal/event"
 	"factory/internal/fleet"
 	"factory/internal/host"
 	"factory/internal/hostapi"
 	"factory/internal/link"
+	"factory/internal/vault"
 )
 
 // The web interface is built from web/ into ui/dist (make ui). Without a
@@ -59,6 +61,9 @@ type Server struct {
 	Config *ConfigStore
 	// Info describes the server for the settings page.
 	Info ServerInfo
+	// Vault keeps the credentials, Egress lends them out.
+	Vault  *vault.Vault
+	Egress *egress.Exit
 }
 
 // ServerInfo is what the settings page shows about the server's setup that
@@ -106,6 +111,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/hosts/tokens", s.newToken)
 	mux.HandleFunc("DELETE /api/hosts/tokens/{hash}", s.revokeToken)
 	mux.HandleFunc("DELETE /api/hosts/{id}", s.removeHost)
+	mux.HandleFunc("GET /api/credentials", s.listCredentials)
+	if s.Vault != nil {
+		mux.HandleFunc("POST /api/credentials", s.addCredential)
+		mux.HandleFunc("PATCH /api/credentials/{id}", s.updateCredential)
+		mux.HandleFunc("DELETE /api/credentials/{id}", s.removeCredential)
+		mux.HandleFunc("POST /api/credentials/{id}/check", s.checkCredential)
+	}
+	mux.HandleFunc("GET /api/egress", s.getEgress)
+	mux.HandleFunc("PUT /api/egress/policy", s.putEgressPolicy)
 	return mux
 }
 

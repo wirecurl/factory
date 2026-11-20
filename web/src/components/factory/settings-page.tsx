@@ -29,19 +29,28 @@ export function BackToSettings({ to = "/settings", label = "Settings" }: { to?: 
   )
 }
 
-// SettingsPage lists the settings pages. Agent profiles, credentials,
-// environments and API clients follow once the server has them.
+// SettingsPage lists the settings pages. Agent profiles, environments and
+// API clients follow once the server has them.
 export function SettingsPage() {
   const { snapshot } = useHosts()
   const { data: runs } = useRuns()
   const { data: settings } = usePolled(api.settings, 0)
+  const { data: creds } = usePolled(api.credentials, 0)
+  const { data: egress } = usePolled(() => api.egress(undefined, 1), 0)
+  const credFact = creds
+    ? creds.credentials.length === 0
+      ? "none yet, runs cannot start"
+      : `${creds.credentials.length} connected`
+    : ""
   const hosts = (snapshot?.hosts ?? []).filter((h) => !h.removed)
   const awake = (runs ?? []).filter((r) => r.container).length
   const pages = [
+    { href: "/settings/credentials", title: "Credentials", sub: "Subscriptions and API keys the agents borrow", fact: credFact },
+    { href: "/settings/network", title: "Network", sub: "Where sandboxes may connect, and what went out", fact: egress ? (egress.policy.open ? "any public address" : `${egress.policy.allow.length} destinations allowed`) : "" },
     { href: "/settings/hosts", title: "Hosts", sub: "Machines that run sandboxes, and adding new ones", fact: hosts.length ? `${hosts.filter((h) => h.connected).length} of ${hosts.length} online` : "" },
     { href: "/settings/sandboxes", title: "Sandboxes and runs", sub: "What is awake, what is kept, and cleaning up", fact: runs ? `${awake} awake · ${runs.length} runs` : "" },
     { href: "/settings/lifetimes", title: "Lifetime defaults", sub: "How long sandboxes stay awake and work is kept", fact: settings ? `sleeps after ${settings.idleTimeout}` : "" },
-    { href: "/settings/server", title: "Server and network", sub: "Where hosts connect and previews are published", fact: "" },
+    { href: "/settings/server", title: "Server", sub: "Where hosts connect and previews are published", fact: "" },
   ]
   return (
     <Page>
@@ -117,7 +126,7 @@ export function ServerPage() {
     <Page>
       <PageHeader
         back={<BackToSettings />}
-        title="Server and network"
+        title="Server"
         sub="These apply at once, without a restart."
         action={<Button size="lg" onClick={save} disabled={!changed}>Save</Button>}
       />

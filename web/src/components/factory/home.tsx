@@ -5,7 +5,7 @@ import { CaretDownIcon } from "@phosphor-icons/react"
 
 import { useHosts } from "@/hooks/use-hosts"
 import { columns, useLayout } from "@/hooks/use-layout"
-import { useOwner, useRuns, useRunView } from "@/hooks/use-run"
+import { useOwner, usePolled, useRuns, useRunView } from "@/hooks/use-run"
 import { api, type Catalog, type HostView, type Run } from "@/lib/api"
 import { activity, agentName, bucket, isolationLabel, viewState } from "@/lib/states"
 import { cn } from "@/lib/utils"
@@ -13,11 +13,13 @@ import { cn } from "@/lib/utils"
 import { Avatar, Count, LabeledMeter, ListCard, Row, RowText, SectionLabel } from "./bits"
 import { choiceLabel, Composer, selectOptions } from "./composer"
 import { age, resetsAt, runTitle } from "./format"
+import { usageOf } from "./credentials-page"
 import { StateGlyph } from "./glyph"
 import { openRequest, RequestCard } from "./requests"
 import { useConfigChoices } from "./run-page"
 
 function NewRun({ catalog }: { catalog?: Catalog }) {
+  const { data: creds } = usePolled(api.credentials, 30000)
   const [, navigate] = useLocation()
   const [owner] = useOwner()
   const config = useConfigChoices(catalog?.options ?? [], undefined)
@@ -61,7 +63,13 @@ function NewRun({ catalog }: { catalog?: Catalog }) {
         }}
         onConfig={config.set}
       />
-      <p className="mt-3 text-center text-muted-foreground text-xs">Every run works in its own sandbox on your machines.</p>
+      {creds && creds.credentials.length === 0 ? (
+        <p className="mt-3 text-center font-medium text-xs">
+          No credential is connected yet, so runs cannot start. <Link href="/settings/credentials" className="underline underline-offset-2">Connect one</Link>
+        </p>
+      ) : (
+        <p className="mt-3 text-center text-muted-foreground text-xs">Every run works in its own sandbox on your machines.</p>
+      )}
     </section>
   )
 }
@@ -117,7 +125,7 @@ function Tile({ label, figure, unit, line, open, onClick }: {
 }
 
 function healthy(h: HostView) {
-  return h.connected && h.conns.length >= 2 && h.sync.state === "live" && (h.info?.imageReady ?? true)
+  return h.connected && h.conns.length >= 3 && h.sync.state === "live" && (h.info?.imageReady ?? true) && !h.info?.egress?.problem
 }
 
 function hostLoad(h: HostView) {
@@ -144,9 +152,16 @@ function RightNow({ runs, catalog }: { runs: Run[]; catalog?: Catalog }) {
   const sandboxes = hosts.reduce((n, h) => n + (h.info?.sandboxes ?? 0), 0)
   const sick = hosts.filter((h) => !healthy(h))
   const working = runs.filter((r) => bucket(r) === "working")
+  const { data: creds } = usePolled(api.credentials, 15000)
+  const used = (creds?.credentials ?? []).map((c) => ({ c, u: usageOf(c) })).filter((x) => x.u)
+  const main = used.find((x) => x.c.default) ?? used[0]
   const w = catalog?.limits?.unifiedWindows
-  const five = w?.five_hour
-  const week = w?.seven_day
+  // The credentials' own figures come from every request; the agent's
+  // report is the fallback.
+  const five = main?.u?.five
+    ? { utilization: main.u.five.used / 100, resetsAt: main.u.five.resets }
+    : w?.five_hour
+  const week = main?.u?.week ? { utilization: main.u.week.used / 100, resetsAt: main.u.week.resets } : w?.seven_day
   const toggle = (d: Detail) => setOpen((o) => (o === d ? undefined : d))
 
   return (
@@ -231,7 +246,14 @@ function RightNow({ runs, catalog }: { runs: Run[]; catalog?: Catalog }) {
 
       {open === "usage" && (
         <ListCard className="animate-enter">
-          <Row className="flex-wrap items-start py-3.5">
+          {used.map(({ c, u }) => (
+            <Row key={c.id} href="/settings/credentials" className="flex-wrap items-start py-3.5">
+              <RowText className="basis-35" title={c.name} sub={c.kind === "claude-subscription" ? "Claude subscription" : "API key"} />
+              {u?.five && <LabeledMeter className="w-42" label="5 hours" value={u.five.used} note={u.five.resets ? `resets ${resetsAt(u.five.resets)}` : undefined} />}
+              {u?.week && <LabeledMeter className="w-42" label="This week" value={u.week.used} note={u.week.resets ? `resets ${resetsAt(u.week.resets)}` : undefined} />}
+            </Row>
+          ))}
+          {used.length === 0 && <Row className="flex-wrap items-start py-3.5">
             <RowText className="basis-35" title={agentName(catalog?.agent.name)} sub="Subscription" />
             {five && (
               <LabeledMeter className="w-42" label="5 hours" value={(five.utilization ?? 0) * 100} note={five.resetsAt ? `resets ${resetsAt(five.resetsAt)}` : undefined} />
@@ -239,7 +261,7 @@ function RightNow({ runs, catalog }: { runs: Run[]; catalog?: Catalog }) {
             {week && (
               <LabeledMeter className="w-42" label="This week" value={(week.utilization ?? 0) * 100} note={week.resetsAt ? `resets ${resetsAt(week.resetsAt)}` : undefined} />
             )}
-          </Row>
+          </Row>}
         </ListCard>
       )}
     </section>

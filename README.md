@@ -105,10 +105,11 @@ certificate for your domain, and start with `--preview-scheme https`.
 The server keeps a copy of every run record and the full event log of every run. Hosts hold the work state
 (the volumes) and run the sandboxes. A run stays on the host it started on.
 
-Each host keeps two connections open to the server's link port (`--link-addr`, default `:7443`): one for
-commands and events, one for previews. Both are TLS 1.3 with certificates on both sides, from an authority
-the server creates on first start. The server makes its requests to the host over these connections with
-HTTP/2, so hosts need no open port and can sit behind NAT. It pings every connection every five seconds.
+Each host keeps three connections open to the server's link port (`--link-addr`, default `:7443`): control for
+commands and events, data for previews, and egress for everything its sandboxes send out. All are TLS 1.3 with
+certificates on both sides, from an authority the server creates on first start. On control and data the server
+makes its requests to the host with HTTP/2, so hosts need no open port and can sit behind NAT; on egress the host
+asks. The server pings control and data every five seconds, the host pings egress.
 
 Adding a host: in the web interface, Hosts, "Add host". That makes a one-time token, valid for an hour, and one
 command for the new machine. The command downloads Factory from the server, checks its SHA-256, joins with the
@@ -132,8 +133,42 @@ connection, disconnection and refused attempt.
 | `DELETE /api/hosts/{id}` | removes a host |
 | `GET /api/server`, `PUT /api/server/config` | the server's setup; join address, preview domain and scheme can change while it runs |
 
-Not yet: credentials are still an env file per host, each host needs the sandbox image locally, and egress is
-not yet limited to the server's proxy.
+Not yet: each host needs the sandbox image locally.
+
+## Credentials and network
+
+Credentials live on the server only, encrypted with AES-256-GCM under a key in a file of its own (`--vault-key`,
+default `$FACTORY_STATE/vault.key`, outside the data directory). Settings, Credentials takes a Claude subscription
+token (`claude setup-token`) or an Anthropic API key, checks it against the provider at once (listing the models
+costs nothing) and from then on shows only metadata: the last four characters, when it ends, when it was last
+used, the last refusal, and the subscription's 5-hour and weekly use from the provider's rate limit headers. One
+credential per provider is the default; a run keeps the one it started with while it exists.
+
+Sandboxes never see a secret. Each host puts its sandboxes on a Docker network of their own (`--internal`, no
+traffic between sandboxes) where the only peer is the host's egress gateway; a firewall rule keeps them away from
+every other port of the host. The agent gets a placeholder in `CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`
+and `ANTHROPIC_BASE_URL` pointing at the gateway; everything else goes through the gateway as HTTP proxy
+(`HTTPS_PROXY`). The gateway knows the run by the sandbox's address and passes each request over the egress
+connection to the server, which
+
+- puts the run's credential into model requests and sends them to the provider,
+- lets other connections through (CONNECT, TLS stays end to end) only to destinations on the allowlist, or to any
+  public address on ports 80 and 443 if the server is set to that, and never to private addresses,
+- logs every request and connection with run, host, target, decision, bytes and duration, never headers or bodies.
+
+Settings, Network edits the allowlist and shows the traffic live; a refused destination can be allowed from there.
+
+| Request | What it does |
+|---|---|
+| `GET /api/credentials` | kinds of credential and every credential's metadata |
+| `POST /api/credentials` with `{"name", "kind", "secret"}` | stores and checks a credential |
+| `PATCH /api/credentials/{id}` with `{"name"}` or `{"default": true}` | renames, or makes it the default |
+| `POST /api/credentials/{id}/check`, `DELETE /api/credentials/{id}` | checks it again, forgets it |
+| `GET /api/egress?run=&limit=` | the policy and the latest traffic |
+| `PUT /api/egress/policy` with `{"open", "allow"}` | changes where sandboxes may connect |
+
+`factory run` on its own, without a server, still takes an env file with the credential (`--credentials`) and
+gives it to the sandbox directly.
 
 ## Layout
 
@@ -149,6 +184,8 @@ not yet limited to the server's proxy.
 | `internal/link` | host connections: authority, join, TLS, multiplexing, measurements |
 | `internal/hostapi` | what the server asks of a host, and the sync stream of runs and events |
 | `internal/fleet` | the server's hosts, join tokens, mirrored runs, routing of every action to its host |
+| `internal/vault` | the server's encrypted credentials |
+| `internal/egress` | the way out of sandboxes: gateway on the host, exit with credentials and allowlist on the server |
 | `web/` | web interface: React, Vite, shadcn/ui, AI Elements |
 | `design/` | design spec, tokens, mark and reference mocks for the web interface |
 | `sandbox/` | default sandbox image |

@@ -20,11 +20,25 @@ import (
 )
 
 // Kinds of connection a host keeps open. Data carries previews, so a large
-// download does not hold up control messages and events.
+// download does not hold up control messages and events. On control and
+// data the server asks and the host answers; on egress it is the other way
+// round: the host passes on what its sandboxes send to the internet.
 const (
 	KindControl = "control"
 	KindData    = "data"
+	KindEgress  = "egress"
 )
+
+// Kinds lists the kinds of connection in the order they are shown.
+var Kinds = []string{KindControl, KindData, KindEgress}
+
+type hostKey struct{}
+
+// HostID tells which host a request on an egress connection came from.
+func HostID(ctx context.Context) string {
+	id, _ := ctx.Value(hostKey{}).(string)
+	return id
+}
 
 // ErrOffline means the host has no connection to the server right now.
 var ErrOffline = errors.New("the host is not connected")
@@ -52,6 +66,10 @@ type Hub struct {
 	// OnEvent reports what happens to connections: connected, closed,
 	// refused. It is called without locks held.
 	OnEvent func(hostID, kind, what, detail string)
+	// Egress serves the requests hosts send on their egress connections;
+	// HostID(r.Context()) is the host that sent one. Without it hosts
+	// cannot open an egress connection.
+	Egress http.Handler
 
 	PingEvery time.Duration // default 5s
 
@@ -73,8 +91,9 @@ type Conn struct {
 	CertExpires time.Time
 	HostVersion string
 
-	cc        *http2.ClientConn
+	cc        *http2.ClientConn // nil on egress connections, where the host asks
 	raw       *meteredConn
+	active    atomic.Int64 // requests in progress on an egress connection
 	rtt       atomic.Int64 // nanoseconds of the last ping
 	lastPing  atomic.Int64 // unix nanoseconds
 	pingFails atomic.Int64
@@ -100,20 +119,36 @@ type ConnStatus struct {
 }
 
 func (c *Conn) Status() ConnStatus {
-	st := c.cc.State()
 	s := ConnStatus{
 		Kind: c.Kind, Remote: c.Remote, Since: c.Since, TLSVersion: c.TLSVersion, Cipher: c.Cipher,
 		CertSerial: c.CertSerial, CertExpires: c.CertExpires, HostVersion: c.HostVersion,
 		RTTMillis:    float64(c.rtt.Load()) / 1e6,
 		PingFailures: c.pingFails.Load(),
 		BytesIn:      c.raw.in.Load(), BytesOut: c.raw.out.Load(),
-		StreamsActive: st.StreamsActive, MaxStreams: st.MaxConcurrentStreams,
+	}
+	if c.cc != nil {
+		st := c.cc.State()
+		s.StreamsActive, s.MaxStreams = st.StreamsActive, st.MaxConcurrentStreams
+	} else {
+		s.StreamsActive, s.MaxStreams = int(c.active.Load()), egressStreams
 	}
 	if t := c.lastPing.Load(); t > 0 {
 		s.LastPing = time.Unix(0, t).UTC()
 	}
 	return s
 }
+
+// close ends the connection.
+func (c *Conn) close() {
+	if c.cc != nil {
+		c.cc.Close()
+	}
+	c.raw.Close()
+}
+
+// egressStreams is how many requests a host may have in progress at once on
+// its egress connection.
+const egressStreams = 1000
 
 func (h *Hub) event(hostID, kind, what, detail string) {
 	if h.OnEvent != nil {
@@ -189,8 +224,13 @@ func (h *Hub) handshake(tc *tls.Conn) {
 	}
 	line, err := readLine(tc, 1024)
 	var hello Hello
-	if err != nil || json.Unmarshal([]byte(line), &hello) != nil || (hello.Kind != KindControl && hello.Kind != KindData) {
+	if err != nil || json.Unmarshal([]byte(line), &hello) != nil || (hello.Kind != KindControl && hello.Kind != KindData && hello.Kind != KindEgress) {
 		fmt.Fprintf(tc, "error bad hello\n")
+		tc.Close()
+		return
+	}
+	if hello.Kind == KindEgress && h.Egress == nil {
+		fmt.Fprintf(tc, "error this server offers no egress\n")
 		tc.Close()
 		return
 	}
@@ -201,17 +241,20 @@ func (h *Hub) handshake(tc *tls.Conn) {
 	_ = tc.SetDeadline(time.Time{})
 
 	raw := newMetered(tc)
-	tr := &http2.Transport{ReadIdleTimeout: 15 * time.Second, PingTimeout: 10 * time.Second, WriteByteTimeout: 30 * time.Second}
-	cc, err := tr.NewClientConn(raw)
-	if err != nil {
-		raw.Close()
-		return
-	}
 	c := &Conn{
 		HostID: hostID, Kind: hello.Kind, Remote: remote, Since: time.Now().UTC(),
 		TLSVersion: tls.VersionName(st.Version), Cipher: tls.CipherSuiteName(st.CipherSuite),
 		CertSerial: cert.SerialNumber.Text(16), CertExpires: cert.NotAfter.UTC(), HostVersion: hello.Version,
-		cc: cc, raw: raw,
+		raw: raw,
+	}
+	if hello.Kind != KindEgress {
+		tr := &http2.Transport{ReadIdleTimeout: 15 * time.Second, PingTimeout: 10 * time.Second, WriteByteTimeout: 30 * time.Second}
+		cc, err := tr.NewClientConn(raw)
+		if err != nil {
+			raw.Close()
+			return
+		}
+		c.cc = cc
 	}
 	h.mu.Lock()
 	if h.conns == nil {
@@ -224,10 +267,36 @@ func (h *Hub) handshake(tc *tls.Conn) {
 	h.conns[hostID][hello.Kind] = c
 	h.mu.Unlock()
 	if old != nil {
-		old.cc.Close() // the host reconnected before the old one was noticed as dead
+		old.close() // the host reconnected before the old one was noticed as dead
 	}
 	h.event(hostID, hello.Kind, "connected", fmt.Sprintf("from %s, %s, host version %s", remote, c.TLSVersion, hello.Version))
+	if c.cc == nil {
+		go h.serveEgress(c)
+		return
+	}
 	go h.watch(c)
+}
+
+// serveEgress answers the host's requests until the connection ends. The
+// host measures the round trip time on this connection; the server only
+// sees whether it is alive.
+func (h *Hub) serveEgress(c *Conn) {
+	srv := &http2.Server{
+		MaxConcurrentStreams: egressStreams,
+		ReadIdleTimeout:      15 * time.Second,
+		PingTimeout:          10 * time.Second,
+		WriteByteTimeout:     30 * time.Second,
+	}
+	ctx, cancel := context.WithCancel(context.WithValue(context.Background(), hostKey{}, c.HostID))
+	defer cancel()
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c.active.Add(1)
+		defer c.active.Add(-1)
+		h.Egress.ServeHTTP(w, r)
+	})
+	srv.ServeConn(c.raw, &http2.ServeConnOpts{Context: ctx, Handler: handler})
+	c.raw.Close()
+	h.drop(c, c.raw.why())
 }
 
 // watch pings the connection and removes it once it is gone.
@@ -264,7 +333,12 @@ loop:
 			ping()
 		}
 	}
-	c.cc.Close()
+	c.close()
+	h.drop(c, reason)
+}
+
+// drop forgets a connection that ended.
+func (h *Hub) drop(c *Conn, reason string) {
 	h.mu.Lock()
 	if h.conns[c.HostID][c.Kind] == c {
 		delete(h.conns[c.HostID], c.Kind)
@@ -312,7 +386,7 @@ func (h *Hub) Disconnect(hostID string) {
 	}
 	h.mu.Unlock()
 	for _, c := range cs {
-		c.cc.Close()
+		c.close()
 	}
 }
 
@@ -336,6 +410,9 @@ func (t hostTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		c = t.h.conns[t.hostID][KindControl]
 	}
 	t.h.mu.Unlock()
+	if c != nil && c.cc == nil {
+		c = nil
+	}
 	if c == nil {
 		if req.Body != nil {
 			req.Body.Close()

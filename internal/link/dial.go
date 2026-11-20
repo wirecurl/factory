@@ -213,6 +213,9 @@ type DialState struct {
 	Attempts    int       `json:"attempts"`
 	LastError   string    `json:"lastError,omitempty"`
 	NextAttempt time.Time `json:"nextAttempt,omitzero"`
+	// RTTMillis is the last round trip time the host measured, on the
+	// egress connection, where the host is the one asking.
+	RTTMillis float64 `json:"rttMillis,omitempty"`
 }
 
 // Dialer keeps a host's connections to the server open and serves Handler
@@ -224,8 +227,9 @@ type Dialer struct {
 	// Logf, when set, reports connection changes.
 	Logf func(format string, args ...any)
 
-	mu    sync.Mutex
-	state map[string]*DialState
+	mu     sync.Mutex
+	state  map[string]*DialState
+	egress *http2.ClientConn
 }
 
 func (d *Dialer) logf(format string, args ...any) {
@@ -253,7 +257,7 @@ func (d *Dialer) State() []DialState {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	var out []DialState
-	for _, k := range []string{KindControl, KindData} {
+	for _, k := range Kinds {
 		if s := d.state[k]; s != nil {
 			out = append(out, *s)
 		}
@@ -261,10 +265,10 @@ func (d *Dialer) State() []DialState {
 	return out
 }
 
-// Run keeps both connections open until ctx ends.
+// Run keeps the connections open until ctx ends.
 func (d *Dialer) Run(ctx context.Context) {
 	var wg sync.WaitGroup
-	for _, kind := range []string{KindControl, KindData} {
+	for _, kind := range Kinds {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -355,6 +359,9 @@ func (d *Dialer) serve(ctx context.Context, kind string) error {
 
 	stop := context.AfterFunc(ctx, func() { c.Close() })
 	defer stop()
+	if kind == KindEgress {
+		return d.ask(ctx, newMetered(c))
+	}
 	srv := &http2.Server{
 		MaxConcurrentStreams: 1000,
 		ReadIdleTimeout:      15 * time.Second,
@@ -369,4 +376,71 @@ func (d *Dialer) serve(ctx context.Context, kind string) error {
 // PEM-encodes a certificate, for callers that store or show one.
 func CertPEM(c *x509.Certificate) []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: c.Raw})
+}
+
+// ask keeps the egress connection, on which the host asks the server, until
+// it ends, and measures its round trip time.
+func (d *Dialer) ask(ctx context.Context, raw *meteredConn) error {
+	tr := &http2.Transport{ReadIdleTimeout: 15 * time.Second, PingTimeout: 10 * time.Second, WriteByteTimeout: 30 * time.Second}
+	cc, err := tr.NewClientConn(raw)
+	if err != nil {
+		raw.Close()
+		return err
+	}
+	d.mu.Lock()
+	d.egress = cc
+	d.mu.Unlock()
+	defer func() {
+		d.mu.Lock()
+		if d.egress == cc {
+			d.egress = nil
+		}
+		d.mu.Unlock()
+		cc.Close()
+		raw.Close()
+	}()
+	tick := time.NewTicker(5 * time.Second)
+	defer tick.Stop()
+	fails := 0
+	for {
+		pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		start := time.Now()
+		err := cc.Ping(pctx)
+		cancel()
+		if err != nil {
+			if fails++; fails >= 2 {
+				return fmt.Errorf("no answer to pings: %w", err)
+			}
+		} else {
+			fails = 0
+			rtt := float64(time.Since(start)) / 1e6
+			d.set(KindEgress, func(s *DialState) { s.RTTMillis = rtt })
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-raw.done:
+			return errors.New(raw.why())
+		case <-tick.C:
+		}
+	}
+}
+
+// Egress is how the host asks the server: requests go out on the egress
+// connection, and fail with ErrOffline while there is none.
+func (d *Dialer) Egress() http.RoundTripper { return egressTransport{d} }
+
+type egressTransport struct{ d *Dialer }
+
+func (t egressTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	t.d.mu.Lock()
+	cc := t.d.egress
+	t.d.mu.Unlock()
+	if cc == nil {
+		if req.Body != nil {
+			req.Body.Close()
+		}
+		return nil, ErrOffline
+	}
+	return cc.RoundTrip(req)
 }

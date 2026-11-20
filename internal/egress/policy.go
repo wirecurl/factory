@@ -1,0 +1,116 @@
+// Package egress is the only way out of a sandbox. On a host, the Gateway
+// listens on the sandboxes' network and passes everything on over the
+// host's egress connection to the central server. There, the Exit puts the
+// real credential into requests to the model APIs and lets other traffic
+// through only to allowed destinations. Sandboxes hold placeholders, never
+// secrets.
+package egress
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"net/netip"
+	"strconv"
+	"strings"
+	"syscall"
+)
+
+// Policy says where sandboxes may connect, besides the model APIs.
+type Policy struct {
+	// Open lets sandboxes reach any public address on ports 80 and 443.
+	Open bool `json:"open"`
+	// Allow lists destinations: "example.com", "*.example.com" for its
+	// subdomains, either with ":port" for another port than 80 and 443.
+	Allow []string `json:"allow"`
+}
+
+// DefaultAllow is what a new server allows: code hosting and the package
+// registries of common languages.
+var DefaultAllow = []string{
+	"github.com", "*.github.com", "*.githubusercontent.com",
+	"gitlab.com", "*.gitlab.com", "bitbucket.org",
+	"registry.npmjs.org", "registry.yarnpkg.com", "*.npmjs.org",
+	"pypi.org", "files.pythonhosted.org",
+	"proxy.golang.org", "sum.golang.org", "storage.googleapis.com",
+	"crates.io", "index.crates.io", "static.crates.io",
+	"rubygems.org", "repo.maven.apache.org", "repo1.maven.org",
+}
+
+// Validate checks the patterns.
+func (p Policy) Validate() error {
+	for _, a := range p.Allow {
+		if _, _, err := parsePattern(a); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func parsePattern(a string) (host string, port int, err error) {
+	host = strings.ToLower(strings.TrimSpace(a))
+	if h, ps, err := net.SplitHostPort(host); err == nil {
+		p, perr := strconv.Atoi(ps)
+		if perr != nil || p < 1 || p > 65535 {
+			return "", 0, fmt.Errorf("%q: bad port", a)
+		}
+		host, port = h, p
+	}
+	name := strings.TrimPrefix(host, "*.")
+	if name == "" || strings.ContainsAny(name, "*/ ") || !strings.Contains(name, ".") {
+		return "", 0, fmt.Errorf("%q is not a host name; use example.com or *.example.com", a)
+	}
+	return host, port, nil
+}
+
+// Permits says whether a sandbox may connect to host:port.
+func (p Policy) Permits(host string, port int) bool {
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	web := port == 80 || port == 443
+	if p.Open && web {
+		return true
+	}
+	for _, a := range p.Allow {
+		pat, pport, err := parsePattern(a)
+		if err != nil {
+			continue
+		}
+		if pport != 0 && pport != port || pport == 0 && !web {
+			continue
+		}
+		if s, ok := strings.CutPrefix(pat, "*."); ok {
+			if strings.HasSuffix(host, "."+s) {
+				return true
+			}
+		} else if host == pat {
+			return true
+		}
+	}
+	return false
+}
+
+// ErrPrivate means a destination resolved to an address that is not on the
+// public internet, such as the server's own loopback or its local network.
+var ErrPrivate = errors.New("the destination is not a public address")
+
+// publicOnly refuses connections to addresses that are not public. It runs
+// on the address actually dialed, after name resolution, so a name that
+// resolves to 127.0.0.1 cannot reach the server itself.
+func publicOnly(network, address string, _ syscall.RawConn) error {
+	ap, err := netip.ParseAddrPort(address)
+	if err != nil {
+		return err
+	}
+	if !Public(ap.Addr()) {
+		return ErrPrivate
+	}
+	return nil
+}
+
+var cgnat = netip.MustParsePrefix("100.64.0.0/10")
+
+// Public reports whether an address is on the public internet.
+func Public(a netip.Addr) bool {
+	a = a.Unmap()
+	return a.IsGlobalUnicast() && !a.IsPrivate() && !cgnat.Contains(a)
+}

@@ -27,12 +27,14 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"factory/internal/egress"
 	"factory/internal/fleet"
 	"factory/internal/host"
 	"factory/internal/inspect"
 	"factory/internal/link"
 	"factory/internal/runner"
 	"factory/internal/server"
+	"factory/internal/vault"
 )
 
 func env(key, fallback string) string {
@@ -242,6 +244,7 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 	previewAddr := fs.String("preview-addr", "", "publish the sandboxes' ports on this address, e.g. :80; it may be public (default: off)")
 	previewDomain := fs.String("preview-domain", "", "domain whose subdomains point at this machine (default: <public IPv4>.sslip.io)")
 	previewScheme := fs.String("preview-scheme", "http", "scheme of the published addresses; https when a TLS proxy is in front")
+	vaultKey := fs.String("vault-key", env("FACTORY_VAULT_KEY", filepath.Join(store.Dir, "vault.key")), "file with the key the stored credentials are encrypted with; keep it apart from backups of the data")
 	_ = fs.Parse(args)
 	if h, _, err := net.SplitHostPort(*addr); err == nil && h != "127.0.0.1" && h != "localhost" && h != "::1" {
 		log.Printf("warning: listening on %s without authentication", *addr)
@@ -257,6 +260,21 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 	if err != nil {
 		return err
 	}
+	vlt, err := vault.Open(filepath.Join(central.Dir, "vault"), *vaultKey)
+	if err != nil {
+		return err
+	}
+	defer vlt.Flush()
+	// The agent gets a placeholder in the variable its credential's kind
+	// uses; the exit puts in the real secret.
+	fl.Credentials = func(id string) (string, map[string]string, error) {
+		c, err := vlt.Resolve("anthropic", id)
+		if err != nil {
+			return "", nil, err
+		}
+		info, _ := vault.Info(c.Kind)
+		return c.ID, map[string]string{info.Env: vault.Placeholder}, nil
+	}
 	ln, err := net.Listen("tcp", *linkListen)
 	if err != nil {
 		return fmt.Errorf("link: %w", err)
@@ -265,7 +283,6 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 		<-ctx.Done()
 		ln.Close()
 	}()
-	go func() { _ = fl.Hub.Serve(ln) }()
 	_, linkPort, _ := net.SplitHostPort(ln.Addr().String())
 	public := *linkPublic
 	if public == "" {
@@ -285,6 +302,19 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 		}
 	}
 	cfg := server.LoadConfig(filepath.Join(central.Dir, "server.json"), initial)
+	exit := &egress.Exit{
+		Vault:  vlt,
+		Policy: func() egress.Policy { return cfg.Get().Egress },
+		Run: func(id string) (string, string, bool) {
+			run, err := central.Load(id)
+			if err != nil {
+				return "", "", false
+			}
+			return run.Host, run.Credential, true
+		},
+	}
+	fl.Hub.Egress = exit
+	go func() { _ = fl.Hub.Serve(ln) }()
 	if *previewAddr != "" {
 		fl.PreviewURL = func(key string, port int) string {
 			c := cfg.Get()
@@ -319,7 +349,7 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 		go h.dial(ctx, id)
 	}
 
-	srv := &server.Server{Fleet: fl, Store: central, Ctx: ctx, Config: cfg, Info: info}
+	srv := &server.Server{Fleet: fl, Store: central, Ctx: ctx, Config: cfg, Info: info, Vault: vlt, Egress: exit}
 	go srv.RunGCLoop(*gcEvery)
 	httpSrv := &http.Server{Addr: *addr, Handler: srv.Handler()}
 	go func() {

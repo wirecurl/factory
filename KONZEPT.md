@@ -243,6 +243,14 @@ Agent den Token auch über erlaubte Ziele hinausschicken kann (Gist, fremdes Rep
 Alternative ohne Proxy: Token direkt hineingeben (`CLAUDE_CODE_OAUTH_TOKEN`, ohne `--bare`), Sandbox nur
 so lange wie nötig laufen lassen, und protokollieren, welcher Lauf welchen Token hatte.
 
+**Stand 2026-11-20:** So gebaut. Die Zentrale hält die Zugangsdaten verschlüsselt (AES-256-GCM, Schlüssel in
+eigener Datei). Jede Sandbox hängt in einem eigenen Docker-Netz ohne Ausgang, in dem nur das Gateway des Hosts
+erreichbar ist; eine Firewall-Regel sperrt alle anderen Ports des Hosts. Das Gateway reicht alles über eine dritte
+Link-Verbindung („egress“) an die Zentrale. Dort kommt in Modellanfragen der echte Token, alles andere geht als
+Tunnel nur zu erlaubten Zielen (Allowlist oder „jede öffentliche Adresse“, nie private Adressen). Jede Anfrage
+steht mit Lauf, Host, Ziel, Entscheidung, Bytes und Dauer im Protokoll, ohne Header und Inhalt. Der Abo-Token über
+den Proxy funktioniert mit Claude Code; die Limits des Abos kommen aus den Antwort-Headern pro Zugangsdaten.
+
 **Codex.** Codex erneuert seine Tokens selbst und schreibt sie in `auth.json`. Mehrere Sandboxes mit demselben
 Konto würden sich gegenseitig ungültig machen, und mit Advisors laufen viele Codex-Sitzungen gleichzeitig. Darum
 hält die Zentrale die Zugangsdaten und erneuert sie an einer Stelle; Sandboxes bekommen nur Platzhalter. Bis das
@@ -382,17 +390,18 @@ Arbeitsstand, Zugangsdaten, Events, Vorschau und MCP-Anbindung in einem Stück.
 5. **Advisor:** zweite Sitzung im Runner (Abschnitt 5.1), zuerst mit Claude, dann mit Codex.
 6. **Zentrale und Hosts trennen** (Abschnitt 3.1). Steht seit 2026-11-20: eigene Verbindung mit Zertifikaten,
    Beitritt per Einmal-Befehl, Sperren, Live-Ansicht jeder Verbindung, Läufe und Event-Log zentral gespiegelt,
-   Vorschau über die Zentrale, Einstellungen über die Oberfläche. Offen: Zugangsdaten zentral mit Egress-Proxy,
-   Sandbox-Image auf neue Hosts verteilen, Caddy mit Wildcard-Zertifikaten.
+   Vorschau über die Zentrale, Einstellungen über die Oberfläche. Seit 2026-11-20 auch Zugangsdaten zentral mit
+   Egress über die Zentrale (Abschnitt 6). Offen: Sandbox-Image auf neue Hosts verteilen, Caddy mit
+   Wildcard-Zertifikaten, Firewall für den Host selbst.
 7. **Nach außen:** MCP-Server, Webhooks, API-Schlüssel, erster Aufrufer (ein Ticket mit Umsetzungsplan startet
    einen Lauf und bekommt Stand und PR zurück).
 8. **Mehrere Personen, Git-Anbindung, Sicherung des Arbeitsstands, Härten.**
 
 ## 12. Offene Fragen
 
-- Abo über den Proxy oder nur direkt in der Sandbox? Technisch geht beides, dokumentiert ist für Abo-Tokens nur der
-  direkte Weg.
-- Allowlist für Git, Paket-Registries und MCP-Ziele: im Spike war nur die Modell-API freigegeben.
+- Abo über den Proxy: so gebaut und in Betrieb. Dokumentiert ist für Abo-Tokens nur der direkte Weg; geht der
+  Proxy-Weg einmal nicht mehr, ist der direkte Weg die Rückfalllösung (Abschnitt 6).
+- Allowlist: Standard sind Git-Hoster und Paket-Registries. MCP-Ziele eines Laufs kommen dazu, sobald es sie gibt.
 - Wie laufen Dienste einer Umgebung (Datenbank und Ähnliches): im selben Container, als Nachbar-Container im Netz
   der Sandbox, oder Docker in der Sandbox (nur mit Kata sinnvoll)?
 - Domains: welche für die Oberfläche, welche getrennte für die Vorschau, bei welchem DNS-Anbieter (für das

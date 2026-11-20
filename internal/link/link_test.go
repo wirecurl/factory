@@ -38,7 +38,9 @@ func testHub(t *testing.T) (*Hub, *registry, string) {
 		t.Fatal(err)
 	}
 	reg := &registry{removed: map[string]bool{}}
-	h := &Hub{CA: ca, Registry: reg, PingEvery: 50 * time.Millisecond}
+	h := &Hub{CA: ca, Registry: reg, PingEvery: 50 * time.Millisecond, Egress: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, "egress from "+HostID(r.Context()))
+	})}
 	h.HTTP = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var req JoinRequest
 		_ = json.NewDecoder(r.Body).Decode(&req)
@@ -107,7 +109,7 @@ func TestHostJoinsConnectsAndServesRequests(t *testing.T) {
 		io.WriteString(w, "hello "+r.URL.Path)
 	})}
 	go d.Run(ctx)
-	waitUntil(t, "both connections are up", func() bool { return len(h.Status()["h1"]) == 2 })
+	waitUntil(t, "all connections are up", func() bool { return len(h.Status()["h1"]) == 3 })
 
 	client := &http.Client{Transport: h.Transport("h1")}
 	res, err := client.Post("http://h1/v1/echo", "text/plain", strings.NewReader("ping"))
@@ -121,11 +123,29 @@ func TestHostJoinsConnectsAndServesRequests(t *testing.T) {
 	}
 	waitUntil(t, "a ping was measured", func() bool {
 		for _, c := range h.Status()["h1"] {
-			if c.LastPing.IsZero() || c.BytesIn == 0 || c.TLSVersion != "TLS 1.3" || c.HostVersion != "test" {
+			if c.Kind != KindEgress && c.LastPing.IsZero() || c.BytesIn == 0 || c.TLSVersion != "TLS 1.3" || c.HostVersion != "test" {
 				return false
 			}
 		}
 		return true
+	})
+	// On the egress connection the host asks, and the server knows who.
+	res, err = (&http.Client{Transport: d.Egress()}).Get("https://server/anything")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ = io.ReadAll(res.Body)
+	res.Body.Close()
+	if string(b) != "egress from h1" {
+		t.Fatalf("egress = %q", b)
+	}
+	waitUntil(t, "the host measured its egress connection", func() bool {
+		for _, s := range d.State() {
+			if s.Kind == KindEgress && s.RTTMillis > 0 {
+				return true
+			}
+		}
+		return false
 	})
 	if _, err := (&http.Client{Transport: h.Transport("other")}).Get("http://other/v1/x"); !errors.Is(err, ErrOffline) {
 		t.Fatalf("request to an unknown host: %v", err)
@@ -142,7 +162,7 @@ func TestHostJoinsConnectsAndServesRequests(t *testing.T) {
 				return false
 			}
 		}
-		return len(d.State()) == 2 && !h.Connected("h1")
+		return len(d.State()) == 3 && !h.Connected("h1")
 	})
 
 	// Turned away, it asks again only after a long wait.
