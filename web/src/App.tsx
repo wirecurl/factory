@@ -11,6 +11,7 @@ import { CredentialsPage } from "@/components/factory/credentials-page"
 import { NetworkPage } from "@/components/factory/network-page"
 import { LibraryPage } from "@/components/factory/library-page"
 import { ProfilePage, ProfilesPage } from "@/components/factory/profiles-page"
+import { DomainsPage } from "@/components/factory/domains-page"
 import { LifetimesPage, SandboxesPage, ServerPage, SettingsPage } from "@/components/factory/settings-page"
 import { Sidebar } from "@/components/factory/sidebar"
 import { ResizeHandle } from "@/components/factory/resize-handle"
@@ -72,6 +73,7 @@ function Shell({ catalog }: { catalog?: Catalog }) {
           <Route path="/settings/sandboxes"><SandboxesPage /></Route>
           <Route path="/settings/lifetimes"><LifetimesPage /></Route>
           <Route path="/settings/server"><ServerPage /></Route>
+          <Route path="/settings/domains"><DomainsPage /></Route>
           <Route path="/settings/credentials"><CredentialsPage /></Route>
           <Route path="/settings/network"><NetworkPage /></Route>
           <Route path="/settings/profiles"><ProfilesPage /></Route>

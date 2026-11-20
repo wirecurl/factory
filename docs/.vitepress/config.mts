@@ -4,8 +4,8 @@ import { defineConfig } from "vitepress"
 // .vitepress/dist, which any web server can host. The pages are plain
 // Markdown with relative links, so they also read well on GitHub.
 export default defineConfig({
-  // Where the site lives: "/" on its own domain, "/factory/" on GitHub
-  // Pages, "/docs/" inside the Factory app.
+  // Where the site lives: "/" on a domain of its own, "/docs/" inside the
+  // Factory app.
   base: process.env.DOCS_BASE || "/",
   // README.md is the table of contents for reading on GitHub.
   srcExclude: ["README.md"],
@@ -50,6 +50,7 @@ export default defineConfig({
           { text: "Installation", link: "/operate/install" },
           { text: "Hosts", link: "/operate/hosts" },
           { text: "Previews", link: "/operate/previews" },
+          { text: "Domains and HTTPS", link: "/operate/domains" },
           { text: "Lifetimes and cleanup", link: "/operate/lifetimes" },
           { text: "Security model", link: "/operate/security" },
           { text: "Data, backups, upgrades", link: "/operate/data" },

@@ -30,12 +30,24 @@ const (
 	ClaudeSubscription Kind = "claude-subscription"
 	// AnthropicAPIKey is a key from the Anthropic Console, billed per use.
 	AnthropicAPIKey Kind = "anthropic-api-key"
+	// HetznerDNS and CloudflareDNS are API tokens of DNS providers. The
+	// server itself uses them, to prove to the certificate authority that
+	// it controls the preview domain; agents never get them.
+	HetznerDNS    Kind = "hetzner-dns"
+	CloudflareDNS Kind = "cloudflare-dns"
+)
+
+// What a credential is used for.
+const (
+	ForAgents = "agents"
+	ForDNS    = "dns"
 )
 
 // KindInfo describes a kind of credential.
 type KindInfo struct {
 	Kind     Kind   `json:"kind"`
 	Provider string `json:"provider"` // whose API it is for
+	Use      string `json:"use"`      // ForAgents or ForDNS
 	Label    string `json:"label"`
 	// Env is the variable the agent in the sandbox reads it from. It gets a
 	// placeholder; the egress proxy puts in the real secret.
@@ -48,12 +60,25 @@ type KindInfo struct {
 
 // Kinds are the kinds of credential there are.
 var Kinds = []KindInfo{
-	{Kind: ClaudeSubscription, Provider: "anthropic", Label: "Claude subscription", Env: "CLAUDE_CODE_OAUTH_TOKEN",
+	{Kind: ClaudeSubscription, Provider: "anthropic", Use: ForAgents, Label: "Claude subscription", Env: "CLAUDE_CODE_OAUTH_TOKEN",
 		Prefix: "sk-ant-oat", Lifetime: 365 * 24 * time.Hour,
 		Help: "Run claude setup-token on any computer with Claude Code and paste the token it prints. It is valid for a year."},
-	{Kind: AnthropicAPIKey, Provider: "anthropic", Label: "Anthropic API key", Env: "ANTHROPIC_API_KEY",
+	{Kind: AnthropicAPIKey, Provider: "anthropic", Use: ForAgents, Label: "Anthropic API key", Env: "ANTHROPIC_API_KEY",
 		Prefix: "sk-ant-api",
 		Help:   "Create a key in the Anthropic Console under API keys. Use is billed to its organization."},
+	{Kind: HetznerDNS, Provider: "hetzner", Use: ForDNS, Label: "Hetzner API token"},
+	{Kind: CloudflareDNS, Provider: "cloudflare", Use: ForDNS, Label: "Cloudflare API token"},
+}
+
+// KindsFor are the kinds of credential used for use.
+func KindsFor(use string) []KindInfo {
+	var out []KindInfo
+	for _, k := range Kinds {
+		if k.Use == use {
+			out = append(out, k)
+		}
+	}
+	return out
 }
 
 // Info returns what is known about a kind.
@@ -274,7 +299,7 @@ func (v *Vault) Add(name string, kind Kind, owner, secret string) (Credential, e
 		return Credential{}, errors.New("the secret contains spaces or line breaks; paste only the token")
 	case !strings.HasPrefix(secret, info.Prefix):
 		for _, other := range Kinds {
-			if other.Kind != kind && strings.HasPrefix(secret, other.Prefix) {
+			if other.Kind != kind && other.Prefix != "" && strings.HasPrefix(secret, other.Prefix) {
 				return Credential{}, fmt.Errorf("this looks like %s, not %s", article(other.Label), article(info.Label))
 			}
 		}

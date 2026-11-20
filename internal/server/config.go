@@ -29,7 +29,28 @@ type Config struct {
 	PreviewScheme string `json:"previewScheme"`
 	// Egress says where sandboxes may connect besides the model APIs.
 	Egress egress.Policy `json:"egress"`
+	// Web is Factory's own HTTPS.
+	Web WebConfig `json:"web"`
 }
+
+// WebConfig is Factory's own HTTPS: certificates from Let's Encrypt, served on
+// ports 443 and 80, for the interface's domain and for the previews.
+type WebConfig struct {
+	HTTPS bool `json:"https"`
+	// Domain is the interface's domain, e.g. factory.example.com. Its
+	// certificate is proven over HTTP, so it needs no DNS token.
+	Domain string `json:"domain"`
+	// DNSCredential is the vault's DNS provider token, which sets the TXT
+	// record for the previews' wildcard certificate.
+	DNSCredential string `json:"dnsCredential,omitempty"`
+	// Email is told to Let's Encrypt; it is optional.
+	Email string `json:"email"`
+	// Staging uses Let's Encrypt's test authority, whose certificates
+	// browsers do not trust, but which has generous limits for trying.
+	Staging bool `json:"staging"`
+}
+
+var hostPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
 
 var domainPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(:[0-9]{1,5})?$`)
 
@@ -42,6 +63,19 @@ func (c Config) validate() error {
 	}
 	if c.PreviewScheme != "http" && c.PreviewScheme != "https" {
 		return errors.New("preview scheme: http or https")
+	}
+	if c.Web.Domain != "" && !hostPattern.MatchString(c.Web.Domain) {
+		return fmt.Errorf("interface domain: %q is not a domain name", c.Web.Domain)
+	}
+	preview := stripPort(c.PreviewDomain)
+	if c.Web.Domain != "" && preview != "" && (c.Web.Domain == preview || strings.HasSuffix(c.Web.Domain, "."+preview)) {
+		return errors.New("the interface needs a domain apart from the preview domain, or previews could reach its cookies")
+	}
+	if c.Web.HTTPS && c.Web.DNSCredential != "" && c.PreviewDomain != preview {
+		return errors.New("preview domain: with HTTPS from Factory it has no port")
+	}
+	if c.Web.Email != "" && !strings.Contains(c.Web.Email, "@") {
+		return fmt.Errorf("email: %q is not an address", c.Web.Email)
 	}
 	return c.Egress.Validate()
 }
@@ -89,6 +123,8 @@ func (s *ConfigStore) Put(c Config) error {
 	}
 	c.Egress.Allow = allow
 	c.PreviewDomain = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(c.PreviewDomain), "."))
+	c.Web.Domain = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(c.Web.Domain), "."))
+	c.Web.Email = strings.TrimSpace(c.Web.Email)
 	if err := c.validate(); err != nil {
 		return err
 	}
@@ -108,7 +144,8 @@ func (s *Server) putConfigServer(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "body must be JSON")
 		return
 	}
-	c.Egress = s.Config.Get().Egress // changed on its own page
+	// Changed on their own pages.
+	c.Egress, c.Web = s.Config.Get().Egress, s.Config.Get().Web
 	if err := s.Config.Put(c); err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
 		return

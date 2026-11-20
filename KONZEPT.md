@@ -73,7 +73,7 @@ Ein Go-Binary mit drei Rollen:
 ### 3.1 Zentrale und Hosts (Stand der Diskussion 2026-11-20)
 
 ```
-Internet ──443──▶ Caddy (TLS, Wildcard-Zertifikate, später Anmeldung)
+Internet ──443/80──▶ factory server (TLS mit eigenen Let's-Encrypt-Zertifikaten, später Anmeldung)
                     │
               factory server ── Egress-Proxy (Allowlist, setzt echte Tokens ein)
                ▲    ▲
@@ -109,9 +109,17 @@ bis es eine Sicherung gibt (Branch pushen oder Snapshot).
 **Ausgang.** Sandboxes und Hosts erreichen das Internet nur über den Egress-Proxy der Zentrale; die Firewall des
 Hosts sperrt alles andere.
 
-**Vorschau.** Caddy nimmt alle Vorschau-Adressen an, die Zentrale leitet über den Host in die Sandbox weiter. Die
-Vorschau bekommt eine eigene registrierbare Domain (nicht nur eine Subdomain der Oberfläche), damit Apps in der
-Vorschau keine Cookies der Oberfläche setzen können. Wildcard-Zertifikat per DNS-Challenge.
+**Vorschau.** Die Zentrale nimmt alle Vorschau-Adressen selbst an (kein Caddy davor) und leitet über den Host in die
+Sandbox weiter. Die Vorschau bekommt eine eigene registrierbare Domain (nicht nur eine Subdomain der Oberfläche),
+damit Apps in der Vorschau keine Cookies der Oberfläche setzen können. Wildcard-Zertifikat per DNS-Challenge, damit
+die Adressen der Läufe nicht in den öffentlichen Zertifikatslogs stehen.
+
+**Domains und HTTPS (steht, 2026-11-20).** Alles in Einstellungen → Domains and HTTPS: Domain der Oberfläche
+(Zertifikat per HTTP-/TLS-Challenge, kein Token nötig), Vorschau-Domain mit DNS-Anbieter (Hetzner Cloud API,
+Cloudflare; Token verschlüsselt im Tresor, vor dem Speichern geprüft, nie bei Agenten), optional E-Mail, Test-
+Zertifikate von Let's-Encrypt-Staging. Die Seite zeigt Zertifikate (Zustand, Aussteller, Ablauf, Erneuerung,
+Fehler), Ports 443/80 und eine DNS-Prüfung gegen öffentliche Resolver. Solange es keine Anmeldung gibt, zeigt die
+Domain der Oberfläche nur die Doku und einen Hinweis; die API antwortet dort 403.
 
 ## 4. Sandbox
 
@@ -404,8 +412,8 @@ Arbeitsstand, Zugangsdaten, Events, Vorschau und MCP-Anbindung in einem Stück.
 6. **Zentrale und Hosts trennen** (Abschnitt 3.1). Steht seit 2026-11-20: eigene Verbindung mit Zertifikaten,
    Beitritt per Einmal-Befehl, Sperren, Live-Ansicht jeder Verbindung, Läufe und Event-Log zentral gespiegelt,
    Vorschau über die Zentrale, Einstellungen über die Oberfläche. Seit 2026-11-20 auch Zugangsdaten zentral mit
-   Egress über die Zentrale (Abschnitt 6). Offen: Sandbox-Image auf neue Hosts verteilen, Caddy mit
-   Wildcard-Zertifikaten, Firewall für den Host selbst.
+   Egress über die Zentrale (Abschnitt 6), und HTTPS mit eigenen Zertifikaten (Abschnitt 3.1). Offen:
+   Anmeldung, Sandbox-Image auf neue Hosts verteilen, Firewall für den Host selbst.
 7. **Nach außen:** MCP-Server, Webhooks, API-Schlüssel, erster Aufrufer (ein Ticket mit Umsetzungsplan startet
    einen Lauf und bekommt Stand und PR zurück).
 8. **Mehrere Personen, Git-Anbindung, Sicherung des Arbeitsstands, Härten.**

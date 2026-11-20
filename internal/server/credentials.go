@@ -18,7 +18,14 @@ func (s *Server) listCredentials(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "this server keeps no credentials")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"kinds": vault.Kinds, "credentials": s.Vault.List()})
+	// DNS tokens are the server's own and shown with the domains.
+	list := []vault.Credential{}
+	for _, c := range s.Vault.List() {
+		if info, _ := vault.Info(c.Kind); info.Use == vault.ForAgents {
+			list = append(list, c)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"kinds": vault.KindsFor(vault.ForAgents), "credentials": list})
 }
 
 func (s *Server) addCredential(w http.ResponseWriter, r *http.Request) {
@@ -29,6 +36,10 @@ func (s *Server) addCredential(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<14)).Decode(&body); err != nil {
 		fail(w, http.StatusBadRequest, "body must be JSON")
+		return
+	}
+	if info, _ := vault.Info(body.Kind); info.Use != vault.ForAgents {
+		fail(w, http.StatusBadRequest, "DNS tokens are set in Settings, Domains and HTTPS")
 		return
 	}
 	c, err := s.Vault.Add(body.Name, body.Kind, "", body.Secret)

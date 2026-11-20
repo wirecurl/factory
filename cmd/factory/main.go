@@ -28,6 +28,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"factory/internal/certs"
 	"factory/internal/egress"
 	"factory/internal/fleet"
 	"factory/internal/host"
@@ -353,17 +354,30 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 	}
 	fl.Hub.Egress = exit
 	go func() { _ = fl.Hub.Serve(ln) }()
-	if *previewAddr != "" {
-		fl.PreviewURL = func(key string, port int) string {
-			c := cfg.Get()
-			if c.PreviewDomain == "" {
-				return ""
-			}
-			return fmt.Sprintf("%s://%d-%s.%s/", c.PreviewScheme, port, key, c.PreviewDomain)
+
+	// Factory's own HTTPS: certificates for the interface's domain and the
+	// previews, and the public ports, all from the settings.
+	cm := &certs.Manager{Dir: filepath.Join(central.Dir, "certs"), Logf: log.Printf}
+	defer cm.Close()
+	preview := &server.Preview{DomainFunc: func() string { return cfg.Get().PreviewDomain }, Dial: fl.DialPort}
+	web := &server.Web{Ctx: ctx, Config: cfg, Vault: vlt, Certs: cm, PlainPreviews: *previewAddr != ""}
+	front := &server.Front{Web: web, Preview: preview, Site: server.SiteHandler()}
+	web.Ports = &server.Ports{Handler: front, TLS: cm.TLSConfig()}
+	if _, p, err := net.SplitHostPort(*previewAddr); err == nil && p == "80" {
+		web.Ports.HTTPAddr = "-" // the preview listener answers there
+	}
+	defer web.Ports.Close()
+	web.Apply()
+	fl.PreviewURL = func(key string, port int) string {
+		scheme, domain := web.PreviewBase()
+		if domain == "" {
+			return ""
 		}
+		return fmt.Sprintf("%s://%d-%s.%s/", scheme, port, key, domain)
+	}
+	if *previewAddr != "" {
 		info.PreviewAddr = *previewAddr
-		ps := &http.Server{Addr: *previewAddr, ReadHeaderTimeout: 10 * time.Second,
-			Handler: &server.Preview{DomainFunc: func() string { return cfg.Get().PreviewDomain }, Dial: fl.DialPort}}
+		ps := &http.Server{Addr: *previewAddr, ReadHeaderTimeout: 10 * time.Second, Handler: front}
 		go func() {
 			<-ctx.Done()
 			_ = ps.Close()
@@ -387,7 +401,7 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 		go h.dial(ctx, id)
 	}
 
-	srv := &server.Server{Fleet: fl, Store: central, Ctx: ctx, Config: cfg, Info: info, Vault: vlt, Egress: exit, Profiles: profiles, Library: lib}
+	srv := &server.Server{Fleet: fl, Store: central, Ctx: ctx, Config: cfg, Info: info, Vault: vlt, Egress: exit, Profiles: profiles, Library: lib, Web: web}
 	go srv.RunGCLoop(*gcEvery)
 	httpSrv := &http.Server{Addr: *addr, Handler: srv.Handler()}
 	go func() {

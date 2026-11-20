@@ -14,7 +14,8 @@
 | What | Where | Stored in |
 |---|---|---|
 | Lifetime defaults | Settings → Lifetime defaults | `central/settings.json`, sent to every host |
-| Join address, preview domain and scheme | Settings → Server | `central/server.json` |
+| Join address | Settings → Server | `central/server.json` |
+| HTTPS, domains, preview domain and scheme | Settings → Domains and HTTPS | `central/server.json`; certificates and the Let's Encrypt account in `central/certs`; the DNS token in the vault |
 | Network rules | Settings → Network | `central/server.json` |
 | Credentials | Settings → Credentials | `central/vault/credentials.json` (encrypted) |
 | Profiles, role settings | Settings → Agent profiles | `central/profiles.json` |

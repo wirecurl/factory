@@ -15,7 +15,7 @@ The central server: web interface and API, event logs, credentials, network exit
 | `--gc-interval` | `1m` | How often to clean up. |
 | `--preview-addr` | off | Publish sandbox ports on this address, for example `:80`. May be public. |
 | `--preview-domain` | `<public IPv4>.sslip.io` | Domain whose subdomains point at this machine. Can be changed later. |
-| `--preview-scheme` | `http` | Scheme of preview addresses; `https` with a TLS proxy in front. Can be changed later. |
+| `--preview-scheme` | `http` | Scheme of plain preview addresses; `https` with a TLS proxy of your own in front. With HTTPS from Factory it is not needed. Can be changed later. |
 | `--vault-key` | `$FACTORY_STATE/vault.key` | Key file for stored credentials. Env: `FACTORY_VAULT_KEY`. |
 | `--image` | `factory-sandbox` | Sandbox image for the local host. Env: `FACTORY_IMAGE`. |
 | `--runtime` | `runsc` if installed, else `runc` | Container runtime for the local host. |

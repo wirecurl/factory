@@ -329,6 +329,67 @@ export interface ServerConfig {
   previewScheme: "http" | "https"
 }
 
+export interface WebConfig {
+  https: boolean
+  domain: string
+  dnsCredential?: string
+  email: string
+  staging: boolean
+}
+
+export interface CertStatus {
+  name: string
+  for: "interface" | "previews"
+  proof: "http" | "dns"
+  state: "valid" | "obtaining" | "failed" | "waiting"
+  error?: string
+  issuer?: string
+  staging: boolean
+  notBefore?: string
+  notAfter?: string
+  renewFrom?: string
+  attempted?: string
+  obtained?: string
+}
+
+export interface PortStatus {
+  addr: string
+  for: string
+  open: boolean
+  error?: string
+}
+
+export interface DomainsView {
+  web: WebConfig
+  previewDomain: string
+  previewScheme: "http" | "https"
+  linkPublic: string
+  plainPreviews: boolean
+  providers: { id: string; label: string; help: string }[]
+  dns?: Credential
+  certificates: CertStatus[]
+  ports: PortStatus[]
+  previews: string
+  server: string[]
+  warnings: string[]
+}
+
+export interface DomainsRequest {
+  https: boolean
+  domain: string
+  previewDomain: string
+  previewScheme: "http" | "https"
+  email: string
+  staging: boolean
+  dnsProvider: string
+  dnsToken: string
+}
+
+export interface DomainsCheck {
+  lookups: { name: string; for: string; addrs: string[]; server: string[]; ok: boolean; text: string }[]
+  token?: { ok: boolean; zone?: string; text: string }
+}
+
 export type CredentialKind = "claude-subscription" | "anthropic-api-key"
 
 export interface CredentialKindInfo {
@@ -541,6 +602,9 @@ export const api = {
   removeHost: (id: string) => call<void>("DELETE", `/api/hosts/${encodeURIComponent(id)}`),
   server: () => call<{ info: ServerInfo; config: ServerConfig }>("GET", "/api/server"),
   saveServerConfig: (c: ServerConfig) => call<{ info: ServerInfo; config: ServerConfig }>("PUT", "/api/server/config", c),
+  domains: () => call<DomainsView>("GET", "/api/domains"),
+  saveDomains: (d: DomainsRequest) => call<DomainsView>("PUT", "/api/domains", d),
+  checkDomains: () => call<DomainsCheck>("POST", "/api/domains/check"),
   credentials: () => call<{ kinds: CredentialKindInfo[]; credentials: Credential[] }>("GET", "/api/credentials"),
   addCredential: (body: { name: string; kind: CredentialKind; secret: string }) => call<Credential>("POST", "/api/credentials", body),
   updateCredential: (id: string, body: { name?: string; default?: boolean }) =>

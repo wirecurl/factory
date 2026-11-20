@@ -10,10 +10,9 @@ import {
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useHosts } from "@/hooks/use-hosts"
 import { usePolled, useRuns } from "@/hooks/use-run"
-import { api, type GCAction, type Run, type ServerConfig, type ServerInfo, type Settings } from "@/lib/api"
+import { api, type DomainsView, type GCAction, type Run, type ServerConfig, type ServerInfo, type Settings } from "@/lib/api"
 import { stateLabel, viewState } from "@/lib/states"
 
 import { Avatar, Empty, ListCard, Page, PageHeader, Row, RowText, SectionLabel } from "./bits"
@@ -29,6 +28,13 @@ export function BackToSettings({ to = "/settings", label = "Settings" }: { to?: 
   )
 }
 
+function httpsFact(d: DomainsView): string {
+  if (!d.web.https) return "HTTPS off"
+  if (d.certificates.some((c) => c.state === "failed")) return "HTTPS on, a certificate failed"
+  if (d.certificates.length && d.certificates.every((c) => c.state === "valid")) return "HTTPS on, certificates valid"
+  return "HTTPS on"
+}
+
 // SettingsPage lists the settings pages. Environments and API clients
 // follow once the server has them.
 export function SettingsPage() {
@@ -39,6 +45,7 @@ export function SettingsPage() {
   const { data: egress } = usePolled(() => api.egress(undefined, 1), 0)
   const { data: profiles } = usePolled(api.profiles, 0)
   const { data: lib } = usePolled(api.library, 0)
+  const { data: domains } = usePolled(api.domains, 0)
   const defaultWorker = profiles?.profiles.find((p) => p.role === "worker" && p.default)
   const credFact = creds
     ? creds.credentials.length === 0
@@ -55,7 +62,8 @@ export function SettingsPage() {
     { href: "/settings/hosts", title: "Hosts", sub: "Machines that run sandboxes, and adding new ones", fact: hosts.length ? `${hosts.filter((h) => h.connected).length} of ${hosts.length} online` : "" },
     { href: "/settings/sandboxes", title: "Sandboxes and runs", sub: "What is awake, what is kept, and cleaning up", fact: runs ? `${awake} awake · ${runs.length} runs` : "" },
     { href: "/settings/lifetimes", title: "Lifetime defaults", sub: "How long sandboxes stay awake and work is kept", fact: settings ? `sleeps after ${settings.idleTimeout}` : "" },
-    { href: "/settings/server", title: "Server", sub: "Where hosts connect and previews are published", fact: "" },
+    { href: "/settings/domains", title: "Domains and HTTPS", sub: "Where the interface and previews are reached, and their certificates", fact: domains ? httpsFact(domains) : "" },
+    { href: "/settings/server", title: "Server", sub: "Where hosts connect, and how the service was started", fact: "" },
   ]
   return (
     <Page>
@@ -148,24 +156,9 @@ export function ServerPage() {
               <RowText className="basis-64" title={<label htmlFor="linkPublic">Address hosts connect to</label>} sub={<span className="whitespace-normal">host:port, written into join commands. Use a name every new host can reach.</span>} />
               <Input id="linkPublic" className="mono w-64" value={draft.linkPublic} onChange={(e) => setDraft({ ...draft, linkPublic: e.target.value })} />
             </Row>
-            <Row className="flex-wrap">
-              <RowText
-                className="basis-64"
-                title={<label htmlFor="previewDomain">Preview domain</label>}
-                sub={<span className="whitespace-normal">Ports are published at port-key.this-domain. Use a domain of its own and point a wildcard record at the server.</span>}
-              />
-              <Input id="previewDomain" className="mono w-64" value={draft.previewDomain} placeholder="Previews off" disabled={!info.previewAddr}
-                onChange={(e) => setDraft({ ...draft, previewDomain: e.target.value })} />
-            </Row>
-            <Row className="flex-wrap">
-              <RowText className="basis-64" title="Preview scheme" sub={<span className="whitespace-normal">https needs a TLS proxy such as Caddy in front.</span>} />
-              <Select value={draft.previewScheme} onValueChange={(v) => setDraft({ ...draft, previewScheme: v as "http" | "https" })} disabled={!info.previewAddr}>
-                <SelectTrigger className="w-64"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="http">http</SelectItem>
-                  <SelectItem value="https">https</SelectItem>
-                </SelectContent>
-              </Select>
+            <Row href="/settings/domains">
+              <RowText title="Domains and HTTPS" sub={draft.previewDomain ? `Previews under ${draft.previewDomain}` : "The interface's domain, previews and certificates"} />
+              <CaretRightIcon weight="bold" className="size-3.5 text-muted-foreground" />
             </Row>
           </ListCard>
           <section className="flex flex-col gap-2.5">

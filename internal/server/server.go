@@ -71,6 +71,8 @@ type Server struct {
 	Profiles *profile.Store
 	// Library holds skills, helpers and the roles' standing instructions.
 	Library *library.Store
+	// Web runs Factory's own HTTPS; nil when it does not.
+	Web *Web
 }
 
 // ServerInfo is what the settings page shows about the server's setup that
@@ -113,6 +115,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/gc", s.runGC)
 	mux.HandleFunc("GET /api/server", s.getServer)
 	mux.HandleFunc("PUT /api/server/config", s.putConfigServer)
+	mux.HandleFunc("GET /api/domains", s.getDomains)
+	mux.HandleFunc("PUT /api/domains", s.putDomains)
+	mux.HandleFunc("POST /api/domains/check", s.checkDomains)
 	mux.HandleFunc("GET /api/hosts", s.listHosts)
 	mux.HandleFunc("GET /api/hosts/stream", s.streamHosts)
 	mux.HandleFunc("GET /api/hosts/log", s.hostLog)

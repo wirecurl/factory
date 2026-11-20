@@ -6,7 +6,7 @@ Factory runs agents such as Claude Code in isolated containers on hosts you cont
 
 Working name. Not released yet. Concept and decisions (German): [KONZEPT.md](KONZEPT.md).
 
-**Documentation: [docs](docs/README.md)**. The same pages are a website: in the app under `/docs`, on GitHub Pages once enabled, or built with `make docs`.
+**Documentation: [docs/README.md](docs/README.md)**, readable right here on GitHub. The same pages are a website in the app under `/docs`, also on the server's public domain, or built with `make docs`.
 
 ## How it fits together
 
@@ -45,7 +45,7 @@ ssh -L 8080:localhost:8080 you@machine   # from your computer, then open http://
 
 Then connect a credential in Settings → Credentials and start a run on Home. The [quick start](docs/guide/quickstart.md) has the details, including running it as a service.
 
-There is no sign-in yet: keep the API on localhost.
+There is no sign-in yet: keep the API on localhost. Factory serves HTTPS with its own Let's Encrypt certificates once you set domains in Settings → Domains and HTTPS ([details](docs/operate/domains.md)); until sign-in exists, the public domain shows only the documentation.
 
 ## Development
 

@@ -99,6 +99,9 @@ All fields are optional. `idleTimeout: "default"` goes back to the host setting.
 | `DELETE /api/hosts/{id}` | Revokes a host. |
 | `GET /api/server` | The server's setup: version, addresses, fingerprint, and what can be changed. |
 | `PUT /api/server/config` | `{"linkPublic", "previewDomain", "previewScheme"}`: changes take effect at once. |
+| `GET /api/domains` | Domains and HTTPS: the settings, the DNS token's metadata, each certificate's state and dates, the public ports, where previews are published, the server's public addresses and warnings. |
+| `PUT /api/domains` | `{"https", "domain", "previewDomain", "previewScheme", "email", "staging", "dnsProvider", "dnsToken"}`. `dnsToken` only when new; it is tried with the provider before it is stored. `dnsProvider: ""` removes the token. |
+| `POST /api/domains/check` | Looks the domains up in public DNS and asks the DNS provider whether the token may change the zone. |
 
 ## Credentials
 
