@@ -1,6 +1,6 @@
 # Factory: Sandboxes für Coding-Agenten auf eigenen Linux-Hosts, über offene Schnittstellen gesteuert
 
-Stand: 2026-11-19 · Konzept, noch kein Code · Arbeitsname „Factory“ (siehe Abschnitt 13)
+Stand: 2026-11-20 · Konzept, erste Ausbaustufen umgesetzt · Arbeitsname „Factory“ (siehe Abschnitt 13)
 
 ## 1. Idee
 
@@ -69,6 +69,49 @@ Ein Go-Binary mit drei Rollen:
 - Der Runner ist statisch gelinkt und wird in die Sandbox hineingereicht. Jedes Image funktioniert, ohne dass man es
   anpasst.
 - Auf einer einzelnen Maschine laufen `server` und `host` in einem Prozess.
+
+### 3.1 Zentrale und Hosts (Stand der Diskussion 2026-11-20)
+
+```
+Internet ──443──▶ Caddy (TLS, Wildcard-Zertifikate, später Anmeldung)
+                    │
+              factory server ── Egress-Proxy (Allowlist, setzt echte Tokens ein)
+               ▲    ▲
+   je Host eine ausgehende Verbindung (TLS mit Zertifikat auf beiden Seiten, Port 443)
+               │    │
+          host A   host B ── Sandboxes ── runner ── Agenten (Arbeit, Advisor, …)
+```
+
+**Verbindung.** Jeder Host baut von sich aus eine dauerhafte Verbindung zur Zentrale auf: TLS 1.3, beide Seiten
+mit Zertifikat. Darüber laufen Steuerung, Events, Dateien und Diff als getrennte Ströme; die Vorschau bekommt eigene
+Verbindungen, damit ein großer Download den Chat nicht bremst. Hosts brauchen keinen offenen Port und keine
+öffentliche IP. Eine VPN (Headscale, NetBird, WireGuard) wurde geprüft: Factory braucht nur die Sternform Host ↔
+Zentrale, dafür wäre sie ein zusätzlicher Dienst auf jeder Maschine. Für Admin-Zugang per SSH auf Hosts ohne
+öffentliche IP kann Headscale später daneben stehen.
+
+**Beitritt und Sperren.** In der Oberfläche „Host hinzufügen“: Factory zeigt einen Befehl mit Einmal-Token. Der
+Host erzeugt seinen Schlüssel selbst (er verlässt die Maschine nie), die Zentrale signiert das Zertifikat. Sperren
+wirkt sofort: Die Zentrale prüft bei jeder Verbindung gegen ihre Liste und trennt bestehende.
+
+**Was wo liegt:**
+
+| Wo | Was |
+|---|---|
+| Zentrale | Läufe, maßgebliches Event-Log, Bilder, User, Zugangsdaten (verschlüsselt), Hosts und Zertifikate, Agentenprofile, Einstellungen, Warteschlange, Zuordnung Lauf → Host, Katalog der Agenten und Modelle |
+| Host | Volumes mit dem Arbeitsstand, Container, Image-Cache, Zwischenspeicher für Events bis zur Bestätigung, Runner-Logs |
+| hoch zur Zentrale | Events (fortlaufend nummeriert, bestätigt), Zustand des Hosts |
+| runter zum Host | Befehle, Bilder mit dem Prompt, Platzhalter statt Zugangsdaten |
+| auf Abruf | Dateien, Diff, Vorschau: von der Zentrale über den Host in die Sandbox |
+
+Ein Lauf ist an seinen Host gebunden, weil die Volumes dort liegen. Fällt der Host aus, ist der Arbeitsstand weg,
+bis es eine Sicherung gibt (Branch pushen oder Snapshot).
+
+**Ausgang.** Sandboxes und Hosts erreichen das Internet nur über den Egress-Proxy der Zentrale; die Firewall des
+Hosts sperrt alles andere.
+
+**Vorschau.** Caddy nimmt alle Vorschau-Adressen an, die Zentrale leitet über den Host in die Sandbox weiter. Die
+Vorschau bekommt eine eigene registrierbare Domain (nicht nur eine Subdomain der Oberfläche), damit Apps in der
+Vorschau keine Cookies der Oberfläche setzen können. Wildcard-Zertifikat per DNS-Challenge.
 
 ## 4. Sandbox
 
@@ -159,6 +202,28 @@ laufen ohne Zusatzarbeit.
 - Ausweg hinter derselben internen Schnittstelle: die CLIs direkt ansprechen (`claude -p` mit stream-json in beide
   Richtungen, `codex app-server`).
 - Aufrufer programmieren nie gegen ACP, sondern gegen das Event-Schema von Factory (Abschnitt 7).
+- Codex läuft über den ACP-Adapter von Zed (`@zed-industries/codex-acp`).
+
+### 5.1 Rollen und Advisor
+
+Ein Lauf kann mehrere Agenten-Sitzungen in derselben Sandbox haben, jede mit eigener Rolle, eigenem Agenten, Modell
+und Zugangsdaten. Die erste zusätzliche Rolle ist der **Advisor**, nach dem Vorbild von oh-my-pi:
+
+- eine eigene Sitzung, z. B. Codex mit GPT und ChatGPT-Abo, während Claude Code mit Opus und Claude-Abo arbeitet
+- bekommt nach jedem Zug (einstellbar: am Ende, jeden n-ten Zug) den neuen Ausschnitt des Verlaufs aus dem
+  Event-Log als Text: Nachrichten, Denkschritte, Werkzeugaufrufe, Diffs. Dadurch ist der Anbieter egal.
+- darf nur lesen; der Runner lehnt seine Freigaben zum Ändern ab
+- antwortet mit Hinweisen und einer Schwere: `nit` wird gesammelt und beim nächsten Zug mitgegeben, `concern` und
+  `blocker` gehen über das Steering in die laufende Arbeit
+- Regeln gegen Lärm: keine Wiederholung, wenige Hinweise pro Durchgang, Pause nach einer Unterbrechung, weckt den
+  Agenten nicht wieder auf, wenn ein Mensch ihn gestoppt hat
+- jeder Hinweis erscheint als eigene Karte im Chat, mit Modell und Kosten
+
+Eingestellt wird alles in **Agentenprofilen** in der Oberfläche: je Rolle Agent, Modell, Denkaufwand, Freigabemodus,
+Zugangsdaten; beim Advisor zusätzlich Takt und Strenge.
+
+oh-my-pi selbst wurde geprüft und nicht übernommen: Es nutzt das Claude-Abo, indem es sich gegenüber Anthropic als
+Claude Code ausgibt (Entscheidung 5), und bringt sonst wenig, was Claude Code nicht hat.
 
 ## 6. Zugangsdaten
 
@@ -178,8 +243,10 @@ Agent den Token auch über erlaubte Ziele hinausschicken kann (Gist, fremdes Rep
 Alternative ohne Proxy: Token direkt hineingeben (`CLAUDE_CODE_OAUTH_TOKEN`, ohne `--bare`), Sandbox nur
 so lange wie nötig laufen lassen, und protokollieren, welcher Lauf welchen Token hatte.
 
-**Codex.** `auth.json` nach dem Lauf zurücklesen, weil Codex Tokens erneuert. Vorläufig ein Codex-Lauf pro User
-gleichzeitig.
+**Codex.** Codex erneuert seine Tokens selbst und schreibt sie in `auth.json`. Mehrere Sandboxes mit demselben
+Konto würden sich gegenseitig ungültig machen, und mit Advisors laufen viele Codex-Sitzungen gleichzeitig. Darum
+hält die Zentrale die Zugangsdaten und erneuert sie an einer Stelle; Sandboxes bekommen nur Platzhalter. Bis das
+steht: ein Codex-Lauf pro User gleichzeitig.
 
 **Außerdem pro Lauf:** ein kurzlebiges Git-Token für genau ein Repo (GitHub App), möglichst ebenfalls über den
 Proxy, und die MCP-Konfiguration des Aufrufers mit einem Token, der nur für diesen Lauf gilt.
@@ -222,7 +289,12 @@ weitergeleitet, nur für berechtigte User).
 React mit Vite als Single-Page-App, eingebettet ins Go-Binary. shadcn/ui, fertige Chat-Bausteine (z. B. Vercel AI
 Elements oder assistant-ui) und ein fertiger Diff-Viewer. Eigenleistung ist die Anbindung an den Event-Strom.
 
-- **Arbeiten:** Lauf starten, Chat live, eingreifen, Rückfragen beantworten, Diff, Vorschau.
+Gliederung: eine **Übersicht** als Startseite (was eine Antwort braucht, laufende Läufe, Zustand der Hosts,
+Limits und Verbrauch, neuer Lauf), daneben **Läufe** und **Einstellungen** (Agentenprofile, Zugangsdaten, Hosts,
+Netz und Domains, Sandbox-Vorgaben, später Benutzer). Alles, was Factory steuert, ist dort einstellbar.
+
+- **Arbeiten:** Lauf starten, Chat live, eingreifen, Rückfragen beantworten, Bilder anhängen, Diff, Dateien,
+  Vorschau.
 - **Betreiben:**
   - Hosts: Auslastung, Isolationsstufe, verwaiste Volumes
   - Sandboxes und Läufe: Zustand, Besitzer, stoppen, aufräumen
@@ -282,6 +354,12 @@ Elements oder assistant-ui) und ein fertiger Diff-Viewer. Eigenleistung ist die 
 - **Coder Agents:** eigene Agent-Schleife nur mit API-Keys, AGPL, Firewall nur mit Premium.
 - **CRHQ** (https://crhq.ai): gehostet ab 299 $ im Monat, Auto-Rotation über Accounts ist nach den Regeln der
   Anbieter heikel.
+- **oh-my-pi** (MIT, https://github.com/can1357/oh-my-pi, Recherche 2026-11-20): Coding-Agent mit Rollen pro Modell
+  und Advisor, spricht ACP. Nutzt das Claude-Abo, indem es sich als Claude Code ausgibt. Vorbild für den Advisor
+  (Abschnitt 5.1), nicht als Agent übernommen.
+- **T3 Code als untere Schicht** (Prüfung 2026-11-20): Schnittstelle privat und täglich in Bewegung, eigene
+  Verwaltung von Git, Arbeitskopien und Anmeldung, Events nach etwa einem Tag gelöscht. Bleibt Vorbild: Lauf als
+  Baum aus Schritten und Subagenten, Fähigkeits-Flags pro Agent, Übergabe-Zusammenfassung beim Modellwechsel.
 - **Weboberflächen als Anschauung:** siteboon/claudecodeui (AGPL), Vibe Kanban (wird laut README eingestellt).
 
 Die Lücke, die Factory füllt: selbst gehostet, auf beliebigen Linux-Maschinen, mit Abo oder API-Key, und Lauf,
@@ -297,12 +375,16 @@ Arbeitsstand, Zugangsdaten, Events, Vorschau und MCP-Anbindung in einem Stück.
    Lauf über mehrere Sandboxes, warme Sandbox mit Leerlaufzeit, durchgehendes Event-Log, Aufräumen nach
    Abschnitt 4.1.
    Noch ohne Netzregeln, Proxy, Git und Dauerbetrieb als Dienst; Docker wird über die Kommandozeile angesprochen.
-3. **Server:** Event-Log, REST, SSE, Zugangsdaten.
-4. **Oberfläche, Teil „Arbeiten“:** Lauf starten und chatten, damit sich alles ohne Aufrufer testen lässt.
-5. **Oberfläche, Teil „Betreiben“:** Hosts, Sandboxes, Umgebungen, Aufräumen.
-6. **Nach außen:** MCP-Server, Webhooks, API-Schlüssel, erster Aufrufer (ein Ticket mit Umsetzungsplan startet
+3. **Oberfläche „Arbeiten“ (steht, 2026-11-20):** React-Oberfläche im Binary; Chat mit Freigaben, Rückfragen,
+   Steering, Stopp, Modell- und Moduswahl; Bilder aus der Zwischenablage; Änderungen, Dateien, Vorschau mit
+   automatisch erzeugter Adresse.
+4. **Übersicht und Einstellungen:** Startseite, Agentenprofile, Zugangsdaten in der Oberfläche.
+5. **Advisor:** zweite Sitzung im Runner (Abschnitt 5.1), zuerst mit Claude, dann mit Codex.
+6. **Zentrale und Hosts trennen** (Abschnitt 3.1): Verbindung, Beitritt und Sperren, Event-Log und Bilder zentral,
+   Zugangsdaten zentral mit Egress-Proxy, Caddy mit Wildcard-Zertifikaten, Vorschau über die Zentrale.
+7. **Nach außen:** MCP-Server, Webhooks, API-Schlüssel, erster Aufrufer (ein Ticket mit Umsetzungsplan startet
    einen Lauf und bekommt Stand und PR zurück).
-7. **Mehrere Personen, Codex, zweiter Host, Härten.**
+8. **Mehrere Personen, Git-Anbindung, Sicherung des Arbeitsstands, Härten.**
 
 ## 12. Offene Fragen
 
@@ -311,7 +393,9 @@ Arbeitsstand, Zugangsdaten, Events, Vorschau und MCP-Anbindung in einem Stück.
 - Allowlist für Git, Paket-Registries und MCP-Ziele: im Spike war nur die Modell-API freigegeben.
 - Wie laufen Dienste einer Umgebung (Datenbank und Ähnliches): im selben Container, als Nachbar-Container im Netz
   der Sandbox, oder Docker in der Sandbox (nur mit Kata sinnvoll)?
-- Codex: Wie verhält sich die Token-Erneuerung bei parallelen Läufen?
+- Domains: welche für die Oberfläche, welche getrennte für die Vorschau, bei welchem DNS-Anbieter (für das
+  Wildcard-Zertifikat).
+- Verbindung Host ↔ Zentrale: eigene Verbindung vorgeschlagen (Abschnitt 3.1), noch zu bestätigen.
 - Erstes Repo als Testfall und erster Aufrufer.
 
 ## 13. Name
