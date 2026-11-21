@@ -16,6 +16,7 @@ import { age, resetsAt, runTitle } from "./format"
 import { useUsage } from "./credentials-page"
 import { withConfig } from "./profiles-page"
 import { StateGlyph } from "./glyph"
+import { GettingStarted } from "./getting-started"
 import { RepoPicker, useRepoChoice } from "./repo-picker"
 import { openRequest, RequestCard } from "./requests"
 import { useConfigChoices } from "./run-page"
@@ -306,6 +307,7 @@ export function Home({ catalog }: { catalog?: Catalog }) {
       <div className={cn("mx-auto flex w-full flex-col px-8 pt-18 pb-16", columns.home[layout.width])}>
         <h1 className="text-balance text-center font-semibold text-2xl tracking-[-.015em]">What should we work on?</h1>
         <NewRun catalog={catalog} />
+        <GettingStarted hasRuns={all.length > 0} />
         {waiting.length > 0 && (
           <section className="mt-12 flex animate-enter flex-col gap-3">
             <div className="flex items-center gap-2">
