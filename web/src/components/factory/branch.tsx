@@ -149,6 +149,8 @@ export function Branch({ run, title, version, busy, owner }: { run: string; titl
   }
   const st = git.status
   const pr = repo.pullRequest
+  // A closed or merged pull request is history; a new one can be opened.
+  const openPr = pr?.state === "open" ? pr : undefined
   const dirty = st?.changeCount ?? 0
   const canPush = !!st && st.commits.length > 0 && (st.unpushed > 0 || !st.pushed)
   const blocked = busy ? "The agent is working; wait for it, or stop it first." : undefined
@@ -201,24 +203,25 @@ export function Branch({ run, title, version, busy, owner }: { run: string; titl
             Pushing and pull requests need a GitHub token. <Link href="/settings/git" className="underline underline-offset-2">Connect GitHub</Link>
           </p>
         )}
-        {st && git.canPush && (
+        {(git.canPush || dirty > 0) && (st || git.saved !== undefined || pr) && (
           <div className="flex flex-wrap gap-2">
-            {pr ? (
+            {git.canPush && (openPr ? (
               <Button asChild variant="secondary">
-                <a href={pr.url} target="_blank" rel="noreferrer"><GitPullRequestIcon weight="bold" />View #{pr.number}</a>
+                <a href={openPr.url} target="_blank" rel="noreferrer"><GitPullRequestIcon weight="bold" />View #{openPr.number}</a>
               </Button>
             ) : (
-              <Button onClick={() => setDialog(true)} disabled={!!working || !!blocked || st.commits.length === 0} title={blocked ?? (st.commits.length === 0 ? "Commit something first" : undefined)}>
+              <Button onClick={() => setDialog(true)} disabled={!!working || !!blocked || (!!st && st.commits.length === 0)}
+                title={blocked ?? (st && st.commits.length === 0 ? "Commit something first" : undefined)}>
                 <GitPullRequestIcon weight="bold" />Open pull request
               </Button>
-            )}
-            {canPush && (
+            ))}
+            {git.canPush && canPush && (
               <Button variant="secondary" disabled={!!working || !!blocked} title={blocked}
                 onClick={() => act("push", api.gitPush(run), (r) => (r.nothing ? "Already up to date." : "Pushed to GitHub."))}>
-                <ArrowUpIcon weight="bold" />{working === "push" ? "Pushing…" : pr ? "Push to the pull request" : "Push"}
+                <ArrowUpIcon weight="bold" />{working === "push" ? "Pushing…" : openPr ? "Push to the pull request" : "Push"}
               </Button>
             )}
-            {dirty > 0 && (
+            {st && dirty > 0 && (
               <Button variant="ghost" disabled={busy}
                 onClick={() => act("ask", api.send(run, "Commit your work with clear commit messages and push the branch.", owner), () => "Asked the agent to commit and push.")}>
                 <ChatCircleTextIcon weight="bold" />Ask the agent to commit
@@ -240,7 +243,7 @@ export function Branch({ run, title, version, busy, owner }: { run: string; titl
             ))}
             {st.changeCount > st.changes.length && <span className="px-3 text-muted-foreground text-xs">and {st.changeCount - st.changes.length} more</span>}
           </div>
-          {git.canPush && (
+          {(
             <form className="flex gap-2 px-1" onSubmit={(e) => { e.preventDefault(); act("commit", api.gitCommit(run, message), (r) => { setMessage(""); return r.nothing ? "Nothing to commit." : "Committed." }) }}>
               <Input value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Commit message" aria-label="Commit message" disabled={!!blocked} />
               <Button type="submit" variant="secondary" disabled={!message.trim() || !!working || !!blocked} title={blocked}>

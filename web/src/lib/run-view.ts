@@ -293,7 +293,7 @@ function step(prev: RunView, e: FactoryEvent): RunView {
       break
     case "git.pushed":
       v.gitChanges++
-      notice(`${d.by ? `${d.by} pushed` : "Pushed"} ${d.branch ?? "the branch"} to GitHub`)
+      notice(`${d.by === "agent" ? "The agent pushed" : d.by ? `${d.by} pushed` : "Pushed"} ${d.branch ?? "the branch"} to GitHub`)
       break
     case "git.failed":
       v.gitChanges++

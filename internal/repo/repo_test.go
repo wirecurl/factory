@@ -105,6 +105,11 @@ func TestCloneWorkAndPush(t *testing.T) {
 	if st.ChangeCount != 2 || len(st.Changes) != 2 {
 		t.Fatalf("changed status: %+v", st)
 	}
+	for _, c := range st.Changes {
+		if (c.Path == "README.md" && c.Code != " M") || (c.Path == "new.txt" && c.Code != "??") || (c.Path != "README.md" && c.Path != "new.txt") {
+			t.Fatalf("changes: %+v", st.Changes)
+		}
+	}
 	if _, err := CommitAll(ctx, work, " "); err == nil {
 		t.Fatal("committed without a message")
 	}
@@ -119,7 +124,10 @@ func TestCloneWorkAndPush(t *testing.T) {
 	if st.Ahead != 1 || st.Unpushed != 1 || st.Pushed || len(st.Commits) != 1 || st.Commits[0].Subject != "Say hello again" || st.Commits[0].Author != "Agent" {
 		t.Fatalf("after commit: %+v", st)
 	}
-	if res, err := Push(ctx, work); err != nil || !res.OK {
+	if _, err := Push(ctx, work, "main"); err == nil || !strings.Contains(err.Error(), "not on the run's branch") {
+		t.Fatalf("push of another branch: %v", err)
+	}
+	if res, err := Push(ctx, work, "factory/r1"); err != nil || !res.OK {
 		t.Fatalf("push: %+v %v", res, err)
 	}
 	if got := git(t, bare, "log", "--format=%s", "-n1", "factory/r1"); got != "Say hello again" {
@@ -178,5 +186,15 @@ func TestSaveKeepsWhatIsNotOnGitHub(t *testing.T) {
 		if b, _ := os.ReadFile(filepath.Join(again, name)); string(b) != want {
 			t.Errorf("%s: %q", name, b)
 		}
+	}
+}
+
+func TestCloneAnEmptyRepository(t *testing.T) {
+	bare := filepath.Join(t.TempDir(), "empty.git")
+	git(t, t.TempDir(), "init", "-q", "--bare", "-b", "main", bare)
+	work := t.TempDir()
+	c, err := Clone(context.Background(), work, Spec{URL: bare, Base: "main", Branch: "factory/r3"}, io.Discard)
+	if err != nil || c.Branch != "factory/r3" || c.Commit != "" {
+		t.Fatalf("%+v %v", c, err)
 	}
 }

@@ -59,6 +59,9 @@ type Exit struct {
 	Git func() (credential string, anyBranch bool)
 	// GitHubURL overrides GitHub's address, for tests.
 	GitHubURL string
+	// OnPush, when set, is told of every push to a run's own repository
+	// that GitHub accepted, with the branches it updated.
+	OnPush func(runID string, branches []string)
 
 	once sync.Once
 	tr   *http.Transport

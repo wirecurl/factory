@@ -390,6 +390,16 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 			g := cfg.Get().Git
 			return g.Credential, g.AnyBranch
 		},
+		// A push from the sandbox goes into the run's log, and so to webhooks.
+		OnPush: func(id string, branches []string) {
+			go func() {
+				ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+				defer cancel()
+				if err := fl.NotePush(ctx, id, branches); err != nil {
+					log.Printf("run %s: noting a push: %v", id, err)
+				}
+			}()
+		},
 	}
 	// Hosts fetch the sandbox image on their egress connection; requests
 	// from sandboxes carry their run and go to the exit.

@@ -157,6 +157,11 @@ func (c *Client) SetPullRequest(ctx context.Context, id string, pr host.PullRequ
 	return run, c.do(ctx, "PUT", runPath(id, "/pull-request"), pr, &run)
 }
 
+// NotePush records that the run's branch was pushed from its sandbox.
+func (c *Client) NotePush(ctx context.Context, id string, refs []string) error {
+	return c.do(ctx, "POST", runPath(id, "/pushed"), refs, nil)
+}
+
 // Saved opens a file kept of a run's work when its work state went.
 func (c *Client) Saved(ctx context.Context, id, name string) (io.ReadCloser, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", "http://host"+runPath(id, "/saved/"+url.PathEscape(name)), nil)

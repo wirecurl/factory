@@ -50,7 +50,7 @@ A webhook is a URL and the events it wants:
 | `turn.completed` | A turn ends |
 | `turn.failed` | A turn fails |
 | `advisor.notes` | The advisor has notes on a turn |
-| `git.pushed` | The run's branch was pushed from Factory |
+| `git.pushed` | The run's branch was pushed, by a person or the agent |
 | `pull_request.opened` | A pull request was opened from the run's branch |
 
 Each delivery is a `POST` with a JSON body:

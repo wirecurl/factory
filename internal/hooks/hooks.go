@@ -42,7 +42,7 @@ var Events = []EventInfo{
 	{"turn.completed", "A turn ends"},
 	{"turn.failed", "A turn fails"},
 	{"advisor.notes", "The advisor has notes on a turn"},
-	{"git.pushed", "The run's branch is pushed to GitHub"},
+	{"git.pushed", "The run's branch is pushed to GitHub, by a person or the agent"},
 	{"pull_request.opened", "A pull request is opened from the run's branch"},
 }
 

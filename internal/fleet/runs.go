@@ -281,6 +281,15 @@ func (f *Fleet) Git(ctx context.Context, runID string, req hostapi.GitRequest) (
 	return res, err
 }
 
+// NotePush tells a run's host that its branch was pushed from the sandbox.
+func (f *Fleet) NotePush(ctx context.Context, runID string, refs []string) error {
+	c, _, err := f.hostOf(runID)
+	if err != nil {
+		return err
+	}
+	return c.NotePush(ctx, runID, refs)
+}
+
 // Saved opens a file kept of a run's work on its host.
 func (f *Fleet) Saved(ctx context.Context, runID, name string) (io.ReadCloser, error) {
 	c, _, err := f.hostOf(runID)

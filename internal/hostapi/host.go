@@ -134,6 +134,7 @@ func (h *Host) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/runs/{id}/git", h.git)
 	mux.HandleFunc("PUT /v1/runs/{id}/pull-request", h.pullRequest)
 	mux.HandleFunc("GET /v1/runs/{id}/saved/{name}", h.saved)
+	mux.HandleFunc("POST /v1/runs/{id}/pushed", h.pushed)
 	mux.HandleFunc("POST /v1/dial/{key}/{port}", h.dial)
 	mux.HandleFunc("POST /v1/gc", h.gc)
 	mux.HandleFunc("POST /v1/sync", h.sync)
@@ -445,6 +446,23 @@ func (h *Host) pullRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, http.StatusOK, run)
+}
+
+// pushed records that the run's branch was pushed from its sandbox.
+func (h *Host) pushed(w http.ResponseWriter, r *http.Request) {
+	id, ok := runID(w, r)
+	if !ok {
+		return
+	}
+	var refs []string
+	if !decode(w, r, &refs, 1<<16) {
+		return
+	}
+	if err := h.Manager.NotePush(id, refs); err != nil {
+		fail(w, http.StatusConflict, CodeConflict, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // saved serves what was kept of a run's work when its work state went.

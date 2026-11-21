@@ -41,9 +41,14 @@ func (m *Manager) Git(ctx context.Context, runID, op, message, by string) (repo.
 		return repo.Result{}, ErrAsleep
 	}
 	sb.mu.Lock()
-	name, busy, stopping, r := sb.run.Container, sb.busy(), sb.stopping, sb.run.Repo
-	if !busy && !stopping && sb.idleTimer != nil {
-		sb.idleTimer.Stop() // not asleep in the middle of a push
+	name, busy, stopping, r, other := sb.run.Container, sb.busy(), sb.stopping, sb.run.Repo.clone(), sb.gitOp
+	ok := !stopping && name != "" && r != nil && !busy && other == ""
+	if ok {
+		// No turn starts and no sleep comes in the middle of it.
+		sb.gitOp = op
+		if sb.idleTimer != nil {
+			sb.idleTimer.Stop()
+		}
 	}
 	sb.mu.Unlock()
 	switch {
@@ -53,7 +58,14 @@ func (m *Manager) Git(ctx context.Context, runID, op, message, by string) (repo.
 		return repo.Result{}, errors.New("the run has no repository")
 	case busy:
 		return repo.Result{}, ErrBusy
+	case other != "":
+		return repo.Result{}, fmt.Errorf("a %s is running already", other)
 	}
+	defer func() {
+		sb.mu.Lock()
+		sb.gitOp = ""
+		sb.mu.Unlock()
+	}()
 	args := []string{"exec", name, "/factory/factory", "git"}
 	typ := event.GitPushed
 	switch op {
@@ -63,7 +75,7 @@ func (m *Manager) Git(ctx context.Context, runID, op, message, by string) (repo.
 		}
 		args, typ = append(args, "commit", message), event.GitCommitted
 	case "push":
-		args = append(args, "push")
+		args = append(args, "push", r.Branch)
 	default:
 		return repo.Result{}, fmt.Errorf("unknown git operation %q", op)
 	}
@@ -96,7 +108,7 @@ func (m *Manager) Git(ctx context.Context, runID, op, message, by string) (repo.
 		if i := strings.Index(msg, ": factory: "); i >= 0 {
 			msg = msg[i+len(": factory: "):]
 		}
-		sb.record(event.New(event.GitFailed, map[string]string{"op": op, "message": msg, "by": by}))
+		sb.recordLocked(event.New(event.GitFailed, map[string]string{"op": op, "message": msg, "by": by}))
 		return repo.Result{}, errors.New(msg)
 	}
 	if !res.Nothing {
@@ -104,9 +116,41 @@ func (m *Manager) Git(ctx context.Context, runID, op, message, by string) (repo.
 		if op == "commit" {
 			d["message"] = message
 		}
-		sb.record(event.New(typ, d))
+		sb.recordLocked(event.New(typ, d))
 	}
 	return res, nil
+}
+
+// recordLocked records an event in the sandbox's log, or, once the sandbox
+// has ended, appends it to the run's log directly.
+func (sb *sandbox) recordLocked(e event.Event) {
+	if sb.closed {
+		_ = sb.m.Store.appendEvent(sb.run.ID, e)
+		return
+	}
+	sb.record(e)
+}
+
+// NotePush records in the run's log that its branch was pushed from inside
+// the sandbox, as the server saw it pass.
+func (m *Manager) NotePush(runID string, refs []string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	branch := ""
+	if len(refs) > 0 {
+		branch = refs[0]
+	}
+	e := event.New(event.GitPushed, map[string]any{"by": "agent", "branch": branch, "refs": refs})
+	if sb := m.live[runID]; sb != nil {
+		sb.mu.Lock()
+		defer sb.mu.Unlock()
+		sb.recordLocked(e)
+		return nil
+	}
+	if _, err := m.Store.Load(runID); err != nil {
+		return err
+	}
+	return m.Store.appendEvent(runID, e)
 }
 
 // SetPullRequest records the pull request of the run's branch: a new one
@@ -136,7 +180,7 @@ func (m *Manager) SetPullRequest(runID string, pr PullRequest) (Run, error) {
 			return Run{}, err
 		}
 		if fresh {
-			sb.record(event.New(event.PullRequestOpened, data))
+			sb.recordLocked(event.New(event.PullRequestOpened, data))
 		}
 		return sb.run.copy(), m.Store.Save(sb.run)
 	}

@@ -23,7 +23,12 @@ const PathGit = "/egress/git/"
 // GitHub is where Git requests go.
 const GitHub = "https://github.com"
 
-var gitPath = regexp.MustCompile(`^github\.com/([A-Za-z0-9][A-Za-z0-9-]*)/([A-Za-z0-9._-]+?)(?:\.git)?/(info/refs|git-upload-pack|git-receive-pack|info/lfs/.*)$`)
+// gitPath takes the paths Git and Git LFS use, and nothing else: no dot
+// segments, which GitHub might resolve into another repository.
+var gitPath = regexp.MustCompile(`^github\.com/([A-Za-z0-9][A-Za-z0-9-]*)/([A-Za-z0-9._-]+?)(?:\.git)?/(info/refs|git-upload-pack|git-receive-pack|info/lfs/objects/batch|info/lfs/locks|info/lfs/locks/verify|info/lfs/locks/[0-9]+/unlock)$`)
+
+// maxPushHead bounds the ref updates read at the start of a push.
+const maxPushHead = 1 << 20
 
 // git passes a Git request on to GitHub. For the run's own repository it
 // adds the GitHub token, and lets a push update only the run's branch
@@ -32,6 +37,9 @@ var gitPath = regexp.MustCompile(`^github\.com/([A-Za-z0-9][A-Za-z0-9-]*)/([A-Za
 func (e *Exit) git(w http.ResponseWriter, r *http.Request, hostID, runID string) {
 	rest := strings.TrimPrefix(r.URL.Path, PathGit)
 	m := gitPath.FindStringSubmatch(rest)
+	if strings.Contains(rest, "..") || strings.Contains(r.URL.RawPath, "%") || (m != nil && m[2] == ".") {
+		m = nil
+	}
 	ent := e.Log.start(Entry{Host: hostID, Run: runID, Kind: "git", Target: rest})
 	deny := func(status int, msg string) {
 		e.Log.finish(ent, func(x *Entry) { x.Decision, x.Status, x.Note = Denied, status, msg })
@@ -79,13 +87,19 @@ func (e *Exit) git(w http.ResponseWriter, r *http.Request, hostID, runID string)
 		deny(http.StatusForbidden, "github.com is not on the server's allowlist. Allow it in Settings, Network.")
 		return
 	}
-	if push && what == "git-receive-pack" && !anyBranch {
-		body, refs, err := checkPush(r, branch)
+	var pushed []string
+	if push && what == "git-receive-pack" {
+		allowed := branch
+		if anyBranch {
+			allowed = "" // any
+		}
+		body, refs, err := checkPush(r, allowed, anyBranch)
 		if err != nil {
 			deny(http.StatusForbidden, err.Error())
 			return
 		}
 		r.Body = body
+		pushed = refs
 		ent.Target += " " + strings.Join(refs, " ")
 	}
 	base := e.GitHubURL
@@ -137,6 +151,9 @@ func (e *Exit) git(w http.ResponseWriter, r *http.Request, hostID, runID string)
 		},
 	}
 	rp.ServeHTTP(out, r)
+	if len(pushed) > 0 && status.Load() == http.StatusOK && e.OnPush != nil {
+		e.OnPush(runID, pushed)
+	}
 	e.Log.finish(ent, func(x *Entry) {
 		x.Status, x.Up, x.Down, x.Credential = int(status.Load()), in.n.Load(), out.n.Load(), credName
 		x.Decision = Allowed
@@ -146,11 +163,11 @@ func (e *Exit) git(w http.ResponseWriter, r *http.Request, hostID, runID string)
 	})
 }
 
-// checkPush reads the ref updates at the start of a push and refuses any
-// but those of the run's branch. It returns the body to send on: the
-// updates again, then the rest.
-func checkPush(r *http.Request, branch string) (io.ReadCloser, []string, error) {
-	if branch == "" {
+// checkPush reads the ref updates at the start of a push and, unless
+// anyBranch, refuses any but those of the run's branch. It returns the
+// body to send on, the updates again and then the rest, and the refs.
+func checkPush(r *http.Request, branch string, anyBranch bool) (io.ReadCloser, []string, error) {
+	if branch == "" && !anyBranch {
 		return nil, nil, errors.New("this run has no branch of its own to push to")
 	}
 	var src io.Reader = r.Body
@@ -186,19 +203,30 @@ func checkPush(r *http.Request, branch string) (io.ReadCloser, []string, error) 
 			return nil, nil, errors.New("the push cannot be read")
 		}
 		head.Write(line)
+		if head.Len() > maxPushHead {
+			return nil, nil, errors.New("the push updates too many refs at once")
+		}
 		text, _, _ := strings.Cut(strings.TrimRight(string(line), "\n"), "\x00")
-		if strings.HasPrefix(text, "shallow ") || strings.HasPrefix(text, "push-cert") {
+		if strings.HasPrefix(text, "shallow ") {
 			continue
+		}
+		// A signed push carries its commands inside the certificate, where
+		// this check would not see them.
+		if strings.HasPrefix(text, "push-cert") {
+			return nil, nil, errors.New("signed pushes are not supported")
 		}
 		f := strings.Fields(text)
 		if len(f) != 3 {
 			return nil, nil, errors.New("the push cannot be read")
 		}
 		ref := f[2]
-		if ref != "refs/heads/"+branch {
+		if !anyBranch && ref != "refs/heads/"+branch {
 			return nil, nil, fmt.Errorf("this run may push only to its branch %s, not to %s", branch, strings.TrimPrefix(ref, "refs/heads/"))
 		}
 		refs = append(refs, strings.TrimPrefix(ref, "refs/heads/"))
+	}
+	if len(refs) == 0 {
+		return nil, nil, errors.New("the push updates no branch")
 	}
 	body := io.MultiReader(&head, br)
 	if gz {

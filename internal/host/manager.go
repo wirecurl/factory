@@ -139,6 +139,10 @@ type sandbox struct {
 	ip      string
 	touched time.Time
 	adv     advising
+	// closed means the sandbox has ended and its log file is closed; gitOp
+	// names the commit or push running in it for a person.
+	closed bool
+	gitOp  string
 }
 
 type turn struct {
@@ -319,6 +323,9 @@ func (m *Manager) Prompt(ctx context.Context, o TurnOptions) (Run, <-chan error,
 	}
 	sb.mu.Lock()
 	defer sb.mu.Unlock()
+	if sb.gitOp != "" {
+		return Run{}, nil, fmt.Errorf("Factory is running a %s in the sandbox; send the message again in a moment", sb.gitOp)
+	}
 	run := sb.run
 	atts, imgs, err := m.Store.SaveUploads(run.ID, o.Images)
 	if err != nil {
@@ -754,6 +761,7 @@ func (sb *sandbox) readLoop(stdout io.Reader, logf *os.File) {
 	sb.record(event.New(event.SandboxStopped, map[string]any{"reason": reason, "state": sb.run.State, "expiresAt": expires}))
 	_ = sb.m.Store.Save(sb.run)
 	sb.events.Close()
+	sb.closed = true
 	logf.Close()
 	sb.mu.Unlock()
 

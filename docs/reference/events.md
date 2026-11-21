@@ -28,7 +28,7 @@ Every run has an event log: one JSON object per event, in order, never changed a
 |---|---|---|
 | `git.cloned` | The first sandbox cloned the run's repository. | `base`, `branch`, `commit` |
 | `git.committed` | A person committed from Factory. | `by`, `message`, `head`, `branch` |
-| `git.pushed` | A person pushed from Factory. | `by`, `head`, `branch` |
+| `git.pushed` | The branch was pushed: by a person from Factory, or by the agent from its sandbox (`by` is then `agent`). | `by`, `branch`, `head` or `refs` |
 | `git.failed` | Cloning, committing or pushing failed. | `op` (`clone`, `commit`, `push`), `message`, `by` |
 | `work.saved` | Before the work state was removed, what was not on GitHub was kept. | `commits`, `files`, `bundle`, `patch`, `branch` |
 | `pull_request.opened` | A pull request was opened from the branch, or an open one taken up. | `number`, `url`, `title`, `draft`, `by` |

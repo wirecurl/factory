@@ -88,12 +88,27 @@ func TestGitGetsTheTokenForTheRunsRepositoryOnly(t *testing.T) {
 	if status, body := ch.git(t, "GET", "other/lib.git/info/refs?service=git-receive-pack", ""); status != 403 || !strings.Contains(body, "own repository") {
 		t.Fatalf("push other: %d %s", status, body)
 	}
-	if status, _ := ch.git(t, "GET", "acme/shop.git/HEAD", ""); status != 404 {
-		t.Fatalf("a path Git does not use: %d", status)
+	for _, p := range []string{"acme/shop.git/HEAD", "acme/shop.git/info/lfs/../../../other/x.git/git-receive-pack",
+		"acme/shop.git/info/lfs/objects/../../x", "acme/../other/lib.git/info/refs", "acme/shop.git/info/lfs/objects/batch/../../../../evil/x.git/info/refs"} {
+		if status, _ := ch.git(t, "GET", p, ""); status != 404 {
+			t.Fatalf("%s: %d", p, status)
+		}
 	}
-	entries, _ := ch.exit.Recent(10, "")
-	if len(entries) == 0 || entries[0].Kind != "git" || entries[0].Decision != Denied {
-		t.Fatalf("log: %+v", entries)
+	if status, _ := ch.git(t, "POST", "acme/shop.git/info/lfs/objects/batch", "{}"); status != 200 {
+		t.Fatalf("lfs batch: %d", status)
+	}
+	if r := <-seen; r.URL.Path != "/acme/shop.git/info/lfs/objects/batch" || r.Header.Get("Authorization") == "" {
+		t.Fatalf("lfs batch went to %s", r.URL.Path)
+	}
+	entries, _ := ch.exit.Recent(20, "")
+	denied := 0
+	for _, e := range entries {
+		if e.Kind == "git" && e.Decision == Denied {
+			denied++
+		}
+	}
+	if denied != 6 {
+		t.Fatalf("log: %d denied of %+v", denied, entries)
 	}
 }
 
@@ -124,15 +139,30 @@ func TestPushesReachOnlyTheRunsBranch(t *testing.T) {
 		b.WriteString("0000PACKDATA")
 		return b.String()
 	}
+	var noted []string
+	ch.exit.OnPush = func(run string, branches []string) { noted = append(noted, run+" "+strings.Join(branches, ",")) }
 	body := push("refs/heads/factory/1234")
 	status, text := ch.git(t, "POST", "acme/shop.git/git-receive-pack", body)
 	if status != 200 || <-bodies != body {
 		t.Fatalf("push own branch: %d %s", status, text)
 	}
+	if len(noted) != 1 || noted[0] != "1234-abcd factory/1234" {
+		t.Fatalf("pushes noted: %v", noted)
+	}
 	for _, refs := range [][]string{{"refs/heads/main"}, {"refs/heads/factory/1234", "refs/tags/v1"}} {
 		if status, text := ch.git(t, "POST", "acme/shop.git/git-receive-pack", push(refs...)); status != 403 || !strings.Contains(text, "only to its branch factory/1234") {
 			t.Fatalf("push %v: %d %s", refs, status, text)
 		}
+	}
+	// A signed push hides its commands in the certificate; it is refused,
+	// as is a push of no command at all.
+	cert := pkt("push-cert\x00report-status\n") + pkt("certificate version 0.1\n") + pkt("\n") +
+		pkt(z+" "+one+" refs/heads/main\n") + pkt("push-cert-end\n") + "0000PACK"
+	if status, text := ch.git(t, "POST", "acme/shop.git/git-receive-pack", cert); status != 403 || !strings.Contains(text, "signed") {
+		t.Fatalf("signed push: %d %s", status, text)
+	}
+	if status, _ := ch.git(t, "POST", "acme/shop.git/git-receive-pack", "0000PACK"); status != 403 {
+		t.Fatalf("empty push: %d", status)
 	}
 	// A compressed push is read the same way and sent on plain.
 	var gz bytes.Buffer
@@ -148,6 +178,9 @@ func TestPushesReachOnlyTheRunsBranch(t *testing.T) {
 	zw.Close()
 	if status, _ := ch.git(t, "POST", "acme/shop.git/git-receive-pack", mgz.String(), "Content-Encoding", "gzip"); status != 403 {
 		t.Fatalf("gzip push to main: %d", status)
+	}
+	if len(noted) != 2 {
+		t.Fatalf("refused pushes were noted: %v", noted)
 	}
 	// The server may allow any branch.
 	ch.exit.Git = func() (string, bool) { return "", true }

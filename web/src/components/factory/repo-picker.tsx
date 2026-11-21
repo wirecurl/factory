@@ -51,7 +51,7 @@ export function RepoPicker({ value, onChange, disabled }: { value: RepoChoice; o
     if (repos) setList(repos)
   }, [repos])
   const typed = query.trim().replace(/^https?:\/\/github\.com\//, "").replace(/\.git$/, "").replace(/\/$/, "")
-  const offerTyped = namePattern.test(typed) && !(list ?? []).some((r) => r.name.toLowerCase() === typed.toLowerCase())
+  const offerTyped = namePattern.test(typed) && !typed.includes("..") && !(list ?? []).some((r) => r.name.toLowerCase() === typed.toLowerCase())
   const pick = (repo: string, base = "") => {
     onChange({ repo, base })
     setQuery("")

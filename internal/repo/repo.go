@@ -87,9 +87,15 @@ func gitCmd(ctx context.Context, dir string, args ...string) *exec.Cmd {
 	return cmd
 }
 
-// run runs git in dir and returns its output; the error carries what git
-// said.
+// run runs git in dir and returns its output, trimmed; the error carries
+// what git said.
 func run(ctx context.Context, dir string, args ...string) (string, error) {
+	out, err := runRaw(ctx, dir, args...)
+	return strings.TrimSpace(out), err
+}
+
+// runRaw is run without trimming, for output whose spaces mean something.
+func runRaw(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd := gitCmd(ctx, dir, args...)
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
@@ -103,7 +109,7 @@ func run(ctx context.Context, dir string, args ...string) (string, error) {
 		}
 		return out.String(), errors.New(lastLines(msg, 6))
 	}
-	return strings.TrimSpace(out.String()), nil
+	return out.String(), nil
 }
 
 func lastLines(s string, n int) string {
@@ -136,8 +142,15 @@ func Clone(ctx context.Context, dir string, spec Spec, log io.Writer) (Cloned, e
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
 	args := []string{"clone", "--origin", "origin"}
+	// An empty repository has no branch to start from yet.
 	if spec.Base != "" {
-		args = append(args, "--branch", spec.Base)
+		heads, err := run(ctx, dir, "ls-remote", "--heads", "--", spec.URL)
+		if err != nil {
+			return Cloned{}, err
+		}
+		if heads != "" {
+			args = append(args, "--branch", spec.Base)
+		}
 	}
 	args = append(args, "--", spec.URL, ".")
 	cmd := gitCmd(ctx, dir, args...)
@@ -272,7 +285,8 @@ func Read(ctx context.Context, dir, base string) (Status, error) {
 			}
 		}
 	}
-	out, err := g("status", "--porcelain=v1", "-z", "--untracked-files=all")
+	// Not trimmed: the first entry may start with a space.
+	out, err := runRaw(ctx, dir, "status", "--porcelain=v1", "-z", "--untracked-files=all")
 	if err != nil {
 		return st, err
 	}
@@ -283,7 +297,7 @@ func Read(ctx context.Context, dir, base string) (Status, error) {
 			continue
 		}
 		code, path := e[:2], e[3:]
-		if code[0] == 'R' || code[0] == 'C' {
+		if strings.ContainsAny(code, "RC") {
 			i++ // the old name follows
 		}
 		st.ChangeCount++
@@ -323,11 +337,15 @@ func CommitAll(ctx context.Context, dir, message string) (Result, error) {
 	return Result{OK: true, Output: out, Head: head}, nil
 }
 
-// Push publishes the current branch on GitHub under its own name.
-func Push(ctx context.Context, dir string) (Result, error) {
+// Push publishes the run's branch on GitHub. The work directory must be on
+// it: what is checked out elsewhere is not the run's work.
+func Push(ctx context.Context, dir, want string) (Result, error) {
 	branch, err := run(ctx, dir, "symbolic-ref", "--short", "-q", "HEAD")
 	if err != nil || branch == "" {
 		return Result{}, errors.New("the work directory is on no branch")
+	}
+	if want != "" && branch != want {
+		return Result{}, fmt.Errorf("the work directory is on %s, not on the run's branch %s; ask the agent to switch back", branch, want)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
@@ -416,7 +434,7 @@ func Save(ctx context.Context, dir, base, out string) (Saved, error) {
 	return sv, nil
 }
 
-// Main is "factory git <status BASE|commit MESSAGE|push|save OUT BASE>" in
+// Main is "factory git <status BASE|commit MESSAGE|push BRANCH|save OUT BASE>" in
 // a sandbox. It prints JSON.
 func Main(ctx context.Context, args []string, stdout io.Writer) error {
 	dir := os.Getenv("FACTORY_WORK")
@@ -441,7 +459,11 @@ func Main(ctx context.Context, args []string, stdout io.Writer) error {
 		}
 		v, err = CommitAll(ctx, dir, args[1])
 	case "push":
-		v, err = Push(ctx, dir)
+		want := ""
+		if len(args) > 1 {
+			want = args[1]
+		}
+		v, err = Push(ctx, dir, want)
 	case "save":
 		if len(args) < 2 {
 			return errors.New("git save: missing directory")
