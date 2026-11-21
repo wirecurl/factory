@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { usePolled, useRuns } from "@/hooks/use-run"
-import { api, type Credential, type CredentialKind, type CredentialKindInfo } from "@/lib/api"
+import { api, type Catalog, type Credential, type CredentialKind, type CredentialKindInfo } from "@/lib/api"
 
 import { Empty, LabeledMeter, ListCard, Page, PageHeader, Segmented } from "./bits"
 import { ago, resetsAt, until } from "./format"
@@ -31,10 +31,39 @@ export function usageOf(c: Credential): Usage | undefined {
     const used = l[`anthropic-ratelimit-unified-${name}-utilization`]
     if (used === undefined) return undefined
     const reset = Number(l[`anthropic-ratelimit-unified-${name}-reset`])
-    return { used: Number(used) * 100, resets: Number.isFinite(reset) && reset > 0 ? reset : undefined }
+    if (!(Number.isFinite(reset) && reset > 0)) return { used: Number(used) * 100 }
+    // The figures only change with the next request. Once the window has
+    // reset, what was used in it no longer counts.
+    if (reset * 1000 <= Date.now()) return { used: 0 }
+    return { used: Number(used) * 100, resets: reset }
   }
   const u = { five: win("5h"), week: win("7d") }
   return u.five || u.week ? u : undefined
+}
+
+// A usage window as a fraction used and, while it runs, its reset in
+// seconds since the epoch.
+export interface UsageWindow { utilization?: number; resetsAt?: number }
+
+// currentWindow drops what was used in a window that has since reset: the
+// figures only change with the next request.
+export function currentWindow(x?: UsageWindow): UsageWindow | undefined {
+  return x?.resetsAt && x.resetsAt * 1000 <= Date.now() ? { utilization: 0 } : x
+}
+
+// useUsage is the subscription's use for the default credential, from the
+// figures of every request. The agent's report is the fallback.
+export function useUsage(catalog?: Catalog) {
+  const { data: creds } = usePolled(api.credentials, 15000)
+  const used = (creds?.credentials ?? []).map((c) => ({ c, u: usageOf(c) })).filter((x) => x.u)
+  const main = used.find((x) => x.c.default) ?? used[0]
+  const w = catalog?.limits?.unifiedWindows
+  const win = (x?: { used: number; resets?: number }) => x && { utilization: x.used / 100, resetsAt: x.resets }
+  return {
+    used,
+    five: main?.u?.five ? win(main.u.five) : currentWindow(w?.five_hour),
+    week: main?.u?.week ? win(main.u.week) : currentWindow(w?.seven_day),
+  }
 }
 
 function status(c: Credential, kinds: CredentialKindInfo[]): string {

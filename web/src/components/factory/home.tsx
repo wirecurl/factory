@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils"
 import { Avatar, Count, LabeledMeter, ListCard, Row, RowText, SectionLabel } from "./bits"
 import { choiceLabel, Composer, selectOptions } from "./composer"
 import { age, resetsAt, runTitle } from "./format"
-import { usageOf } from "./credentials-page"
+import { useUsage } from "./credentials-page"
 import { withConfig } from "./profiles-page"
 import { StateGlyph } from "./glyph"
 import { openRequest, RequestCard } from "./requests"
@@ -183,16 +183,7 @@ function RightNow({ runs, catalog }: { runs: Run[]; catalog?: Catalog }) {
   const sandboxes = hosts.reduce((n, h) => n + (h.info?.sandboxes ?? 0), 0)
   const sick = hosts.filter((h) => !healthy(h))
   const working = runs.filter((r) => bucket(r) === "working")
-  const { data: creds } = usePolled(api.credentials, 15000)
-  const used = (creds?.credentials ?? []).map((c) => ({ c, u: usageOf(c) })).filter((x) => x.u)
-  const main = used.find((x) => x.c.default) ?? used[0]
-  const w = catalog?.limits?.unifiedWindows
-  // The credentials' own figures come from every request; the agent's
-  // report is the fallback.
-  const five = main?.u?.five
-    ? { utilization: main.u.five.used / 100, resetsAt: main.u.five.resets }
-    : w?.five_hour
-  const week = main?.u?.week ? { utilization: main.u.week.used / 100, resetsAt: main.u.week.resets } : w?.seven_day
+  const { used, five, week } = useUsage(catalog)
   const toggle = (d: Detail) => setOpen((o) => (o === d ? undefined : d))
 
   return (

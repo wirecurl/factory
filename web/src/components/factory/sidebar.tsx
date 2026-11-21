@@ -14,6 +14,7 @@ import { bucket, viewState } from "@/lib/states"
 import { cn } from "@/lib/utils"
 
 import { Avatar, Count, Kbd, Ring, Segmented } from "./bits"
+import { useUsage, type UsageWindow } from "./credentials-page"
 import { resetsAt, runTitle } from "./format"
 import { Mark, StateGlyph } from "./glyph"
 
@@ -45,13 +46,13 @@ export function newRun(navigate: (to: string) => void) {
   requestAnimationFrame(() => window.dispatchEvent(new Event("factory:new-run")))
 }
 
-// Usage shows the subscription windows the agent last reported.
+// Usage shows the subscription's windows, as on the home page.
 function Usage({ catalog }: { catalog?: Catalog }) {
-  const w = catalog?.limits?.unifiedWindows
+  const { five, week } = useUsage(catalog)
   const rows = [
-    w?.five_hour && { label: "of 5 hours", ...w.five_hour },
-    w?.seven_day && { label: "of this week", ...w.seven_day },
-  ].filter(Boolean) as { label: string; utilization?: number; resetsAt?: number }[]
+    five && { label: "of 5 hours", ...five },
+    week && { label: "of this week", ...week },
+  ].filter(Boolean) as ({ label: string } & UsageWindow)[]
   if (rows.length === 0) return null
   return (
     <div className="flex animate-enter flex-col gap-2.5 rounded-lg bg-sidebar-accent p-3.5">
