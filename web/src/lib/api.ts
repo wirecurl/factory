@@ -82,6 +82,8 @@ export interface RunGit {
   branchUrl: string
   compareUrl: string
   canPush: boolean
+  // what was kept of the work when the work state went
+  saved?: { commits: number; files: number; bundle?: string; patch?: string; branch?: string }
 }
 
 export interface GitResult {
@@ -864,5 +866,6 @@ export const api = {
 }
 
 export const eventsURL = (id: string) => `${run(id)}/events`
+export const savedURL = (id: string, name: string) => `${run(id)}/saved/${encodeURIComponent(name)}`
 export const hostsStreamURL = "/api/hosts/stream"
 export const attachmentURL = (id: string, name: string) => `${run(id)}/attachments/${encodeURIComponent(name)}`

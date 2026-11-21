@@ -109,7 +109,19 @@ func GC(ctx context.Context, s Store, o GCOptions) ([]Action, error) {
 		})
 	}
 
-	expire := func(r *Run, reason string) {
+	expire := func(r *Run, reason string, mustSave bool) {
+		if r.Repo != nil {
+			saveErr := error(nil)
+			act(Action{Kind: "run", Name: r.ID, Run: r.ID, Do: "keep unpushed work", Reason: "its work state is about to go"}, func() error {
+				saveErr = saveWork(ctx, s, r, o.HostID)
+				return saveErr
+			})
+			// Work that cannot be kept is not thrown away yet; it is tried
+			// again next time, for a day.
+			if saveErr != nil && mustSave {
+				return
+			}
+		}
 		for _, v := range []string{r.WorkVolume, r.HomeVolume} {
 			name := v
 			act(Action{Kind: "volume", Name: name, Run: r.ID, Do: "remove", Reason: reason}, func() error {
@@ -132,7 +144,7 @@ func GC(ctx context.Context, s Store, o GCOptions) ([]Action, error) {
 				return s.Save(r)
 			})
 		case r.State != StateRunning && r.State != StateWaiting && r.State != StateExpired && !live[r.ID] && r.ExpiresAt != nil && now.After(*r.ExpiresAt):
-			expire(r, fmt.Sprintf("retention of %s after the last turn ended", r.Keep))
+			expire(r, fmt.Sprintf("retention of %s after the last turn ended", r.Keep), now.Before(r.ExpiresAt.Add(24*time.Hour)))
 		}
 	}
 
@@ -164,7 +176,7 @@ func GC(ctx context.Context, s Store, o GCOptions) ([]Action, error) {
 			if err != nil || free >= o.MinFree {
 				break
 			}
-			expire(r, fmt.Sprintf("disk pressure: %d MB free, %d MB wanted", free>>20, o.MinFree>>20))
+			expire(r, fmt.Sprintf("disk pressure: %d MB free, %d MB wanted", free>>20, o.MinFree>>20), false)
 			if o.DryRun {
 				break // free space does not change in a dry run; report the first candidate only
 			}
@@ -175,6 +187,8 @@ func GC(ctx context.Context, s Store, o GCOptions) ([]Action, error) {
 
 // Expire removes a run's work state now and keeps its record and event log.
 func Expire(ctx context.Context, s Store, r *Run, reason string) error {
+	// Removing it by hand still keeps what GitHub lacks, if it can.
+	_ = saveWork(ctx, s, r, "")
 	for _, v := range []string{r.WorkVolume, r.HomeVolume} {
 		if _, err := docker(ctx, "volume", "rm", "-f", v); err != nil {
 			return err

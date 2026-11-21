@@ -343,8 +343,81 @@ func Push(ctx context.Context, dir string) (Result, error) {
 	return Result{OK: true, Output: lastLines(text, 6), Nothing: strings.Contains(out.String(), "[up to date]"), Head: head}, nil
 }
 
-// Main is "factory git <status BASE|commit MESSAGE|push>" in a sandbox. It
-// prints JSON.
+// Saved is what Save kept of a branch's work before it is removed.
+type Saved struct {
+	// Commits counts the commits GitHub does not have, kept in Bundle;
+	// Files the uncommitted files, kept in Patch.
+	Commits int    `json:"commits"`
+	Files   int    `json:"files"`
+	Bundle  string `json:"bundle,omitempty"`
+	Patch   string `json:"patch,omitempty"`
+	Branch  string `json:"branch,omitempty"`
+}
+
+// The names Save writes in its directory.
+const (
+	BundleName = "work.bundle"
+	PatchName  = "uncommitted.patch"
+)
+
+// Save keeps what of the work in dir exists nowhere else, in out: the
+// commits not on GitHub as a bundle, and the uncommitted changes, new
+// files too, as a patch. It only reads dir.
+func Save(ctx context.Context, dir, base, out string) (Saved, error) {
+	st, err := Read(ctx, dir, base)
+	if err != nil || !st.Repo {
+		return Saved{}, err
+	}
+	sv := Saved{Branch: st.Branch}
+	if st.Head != "" && st.Unpushed > 0 && st.Branch != "" {
+		// Leave out what GitHub has: the base, and the branch as last pushed.
+		args := []string{"bundle", "create", filepath.Join(out, BundleName), "refs/heads/" + st.Branch}
+		for _, ref := range []string{"refs/remotes/origin/" + base, "refs/remotes/origin/" + st.Branch} {
+			if _, err := run(ctx, dir, "rev-parse", "-q", "--verify", ref); err == nil {
+				args = append(args, "^"+ref)
+			}
+		}
+		if _, err := run(ctx, dir, args...); err != nil {
+			return sv, fmt.Errorf("bundle: %w", err)
+		}
+		sv.Commits, sv.Bundle = st.Unpushed, BundleName
+	}
+	if st.ChangeCount > 0 {
+		var patch bytes.Buffer
+		if st.Head != "" {
+			out, err := run(ctx, dir, "diff", "--binary", "HEAD")
+			if err != nil {
+				return sv, fmt.Errorf("diff: %w", err)
+			}
+			patch.WriteString(out)
+			if out != "" {
+				patch.WriteString("\n")
+			}
+		}
+		untracked, _ := run(ctx, dir, "ls-files", "-z", "--others", "--exclude-standard")
+		for _, f := range strings.Split(untracked, "\x00") {
+			if f == "" {
+				continue
+			}
+			// --no-index exits 1 when there is a difference, which there is.
+			cmd := gitCmd(ctx, dir, "diff", "--no-index", "--binary", "--", "/dev/null", f)
+			var b bytes.Buffer
+			cmd.Stdout = &b
+			_ = cmd.Run()
+			patch.Write(b.Bytes())
+		}
+		if patch.Len() > 0 {
+			if err := os.WriteFile(filepath.Join(out, PatchName), patch.Bytes(), 0o644); err != nil {
+				return sv, err
+			}
+			sv.Files, sv.Patch = st.ChangeCount, PatchName
+		}
+	}
+	return sv, nil
+}
+
+// Main is "factory git <status BASE|commit MESSAGE|push|save OUT BASE>" in
+// a sandbox. It prints JSON.
 func Main(ctx context.Context, args []string, stdout io.Writer) error {
 	dir := os.Getenv("FACTORY_WORK")
 	if dir == "" {
@@ -369,6 +442,15 @@ func Main(ctx context.Context, args []string, stdout io.Writer) error {
 		v, err = CommitAll(ctx, dir, args[1])
 	case "push":
 		v, err = Push(ctx, dir)
+	case "save":
+		if len(args) < 2 {
+			return errors.New("git save: missing directory")
+		}
+		base := ""
+		if len(args) > 2 {
+			base = args[2]
+		}
+		v, err = Save(ctx, dir, base, args[1])
 	default:
 		return fmt.Errorf("git: unknown %q", args[0])
 	}

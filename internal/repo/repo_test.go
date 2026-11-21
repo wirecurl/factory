@@ -144,3 +144,39 @@ func TestReadOutsideARepository(t *testing.T) {
 		t.Fatalf("%+v %v", st, err)
 	}
 }
+
+func TestSaveKeepsWhatIsNotOnGitHub(t *testing.T) {
+	t.Setenv("GIT_AUTHOR_NAME", "Agent")
+	t.Setenv("GIT_AUTHOR_EMAIL", "agent@x")
+	t.Setenv("GIT_COMMITTER_NAME", "Agent")
+	t.Setenv("GIT_COMMITTER_EMAIL", "agent@x")
+	ctx := context.Background()
+	bare := origin(t)
+	work := t.TempDir()
+	if _, err := Clone(ctx, work, Spec{URL: bare, Branch: "factory/r2"}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	out := t.TempDir()
+	if sv, err := Save(ctx, work, "main", out); err != nil || sv.Commits != 0 || sv.Files != 0 {
+		t.Fatalf("nothing to save: %+v %v", sv, err)
+	}
+	os.WriteFile(filepath.Join(work, "a.txt"), []byte("a\n"), 0o644)
+	CommitAll(ctx, work, "Add a")
+	os.WriteFile(filepath.Join(work, "README.md"), []byte("changed\n"), 0o644)
+	os.WriteFile(filepath.Join(work, "new.txt"), []byte("new\n"), 0o644)
+	sv, err := Save(ctx, work, "main", out)
+	if err != nil || sv.Commits != 1 || sv.Files != 2 || sv.Bundle != BundleName || sv.Patch != PatchName {
+		t.Fatalf("save: %+v %v", sv, err)
+	}
+	// The bundle and the patch bring the work back in a fresh clone.
+	again := t.TempDir()
+	git(t, again, "clone", "-q", bare, ".")
+	git(t, again, "fetch", "-q", filepath.Join(out, BundleName), "factory/r2:factory/r2")
+	git(t, again, "checkout", "-q", "factory/r2")
+	git(t, again, "apply", filepath.Join(out, PatchName))
+	for name, want := range map[string]string{"a.txt": "a\n", "README.md": "changed\n", "new.txt": "new\n"} {
+		if b, _ := os.ReadFile(filepath.Join(again, name)); string(b) != want {
+			t.Errorf("%s: %q", name, b)
+		}
+	}
+}

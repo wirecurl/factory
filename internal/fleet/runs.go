@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"net"
 	"sort"
@@ -278,6 +279,15 @@ func (f *Fleet) Git(ctx context.Context, runID string, req hostapi.GitRequest) (
 		res, err = c.Git(ctx, runID, req)
 	}
 	return res, err
+}
+
+// Saved opens a file kept of a run's work on its host.
+func (f *Fleet) Saved(ctx context.Context, runID, name string) (io.ReadCloser, error) {
+	c, _, err := f.hostOf(runID)
+	if err != nil {
+		return nil, err
+	}
+	return c.Saved(ctx, runID, name)
 }
 
 // SetPullRequest records the pull request of a run's branch.

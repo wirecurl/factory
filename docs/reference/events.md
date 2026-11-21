@@ -30,6 +30,7 @@ Every run has an event log: one JSON object per event, in order, never changed a
 | `git.committed` | A person committed from Factory. | `by`, `message`, `head`, `branch` |
 | `git.pushed` | A person pushed from Factory. | `by`, `head`, `branch` |
 | `git.failed` | Cloning, committing or pushing failed. | `op` (`clone`, `commit`, `push`), `message`, `by` |
+| `work.saved` | Before the work state was removed, what was not on GitHub was kept. | `commits`, `files`, `bundle`, `patch`, `branch` |
 | `pull_request.opened` | A pull request was opened from the branch, or an open one taken up. | `number`, `url`, `title`, `draft`, `by` |
 
 ## Turns and messages

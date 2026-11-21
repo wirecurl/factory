@@ -22,7 +22,7 @@ Sleeping removes the container and keeps the volumes: files, the agent's session
 Every minute, and on demand, each host compares its runs with what Docker has and tidies up, with a reason for everything it does:
 
 - containers of runs that are gone, sandboxes that are not their run's current one, sandboxes past their longest life;
-- volumes of runs whose retention has passed (the run becomes **expired**: its conversation stays readable, its work is gone);
+- volumes of runs whose retention has passed (the run becomes **expired**: its conversation stays readable, its work is gone; for a run in a repository, unpushed commits and uncommitted changes are kept first, see [Git and GitHub](../use/git.md#when-the-work-state-goes));
 - volumes and containers that belong to no run.
 
 Objects younger than two minutes are left alone, so cleanup never races a run being created. Cleanup only touches objects Factory labeled, and only its own host's.

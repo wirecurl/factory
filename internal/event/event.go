@@ -47,6 +47,9 @@ const (
 	GitPushed         = "git.pushed"
 	GitFailed         = "git.failed"
 	PullRequestOpened = "pull_request.opened"
+	// WorkSaved: before the work state went, what was not on GitHub was
+	// kept as a bundle and a patch.
+	WorkSaved = "work.saved"
 )
 
 // Event is one entry in a run's append-only log. Seq is gapless per run and

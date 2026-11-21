@@ -18,6 +18,7 @@ import (
 	"log"
 	"maps"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"regexp"
@@ -173,6 +174,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/runs/{id}/git/commit", s.gitOp("commit"))
 	mux.HandleFunc("POST /api/runs/{id}/git/push", s.gitOp("push"))
 	mux.HandleFunc("POST /api/runs/{id}/pull-request", s.openPull)
+	mux.HandleFunc("GET /api/runs/{id}/saved/{name}", s.getSaved)
 	mux.HandleFunc("GET /api/egress", s.getEgress)
 	mux.HandleFunc("PUT /api/egress/policy", s.putEgressPolicy)
 	mux.HandleFunc("POST /mcp", s.mcp)
@@ -194,10 +196,15 @@ func (s *Server) Handler() http.Handler {
 func status(err error) int {
 	var off *fleet.OfflineError
 	var re *hostapi.RemoteError
+	var ue *url.Error
 	switch {
 	case errors.Is(err, fleet.ErrNoRun), errors.Is(err, host.ErrNoRequest):
 		return http.StatusNotFound
 	case errors.As(err, &off), errors.Is(err, fleet.ErrNoHost), errors.Is(err, link.ErrOffline):
+		return http.StatusServiceUnavailable
+	case errors.As(err, &ue):
+		// The request did not get through to the host: its connection just
+		// went, or is going.
 		return http.StatusServiceUnavailable
 	case errors.As(err, &re) && re.Status == http.StatusBadRequest:
 		return http.StatusBadRequest

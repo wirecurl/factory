@@ -60,7 +60,17 @@ These steps run in the run's sandbox. If it is asleep, it wakes for them. While 
 
 If a pull request from the branch is open already, Factory takes it up instead of opening another one. The pull request shows in the run's header and in the run list. Its state (open, draft, merged, closed) is looked up on GitHub every now and then while the run's page is open. Further pushes to the branch update the pull request as usual.
 
-The work state of a run is removed after its retention time. What was pushed stays on GitHub.
+## When the work state goes
+
+The work state of a run is removed after its retention time, or when you delete the run. What was pushed stays on GitHub. What was not is kept first: unpushed commits as a Git bundle, uncommitted changes, new files too, as a patch. The run's log notes it, and its Branch tab offers both for download. To get the work back in a clone of the repository:
+
+```sh
+git fetch <run>-work.bundle factory/<run>:factory/<run>
+git checkout factory/<run>
+git apply <run>-uncommitted.patch
+```
+
+If keeping the work fails, cleanup tries again at its next pass, for up to a day, before it removes the work state anyway. Under disk pressure it does not wait.
 
 ## What the agent can and cannot do
 

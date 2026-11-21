@@ -157,6 +157,23 @@ func (c *Client) SetPullRequest(ctx context.Context, id string, pr host.PullRequ
 	return run, c.do(ctx, "PUT", runPath(id, "/pull-request"), pr, &run)
 }
 
+// Saved opens a file kept of a run's work when its work state went.
+func (c *Client) Saved(ctx context.Context, id, name string) (io.ReadCloser, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", "http://host"+runPath(id, "/saved/"+url.PathEscape(name)), nil)
+	if err != nil {
+		return nil, err
+	}
+	res, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if res.StatusCode != http.StatusOK {
+		defer res.Body.Close()
+		return nil, readError(res)
+	}
+	return res.Body, nil
+}
+
 func (c *Client) GC(ctx context.Context, dryRun bool) ([]host.Action, error) {
 	var out []host.Action
 	q := ""

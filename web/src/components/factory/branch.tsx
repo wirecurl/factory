@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
-import { api, type PullRequest, type RunGit, type RunRepo } from "@/lib/api"
+import { api, savedURL, type PullRequest, type RunGit, type RunRepo } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
 import { Empty, SectionLabel } from "./bits"
@@ -182,6 +182,20 @@ export function Branch({ run, title, version, busy, owner }: { run: string; titl
           </div>
         )}
         {git.error && <p className="text-muted-foreground text-sm">{git.error}</p>}
+        {git.saved && (
+          <div className="flex flex-col gap-2 rounded-md bg-muted p-3 text-sm">
+            <span className="font-medium">
+              Kept before removal: {[git.saved.commits && `${git.saved.commits} unpushed ${git.saved.commits === 1 ? "commit" : "commits"}`, git.saved.files && `${git.saved.files} uncommitted ${git.saved.files === 1 ? "file" : "files"}`].filter(Boolean).join(" and ")}
+            </span>
+            <div className="flex flex-wrap gap-2">
+              {git.saved.bundle && <Button asChild variant="secondary" size="sm"><a href={savedURL(run, git.saved.bundle)} download>Download the commits</a></Button>}
+              {git.saved.patch && <Button asChild variant="secondary" size="sm"><a href={savedURL(run, git.saved.patch)} download>Download the changes</a></Button>}
+            </div>
+            <span className="text-muted-foreground text-xs">
+              In a clone: <span className="mono">git fetch {run}-work.bundle {git.saved.branch}:{git.saved.branch}</span>, then <span className="mono">git apply {run}-uncommitted.patch</span>.
+            </span>
+          </div>
+        )}
         {!git.canPush && (
           <p className="text-muted-foreground text-sm">
             Pushing and pull requests need a GitHub token. <Link href="/settings/git" className="underline underline-offset-2">Connect GitHub</Link>

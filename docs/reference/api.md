@@ -27,6 +27,7 @@ Requests and answers are JSON. Errors are `{"error": "message"}` with a status: 
 | `GET /api/runs/{id}/git` | The run's repository and where its branch stands: commits ahead of the base, uncommitted files, whether it is on GitHub, the pull request. |
 | `POST /api/runs/{id}/git/commit` | Commits all changes, `{"message": "…"}`. Wakes the sandbox if it sleeps; refused while a turn is in progress. |
 | `POST /api/runs/{id}/git/push` | Pushes the run's branch to GitHub. |
+| `GET /api/runs/{id}/saved/{name}` | What was kept of a removed run's work: `work.bundle` or `uncommitted.patch`. |
 | `POST /api/runs/{id}/pull-request` | Pushes, then opens a pull request from the branch, or takes up the open one. Optional `title`, `body`, `draft`. |
 
 ### Starting a run

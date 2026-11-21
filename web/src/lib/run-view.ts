@@ -299,6 +299,10 @@ function step(prev: RunView, e: FactoryEvent): RunView {
       v.gitChanges++
       notice(`${d.op === "clone" ? "Cloning" : d.op === "commit" ? "Committing" : "Pushing"} failed: ${d.message}`, "error")
       break
+    case "work.saved":
+      v.gitChanges++
+      notice(`Before the work state was removed, Factory kept ${[d.commits && `${d.commits} unpushed commits`, d.files && `${d.files} uncommitted files`].filter(Boolean).join(" and ")}; the Branch tab has them`, "warn")
+      break
     case "pull_request.opened":
       v.gitChanges++
       notice(`${d.by ? `${d.by} opened` : "Opened"} pull request #${d.number}${d.draft ? " as a draft" : ""}: ${d.title}`)

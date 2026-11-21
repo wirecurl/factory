@@ -228,6 +228,34 @@ type RunGit struct {
 	Compare string `json:"compareUrl"`
 	// CanPush says a GitHub token is connected.
 	CanPush bool `json:"canPush"`
+	// Saved is what was kept of the work when the work state went.
+	Saved *repo.Saved `json:"saved,omitempty"`
+}
+
+// savedWork finds what was kept of a run's work in its log.
+func (s *Server) savedWork(id string) *repo.Saved {
+	f, err := os.Open(s.Store.EventsPath(id))
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	var out *repo.Saved
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 1<<20), 16<<20)
+	for sc.Scan() {
+		if !strings.Contains(sc.Text(), `"work.saved"`) {
+			continue
+		}
+		var e struct {
+			Type string     `json:"type"`
+			Data repo.Saved `json:"data"`
+		}
+		if json.Unmarshal(sc.Bytes(), &e) == nil && e.Type == event.WorkSaved {
+			d := e.Data
+			out = &d
+		}
+	}
+	return out
 }
 
 func (s *Server) runGit(w http.ResponseWriter, r *http.Request) {
@@ -249,7 +277,8 @@ func (s *Server) runGit(w http.ResponseWriter, r *http.Request) {
 	_, _, err = s.gh(s.Config.Get().Git.Credential)
 	out.CanPush = err == nil
 	if run.State == host.StateExpired {
-		out.Error = "The run's work state is gone; only what was pushed is left."
+		out.Saved = s.savedWork(id)
+		out.Error = "The run's work state is gone; what was pushed is on GitHub."
 	} else if raw, err := s.Fleet.Inspect(r.Context(), id, "git", run.Repo.Base); err != nil {
 		out.Error = err.Error()
 	} else {
@@ -486,4 +515,28 @@ func (s *Server) pullFooter(run *host.Run, cfg Config) string {
 		lines = append(lines, "From "+ref+".")
 	}
 	return "\n\n---\n" + strings.Join(lines, " ")
+}
+
+// getSaved hands out what was kept of a run's work when its work state
+// went: the unpushed commits as a Git bundle, the uncommitted changes as a
+// patch.
+func (s *Server) getSaved(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.runID(w, r)
+	if !ok {
+		return
+	}
+	name := r.PathValue("name")
+	if name != repo.BundleName && name != repo.PatchName {
+		fail(w, http.StatusNotFound, "no such file")
+		return
+	}
+	body, err := s.Fleet.Saved(r.Context(), id, name)
+	if err != nil {
+		fail(w, status(err), err.Error())
+		return
+	}
+	defer body.Close()
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s-%s"`, id, name))
+	_, _ = io.Copy(w, body)
 }

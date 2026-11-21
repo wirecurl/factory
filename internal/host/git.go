@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -170,4 +172,63 @@ func (s Store) appendEvent(id string, e event.Event) error {
 	}
 	s.changed(id)
 	return err
+}
+
+// SavedDir is where a run's work is kept when its work state goes.
+func (s Store) SavedDir(id string) string { return filepath.Join(s.runDir(id), "saved") }
+
+// saveWork keeps what of a run's work is not on GitHub, its unpushed
+// commits and uncommitted changes, in the run's directory before its
+// volumes are removed, and notes it in the run's log. A helper container
+// reads the volumes without network.
+func saveWork(ctx context.Context, s Store, r *Run, hostID string) error {
+	if r.Repo == nil {
+		return nil
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	dir := s.SavedDir(r.ID)
+	if err := os.RemoveAll(dir); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	// The sandbox's user writes there.
+	if err := os.Chmod(dir, 0o777); err != nil {
+		return err
+	}
+	args := []string{
+		"run", "--rm", "--network", "none",
+		"--label", LabelManaged + "=true",
+		"--label", LabelRun + "=" + r.ID,
+		"--label", LabelDeadline + "=" + strconv.FormatInt(time.Now().Add(10*time.Minute).Unix(), 10),
+	}
+	args = append(args, hostLabel(hostID)...)
+	args = append(args,
+		"--runtime", r.Runtime, "--memory", "1g",
+		"--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+		"-v", r.WorkVolume+":/work:ro",
+		"-v", r.HomeVolume+":/home/node:ro",
+		"-v", self+":/factory/factory:ro",
+		"-v", dir+":/out",
+		r.Image, "/factory/factory", "git", "save", "/out", r.Repo.Base,
+	)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	out, err := docker(ctx, args...)
+	if err != nil {
+		return err
+	}
+	var sv repo.Saved
+	if err := json.Unmarshal([]byte(out), &sv); err != nil {
+		return fmt.Errorf("saving the work: %w", err)
+	}
+	_ = os.Chmod(dir, 0o700)
+	if sv.Commits == 0 && sv.Files == 0 {
+		return os.RemoveAll(dir)
+	}
+	return s.appendEvent(r.ID, event.New(event.WorkSaved, sv))
 }

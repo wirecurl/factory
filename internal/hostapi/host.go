@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -20,6 +21,7 @@ import (
 	"factory/internal/event"
 	"factory/internal/host"
 	"factory/internal/images"
+	"factory/internal/repo"
 )
 
 var runIDPattern = regexp.MustCompile(`^[0-9a-f-]{1,64}$`)
@@ -131,6 +133,7 @@ func (h *Host) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/runs/{id}/inspect", h.inspect)
 	mux.HandleFunc("POST /v1/runs/{id}/git", h.git)
 	mux.HandleFunc("PUT /v1/runs/{id}/pull-request", h.pullRequest)
+	mux.HandleFunc("GET /v1/runs/{id}/saved/{name}", h.saved)
 	mux.HandleFunc("POST /v1/dial/{key}/{port}", h.dial)
 	mux.HandleFunc("POST /v1/gc", h.gc)
 	mux.HandleFunc("POST /v1/sync", h.sync)
@@ -442,6 +445,27 @@ func (h *Host) pullRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	reply(w, http.StatusOK, run)
+}
+
+// saved serves what was kept of a run's work when its work state went.
+func (h *Host) saved(w http.ResponseWriter, r *http.Request) {
+	id, ok := runID(w, r)
+	if !ok {
+		return
+	}
+	name := r.PathValue("name")
+	if name != repo.BundleName && name != repo.PatchName {
+		fail(w, http.StatusNotFound, CodeNotFound, errors.New("no such file"))
+		return
+	}
+	f, err := os.Open(filepath.Join(h.Store.SavedDir(id), name))
+	if err != nil {
+		fail(w, http.StatusNotFound, CodeNotFound, errors.New("nothing of this run's work was kept"))
+		return
+	}
+	defer f.Close()
+	w.Header().Set("Content-Type", "application/octet-stream")
+	http.ServeContent(w, r, name, time.Time{}, f)
 }
 
 // dial connects the request to a port in a sandbox: the request body flows
