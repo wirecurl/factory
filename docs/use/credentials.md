@@ -11,13 +11,13 @@ Agents need a credential to reach their model provider. Factory keeps credential
 
 ## Connecting one
 
-**Settings → Credentials → Connect credential**: choose the kind, give it a name, paste the secret. Factory checks it against the provider immediately by listing the models, which costs nothing, and tells you if the provider refuses it. A secret of the wrong kind (an API key pasted as a subscription token) is refused with a clear message.
+**Settings → Credentials → Connect credential**: choose the kind, give it a name, paste the secret. The dialog lists the steps to get a secret of the chosen kind. Factory checks it against the provider immediately by listing the models, which costs nothing, and tells you if the provider refuses it. A secret of the wrong kind (an API key pasted as a subscription token) is refused with a clear message.
 
 The first credential for a provider becomes its **default**. Runs and profiles that do not name one use the default.
 
 ## What you see
 
-For each credential: its kind, the last four characters, about when it ends, when it was last used and how often, the last refusal from the provider with its message, and, for subscriptions, how much of the 5-hour and weekly windows is used and when they reset. These figures come from the provider's answers to the agents' requests, so they are as fresh as the last request. Home shows the same in its Usage tile.
+For each credential: its kind, the last four characters, about when it ends, when it was last used and how often, the last refusal from the provider with its message, and, for subscriptions, how much of the 5-hour and weekly windows is used and when they reset. These figures come from the provider's answers to the agents' requests, so they are as fresh as the last request; the page updates by itself as agents work. A new subscription shows its windows with the first request an agent makes with it. When the provider refuses requests because a window ran out, that window shows as used up at 100% until it resets, even if the last figure before was a little lower. Home and the sidebar show the same for the default credential.
 
 From a credential's menu: **Check now**, **Use for new runs** (make it the default), **Rename**, **Disconnect**.
 

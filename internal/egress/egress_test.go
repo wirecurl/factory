@@ -44,6 +44,15 @@ func newChain(t *testing.T, policy Policy) *chain {
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ch.seen <- r.Clone(context.Background())
 		w.Header().Set("Anthropic-Ratelimit-Unified-5h-Utilization", "0.25")
+		if r.URL.Path == "/v1/limited" {
+			// A refusal names the window that ran out, not the use of each.
+			w.Header().Del("Anthropic-Ratelimit-Unified-5h-Utilization")
+			w.Header().Set("Anthropic-Ratelimit-Unified-Status", "rejected")
+			w.Header().Set("Anthropic-Ratelimit-Unified-Representative-Claim", "five_hour")
+			w.WriteHeader(429)
+			io.WriteString(w, `{"type":"error","error":{"type":"rate_limit_error","message":"limit reached"}}`)
+			return
+		}
 		if r.URL.Path == "/v1/fail" {
 			w.WriteHeader(401)
 			io.WriteString(w, `{"type":"error","error":{"type":"authentication_error","message":"token expired"}}`)
@@ -168,8 +177,23 @@ func TestModelRequestsGetTheRealCredential(t *testing.T) {
 	if c, _ := ch.vault.Resolve("anthropic", ""); res.StatusCode != 401 || c.LastError != "token expired" {
 		t.Fatalf("refusal: %d %+v", res.StatusCode, c)
 	}
+
+	// Once the provider refuses for the 5-hour window, it shows as used up,
+	// though the last figure for it was a quarter.
+	res, err = http.Post("http://"+ch.gateway+"/anthropic/v1/limited", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.ReadAll(res.Body)
+	res.Body.Close()
+	<-ch.seen
+	c, _ = ch.vault.Resolve("anthropic", "")
+	if u := vault.UsageOf(c.Limits, time.Now()); res.StatusCode != 429 || u == nil || u.Five == nil || !u.Five.Full || u.Five.Used != 100 {
+		t.Fatalf("refused for the limit: %d %+v", res.StatusCode, c.Limits)
+	}
+
 	entries, totals := ch.exit.Log.Recent(10, "1234-abcd")
-	if len(entries) != 2 || entries[1].Target != "anthropic /v1/messages" || entries[1].Down == 0 || totals.Requests != 2 {
+	if len(entries) != 3 || entries[2].Target != "anthropic /v1/messages" || entries[2].Down == 0 || totals.Requests != 3 {
 		t.Fatalf("log = %+v %+v", entries, totals)
 	}
 }
@@ -304,5 +328,22 @@ func TestPolicyAndAddresses(t *testing.T) {
 		if got := Public(netip.MustParseAddr(a)); got != want {
 			t.Errorf("Public(%s) = %v", a, got)
 		}
+	}
+}
+
+// The check keeps the provider's rate limit headers, so a new credential
+// shows its use before an agent sends anything with it.
+func TestCheckKeepsTheLimits(t *testing.T) {
+	ch := newChain(t, Policy{})
+	c, _ := ch.vault.Resolve("anthropic", "")
+	if ok, msg := ch.exit.Check(context.Background(), c.ID); !ok {
+		t.Fatalf("check: %s", msg)
+	}
+	if got := <-ch.seen; got.URL.Path != "/v1/models" || got.Header.Get("Authorization") != "Bearer "+secret {
+		t.Fatalf("the check asked %s with %v", got.URL, got.Header)
+	}
+	c, _ = ch.vault.Resolve("anthropic", "")
+	if c.Requests != 0 || c.Check == nil || !c.Check.OK || c.Limits["anthropic-ratelimit-unified-5h-utilization"] != "0.25" {
+		t.Fatalf("after the check: %+v", c)
 	}
 }

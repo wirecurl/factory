@@ -11,44 +11,38 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { usePolled, useRuns } from "@/hooks/use-run"
-import { api, type Catalog, type Credential, type CredentialKind, type CredentialKindInfo } from "@/lib/api"
+import { api, type Catalog, type Credential, type CredentialKind, type CredentialKindInfo, type CredentialWindow } from "@/lib/api"
 
 import { Empty, LabeledMeter, ListCard, Page, PageHeader, Segmented } from "./bits"
 import { ago, resetsAt, until } from "./format"
 import { BackToSettings } from "./settings-page"
 
-// Usage is a subscription's use in its two windows, read from the rate
-// limit headers of the provider's last answer.
-export interface Usage {
-  five?: { used: number; resets?: number }
-  week?: { used: number; resets?: number }
-}
+// Usage is a subscription's use in its two windows, as the server reads it
+// from the rate limit headers of the provider's answers.
+export type Usage = NonNullable<Credential["usage"]>
 
 export function usageOf(c: Credential): Usage | undefined {
-  const l = c.limits
-  if (!l) return undefined
-  const win = (name: string) => {
-    const used = l[`anthropic-ratelimit-unified-${name}-utilization`]
-    if (used === undefined) return undefined
-    const reset = Number(l[`anthropic-ratelimit-unified-${name}-reset`])
-    if (!(Number.isFinite(reset) && reset > 0)) return { used: Number(used) * 100 }
-    // The figures only change with the next request. Once the window has
-    // reset, what was used in it no longer counts.
-    if (reset * 1000 <= Date.now()) return { used: 0 }
-    return { used: Number(used) * 100, resets: reset }
-  }
-  const u = { five: win("5h"), week: win("7d") }
-  return u.five || u.week ? u : undefined
+  return c.usage?.five || c.usage?.week ? c.usage : undefined
+}
+
+// windowNote says when a window resets, and whether it is used up.
+export function windowNote(w: CredentialWindow): string | undefined {
+  const reset = w.resets ? `resets ${resetsAt(w.resets)}` : undefined
+  return w.full ? ["used up", reset].filter(Boolean).join(" · ") : reset
 }
 
 // A usage window as a fraction used and, while it runs, its reset in
-// seconds since the epoch.
-export interface UsageWindow { utilization?: number; resetsAt?: number }
+// seconds since the epoch. Full means requests are refused until then.
+export interface UsageWindow { utilization?: number; resetsAt?: number; status?: string; full?: boolean }
 
-// currentWindow drops what was used in a window that has since reset: the
-// figures only change with the next request.
-export function currentWindow(x?: UsageWindow): UsageWindow | undefined {
-  return x?.resetsAt && x.resetsAt * 1000 <= Date.now() ? { utilization: 0 } : x
+// currentWindow reads a window from the agent's own report. It drops what
+// was used in a window that has since reset, since the figures only change
+// with the next request, and counts a window the provider closed as used up.
+export function currentWindow(x?: UsageWindow, refused = false): UsageWindow | undefined {
+  if (!x && !refused) return undefined
+  if (x?.resetsAt && x.resetsAt * 1000 <= Date.now()) return { utilization: 0 }
+  if (refused || x?.status === "rejected") return { ...x, utilization: Math.max(1, x?.utilization ?? 0), full: true }
+  return x
 }
 
 // useUsage is the subscription's use for the default credential, from the
@@ -57,12 +51,13 @@ export function useUsage(catalog?: Catalog) {
   const { data: creds } = usePolled(api.credentials, 15000)
   const used = (creds?.credentials ?? []).map((c) => ({ c, u: usageOf(c) })).filter((x) => x.u)
   const main = used.find((x) => x.c.default) ?? used[0]
-  const w = catalog?.limits?.unifiedWindows
-  const win = (x?: { used: number; resets?: number }) => x && { utilization: x.used / 100, resetsAt: x.resets }
+  const l = catalog?.limits
+  const refused = (type: string) => l?.status === "rejected" && l.rateLimitType === type
+  const win = (x: CredentialWindow): UsageWindow => ({ utilization: x.used / 100, resetsAt: x.resets, full: x.full })
   return {
     used,
-    five: main?.u?.five ? win(main.u.five) : currentWindow(w?.five_hour),
-    week: main?.u?.week ? win(main.u.week) : currentWindow(w?.seven_day),
+    five: main?.u?.five ? win(main.u.five) : currentWindow(l?.unifiedWindows?.five_hour, refused("five_hour")),
+    week: main?.u?.week ? win(main.u.week) : currentWindow(l?.unifiedWindows?.seven_day, refused("seven_day")),
   }
 }
 
@@ -138,8 +133,11 @@ export function CredentialsPage() {
                     {h.text}{n > 0 && !h.bad ? ` · ${n} ${n === 1 ? "run" : "runs"} use it` : ""}
                   </span>
                 </span>
-                {u?.five && <LabeledMeter className="w-36" label="5 hours" value={u.five.used} note={u.five.resets ? `resets ${resetsAt(u.five.resets)}` : undefined} />}
-                {u?.week && <LabeledMeter className="w-36" label="This week" value={u.week.used} note={u.week.resets ? `resets ${resetsAt(u.week.resets)}` : undefined} />}
+                {u?.five && <LabeledMeter className="w-36" label="5 hours" value={u.five.used} note={windowNote(u.five)} />}
+                {u?.week && <LabeledMeter className="w-36" label="This week" value={u.week.used} note={windowNote(u.week)} />}
+                {!u && c.kind === "claude-subscription" && (
+                  <span className="w-76 text-muted-foreground text-sm">Use of the 5-hour and weekly windows shows here with the first request an agent makes.</span>
+                )}
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button variant="ghost" size="icon" aria-label={`Actions for ${c.name}`}><DotsThreeIcon weight="bold" /></Button>
@@ -158,7 +156,7 @@ export function CredentialsPage() {
         </ListCard>
       )}
       <p className="px-1 text-muted-foreground text-sm">
-        Use and limits come from the provider's answers to the agents' requests, so they are as fresh as the last request. The 5-hour and weekly windows belong to the subscription, not to this server.
+        Use and limits come from the provider's answers, so they are as fresh as the last request and update here as agents work. The 5-hour and weekly windows belong to the subscription, not to this server.
       </p>
       <Connect open={adding} onOpenChange={setAdding} kinds={kinds} first={list.length === 0} onDone={refresh} />
       <Rename credential={renaming} onClose={() => setRenaming(undefined)} onDone={refresh} />
@@ -225,7 +223,7 @@ function Connect({ open, onOpenChange, kinds, first, onDone }: {
         </DialogHeader>
         <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); submit() }}>
           <Segmented label="Kind" value={kind} onChange={setKind} options={kinds.map((k) => ({ value: k.kind, label: k.label }))} className="self-start" />
-          {info && <p className="text-muted-foreground text-sm">{info.help}</p>}
+          {info && <Steps info={info} />}
           <label className="flex flex-col gap-1.5 text-sm">
             <span className="font-medium">Name</span>
             <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={info?.label} />
@@ -249,6 +247,21 @@ function Connect({ open, onOpenChange, kinds, first, onDone }: {
         </form>
       </DialogContent>
     </Dialog>
+  )
+}
+
+// Steps says how to get a secret of a kind. Text in backticks is something
+// to type and is set as code.
+function Steps({ info }: { info: CredentialKindInfo }) {
+  if (!info.steps?.length) return <p className="text-muted-foreground text-sm">{info.help}</p>
+  return (
+    <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-muted-foreground text-sm marker:text-muted-foreground">
+      {info.steps.map((step) => (
+        <li key={step} className="pl-1">
+          {step.split("`").map((part, i) => (i % 2 ? <code key={i} className="rounded-[6px] bg-muted px-1.25 py-0.5 text-[0.86em] text-foreground">{part}</code> : part))}
+        </li>
+      ))}
+    </ol>
   )
 }
 

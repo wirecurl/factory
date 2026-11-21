@@ -61,16 +61,32 @@ type KindInfo struct {
 	// Lifetime is how long such a secret is valid, when that is known.
 	Lifetime time.Duration `json:"-"`
 	Help     string        `json:"help"`
+	// Steps say how to get such a secret, one step each. Text in backticks
+	// is something to type.
+	Steps []string `json:"steps,omitempty"`
 }
 
 // Kinds are the kinds of credential there are.
 var Kinds = []KindInfo{
 	{Kind: ClaudeSubscription, Provider: "anthropic", Use: ForAgents, Label: "Claude subscription", Env: "CLAUDE_CODE_OAUTH_TOKEN",
 		Prefix: "sk-ant-oat", Lifetime: 365 * 24 * time.Hour,
-		Help: "Run claude setup-token on any computer with Claude Code and paste the token it prints. It is valid for a year."},
+		Help: "Run claude setup-token on any computer with Claude Code and paste the token it prints. It is valid for a year.",
+		Steps: []string{
+			"On any computer, install Claude Code if it is not there yet; `code.claude.com/docs` says how.",
+			"In a terminal, run `claude setup-token`.",
+			"A browser opens. Sign in with the Claude account whose Pro or Max plan the agents should use, and allow access.",
+			"Back in the terminal, copy the token it prints. It starts with `sk-ant-oat` and is shown only once.",
+			"Paste it below. It is valid for a year; runs then count against that plan's 5-hour and weekly limits.",
+		}},
 	{Kind: AnthropicAPIKey, Provider: "anthropic", Use: ForAgents, Label: "Anthropic API key", Env: "ANTHROPIC_API_KEY",
 		Prefix: "sk-ant-api",
-		Help:   "Create a key in the Anthropic Console under API keys. Use is billed to its organization."},
+		Help:   "Create a key in the Anthropic Console under API keys. Use is billed to its organization.",
+		Steps: []string{
+			"Sign in to the Anthropic Console at `console.anthropic.com`.",
+			"Open Settings, API keys, and choose Create key. Name it after this server so you can tell it apart later.",
+			"Copy the key. It starts with `sk-ant-api` and is shown only once.",
+			"Paste it below. Use is billed to the key's organization; a spend limit there caps it.",
+		}},
 	{Kind: HetznerDNS, Provider: "hetzner", Use: ForDNS, Label: "Hetzner API token"},
 	{Kind: CloudflareDNS, Provider: "cloudflare", Use: ForDNS, Label: "Cloudflare API token"},
 	{Kind: GitHubToken, Provider: "github", Use: ForGit, Label: "GitHub token"},
@@ -440,18 +456,36 @@ func (v *Vault) Used(id string, status int, errMsg string, limits map[string]str
 	if errMsg != "" {
 		r.LastError, r.LastErrAt = errMsg, &now
 	}
-	if len(limits) > 0 {
-		r.Limits, r.LimitsAt = limits, &now
-	}
+	r.noteLimits(limits, now)
 	v.saveSoonLocked()
 }
 
-// Checked records the result of testing a credential.
-func (v *Vault) Checked(id string, ok bool, msg string) {
+// noteLimits keeps the rate limit headers of an answer. They add to what
+// is known: a refusal may carry only the window that ran out, and the use
+// of the others still stands.
+func (r *record) noteLimits(limits map[string]string, now time.Time) {
+	if len(limits) == 0 {
+		return
+	}
+	merged := make(map[string]string, len(r.Limits)+len(limits))
+	for k, v := range r.Limits {
+		merged[k] = v
+	}
+	for k, v := range limits {
+		merged[k] = v
+	}
+	r.Limits, r.LimitsAt = merged, &now
+}
+
+// Checked records the result of testing a credential and the rate limit
+// headers of the provider's answer, if it had any.
+func (v *Vault) Checked(id string, ok bool, msg string, limits map[string]string) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if r := v.creds[id]; r != nil {
-		r.Check = &Check{At: time.Now().UTC(), OK: ok, Message: msg}
+		now := time.Now().UTC()
+		r.Check = &Check{At: now, OK: ok, Message: msg}
+		r.noteLimits(limits, now)
 		if ok {
 			r.LastError, r.LastErrAt = "", nil
 		}

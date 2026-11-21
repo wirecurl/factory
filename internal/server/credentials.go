@@ -6,10 +6,22 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"time"
 
 	"factory/internal/egress"
 	"factory/internal/vault"
 )
+
+// credentialView is a credential as the web interface shows it: its
+// metadata and, for a subscription, the use of its windows as of now.
+type credentialView struct {
+	vault.Credential
+	Usage *vault.Usage `json:"usage,omitempty"`
+}
+
+func (s *Server) viewOf(c vault.Credential) credentialView {
+	return credentialView{Credential: c, Usage: vault.UsageOf(c.Limits, time.Now())}
+}
 
 // Credentials are shown with their metadata only; a secret goes in once
 // and never comes back out.
@@ -19,10 +31,10 @@ func (s *Server) listCredentials(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// DNS tokens are the server's own and shown with the domains.
-	list := []vault.Credential{}
+	list := []credentialView{}
 	for _, c := range s.Vault.List() {
 		if info, _ := vault.Info(c.Kind); info.Use == vault.ForAgents {
-			list = append(list, c)
+			list = append(list, s.viewOf(c))
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"kinds": vault.KindsFor(vault.ForAgents), "credentials": list})
@@ -52,7 +64,7 @@ func (s *Server) addCredential(w http.ResponseWriter, r *http.Request) {
 		s.Egress.Check(r.Context(), c.ID)
 		c, _ = s.Vault.Get(c.ID)
 	}
-	writeJSON(w, http.StatusCreated, c)
+	writeJSON(w, http.StatusCreated, s.viewOf(c))
 }
 
 func (s *Server) updateCredential(w http.ResponseWriter, r *http.Request) {
@@ -69,7 +81,7 @@ func (s *Server) updateCredential(w http.ResponseWriter, r *http.Request) {
 		fail(w, credStatus(err), err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, c)
+	writeJSON(w, http.StatusOK, s.viewOf(c))
 }
 
 func (s *Server) removeCredential(w http.ResponseWriter, r *http.Request) {
@@ -88,7 +100,7 @@ func (s *Server) checkCredential(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Egress.Check(r.Context(), id)
 	c, _ := s.Vault.Get(id)
-	writeJSON(w, http.StatusOK, c)
+	writeJSON(w, http.StatusOK, s.viewOf(c))
 }
 
 func credStatus(err error) int {

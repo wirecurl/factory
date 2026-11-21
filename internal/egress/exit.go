@@ -290,30 +290,33 @@ func (e *Exit) Check(ctx context.Context, id string) (bool, string) {
 	if err != nil {
 		return false, err.Error()
 	}
-	ok, msg := e.check(ctx, c, secret)
-	e.Vault.Checked(id, ok, msg)
+	ok, msg, limits := e.check(ctx, c, secret)
+	e.Vault.Checked(id, ok, msg, limits)
 	return ok, msg
 }
 
-func (e *Exit) check(ctx context.Context, c vault.Credential, secret string) (bool, string) {
+// check also returns the answer's rate limit headers, so a subscription's
+// use shows as soon as the provider sends it.
+func (e *Exit) check(ctx context.Context, c vault.Credential, secret string) (bool, string, map[string]string) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "GET", e.upstream(c.Provider)+"/v1/models?limit=1", nil)
 	if err != nil {
-		return false, err.Error()
+		return false, err.Error(), nil
 	}
 	req.Header.Set("Anthropic-Version", "2023-06-01")
 	authorize(req.Header, c.Kind, secret)
 	res, err := e.tr.RoundTrip(req)
 	if err != nil {
-		return false, "the provider cannot be reached: " + err.Error()
+		return false, "the provider cannot be reached: " + err.Error(), nil
 	}
 	defer res.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 8<<10))
+	limits := limitHeaders(res.Header)
 	if res.StatusCode != http.StatusOK {
-		return false, fmt.Sprintf("%s: %s", res.Status, errorMessage(b))
+		return false, fmt.Sprintf("%s: %s", res.Status, errorMessage(b)), limits
 	}
-	return true, "the provider accepts it"
+	return true, "the provider accepts it", limits
 }
 
 type countingBody struct {

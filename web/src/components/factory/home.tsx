@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils"
 import { Avatar, Count, LabeledMeter, ListCard, Row, RowText, SectionLabel } from "./bits"
 import { choiceLabel, Composer, selectOptions } from "./composer"
 import { age, resetsAt, runTitle } from "./format"
-import { useUsage } from "./credentials-page"
+import { useUsage, windowNote } from "./credentials-page"
 import { withConfig } from "./profiles-page"
 import { StateGlyph } from "./glyph"
 import { GettingStarted } from "./getting-started"
@@ -223,7 +223,7 @@ function RightNow({ runs, catalog }: { runs: Run[]; catalog?: Catalog }) {
             unit="of 5 hours"
             open={open === "usage"}
             onClick={() => toggle("usage")}
-            line={<span className="truncate">{[five.resetsAt && `Resets ${resetsAt(five.resetsAt)}`, week && `week at ${Math.round((week.utilization ?? 0) * 100)}%`].filter(Boolean).join(" · ")}</span>}
+            line={<span className="truncate">{[five.full && "Used up", five.resetsAt && `${five.full ? "resets" : "Resets"} ${resetsAt(five.resetsAt)}`, week && `week at ${Math.round((week.utilization ?? 0) * 100)}%`].filter(Boolean).join(" · ")}</span>}
           />
         )}
       </div>
@@ -276,17 +276,17 @@ function RightNow({ runs, catalog }: { runs: Run[]; catalog?: Catalog }) {
           {used.map(({ c, u }) => (
             <Row key={c.id} href="/settings/credentials" className="flex-wrap items-start py-3.5">
               <RowText className="basis-35" title={c.name} sub={c.kind === "claude-subscription" ? "Claude subscription" : "API key"} />
-              {u?.five && <LabeledMeter className="w-42" label="5 hours" value={u.five.used} note={u.five.resets ? `resets ${resetsAt(u.five.resets)}` : undefined} />}
-              {u?.week && <LabeledMeter className="w-42" label="This week" value={u.week.used} note={u.week.resets ? `resets ${resetsAt(u.week.resets)}` : undefined} />}
+              {u?.five && <LabeledMeter className="w-42" label="5 hours" value={u.five.used} note={windowNote(u.five)} />}
+              {u?.week && <LabeledMeter className="w-42" label="This week" value={u.week.used} note={windowNote(u.week)} />}
             </Row>
           ))}
           {used.length === 0 && <Row className="flex-wrap items-start py-3.5">
             <RowText className="basis-35" title={agentName(catalog?.agent.name)} sub="Subscription" />
             {five && (
-              <LabeledMeter className="w-42" label="5 hours" value={(five.utilization ?? 0) * 100} note={five.resetsAt ? `resets ${resetsAt(five.resetsAt)}` : undefined} />
+              <LabeledMeter className="w-42" label="5 hours" value={(five.utilization ?? 0) * 100} note={windowNote({ used: 0, resets: five.resetsAt, full: five.full })} />
             )}
             {week && (
-              <LabeledMeter className="w-42" label="This week" value={(week.utilization ?? 0) * 100} note={week.resetsAt ? `resets ${resetsAt(week.resetsAt)}` : undefined} />
+              <LabeledMeter className="w-42" label="This week" value={(week.utilization ?? 0) * 100} note={windowNote({ used: 0, resets: week.resetsAt, full: week.full })} />
             )}
           </Row>}
         </ListCard>

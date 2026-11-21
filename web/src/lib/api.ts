@@ -612,6 +612,17 @@ export interface CredentialKindInfo {
   env: string
   prefix: string
   help: string
+  // How to get such a secret, one step each. Text in backticks is to type.
+  steps?: string[]
+}
+
+// CredentialWindow is a subscription's use of one window, in percent, with its
+// reset in seconds since the epoch. Full means the provider refuses requests
+// until then.
+export interface CredentialWindow {
+  used: number
+  resets?: number
+  full?: boolean
 }
 
 export interface Credential {
@@ -631,6 +642,8 @@ export interface Credential {
   lastErrorAt?: string
   limits?: Record<string, string>
   limitsAt?: string
+  // The server's reading of the limits, as of the answer.
+  usage?: { five?: CredentialWindow; week?: CredentialWindow }
   check?: { at: string; ok: boolean; message: string }
 }
 

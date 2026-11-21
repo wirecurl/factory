@@ -65,7 +65,9 @@ function Usage({ catalog }: { catalog?: Catalog }) {
               <span className="font-medium text-sm tnum">
                 {p}% <span className="font-normal text-muted-foreground">{r.label}</span>
               </span>
-              {r.resetsAt && <span className="text-muted-foreground text-xs tnum">resets {resetsAt(r.resetsAt)}</span>}
+              {(r.full || r.resetsAt) && (
+                <span className="text-muted-foreground text-xs tnum">{[r.full && "used up", r.resetsAt && `resets ${resetsAt(r.resetsAt)}`].filter(Boolean).join(" · ")}</span>
+              )}
             </div>
           </div>
         )
