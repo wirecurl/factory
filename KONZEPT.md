@@ -1,6 +1,6 @@
 # Factory: Sandboxes für Coding-Agenten auf eigenen Linux-Hosts, über offene Schnittstellen gesteuert
 
-Stand: 2026-11-20 · Konzept, erste Ausbaustufen umgesetzt · Arbeitsname „Factory“ (siehe Abschnitt 13)
+Stand: 2026-11-21 · Konzept, erste Ausbaustufen umgesetzt · Arbeitsname „Factory“ (siehe Abschnitt 13)
 
 ## 1. Idee
 
@@ -256,6 +256,67 @@ Standard, kurze Regeln mit festem Ergebnis). Was hier niemand geändert hat, fol
 oh-my-pi selbst wurde geprüft und nicht übernommen: Es nutzt das Claude-Abo, indem es sich gegenüber Anthropic als
 Claude Code ausgibt (Entscheidung 5), und bringt sonst wenig, was Claude Code nicht hat.
 
+### 5.2 Kontext-Management (Konzept, 2026-11-21)
+
+**Grundsatz: Factory besitzt den Arbeitsstand, der Kontext eines Agenten ist austauschbar.** Was ein Lauf weiß,
+liegt bei Factory: Aufgabe, Plan, Entscheidungen, Diff und Commits, offene Fragen, Hinweise des Advisors. Der Kontext
+einer Agenten-Sitzung ist nur ein Zwischenspeicher davon. Darum kann Factory ihn verkleinern, neu aufbauen oder an
+einen anderen Agenten geben, ohne dass etwas verloren geht. Das gilt für jede Rolle und jeden Agenten gleich, ob
+Claude Code, Codex oder ein anderer ACP-Agent. Factory baut dafür keine eigene Agent-Schleife (Entscheidung 5): Es
+entscheidet, wann und womit eine Sitzung weitermacht; arbeiten tut immer der offizielle Agent.
+
+Heute macht Factory dazu nichts Eigenes. Claude Code komprimiert von sich aus kurz vor dem vollen Fenster, die
+Oberfläche zeigt den Füllstand aus dem ACP-Bericht. Der Advisor behält eine Sitzung über den ganzen Lauf und
+bekommt nach jedem Zug den neuen Ausschnitt dazu; sein Kontext wächst ohne Grenze.
+
+**1. Für alle Agenten gleich messen.**
+
+- Erste Quelle ist der ACP-Bericht des Agenten (`usage_update`: belegt, Fenstergröße, Kosten), wo der Adapter ihn
+  liefert.
+- Zweite Quelle, unabhängig vom Agenten: Jeder Modell-Request läuft über den Egress der Zentrale (Abschnitt 6). Die
+  Antwort nennt die Tokens: Eingabe, aus dem Cache gelesen, in den Cache geschrieben, Ausgabe, und das Modell.
+  Daraus ergeben sich Tokens und Kosten je Lauf, Rolle und Zugang, und der Füllstand einer Sitzung, wo der Agent
+  ihn nicht meldet. Fenstergrößen und Preise pro Modell pflegt Factory in einer Tabelle.
+- Kosten in Dollar: bei API-Keys echtes Geld, bei Abos der Gegenwert zu API-Preisen, damit sich Läufe vergleichen
+  lassen. Für ein Abo sieht Factory nur den eigenen Anteil; Nutzung in anderen Werkzeugen erscheint nur in den
+  Prozentwerten der Fenster, die der Anbieter für das ganze Konto meldet.
+
+**2. Eine Richtlinie pro Rolle, eingestellt in Factory.** Jedes Profil hat Schwellen für den Füllstand: ab wann
+gewarnt, ab wann komprimiert und ab wann an eine frische Sitzung übergeben wird. Factory liefert Standards mit, zum
+Beispiel 60, 75 und 90 Prozent für den Worker und strengere für Advisor und Helfer. Die Richtlinie wird in Factory
+eingestellt, nicht in der Konfiguration eines Agenten, damit sie für alle Agenten gleich gilt.
+
+**3. Maßnahmen nach dem, was ein Agent kann.**
+
+- **Komprimieren durch den Agenten:** Claude Code und Codex haben dafür einen eigenen Befehl (`/compact`). Ob ein
+  Agent ihn hat, sieht Factory an den Befehlen, die er über ACP anbietet. Die eigene Komprimierung des Agenten
+  bleibt eingeschaltet, als letzte Sicherung.
+- **Übergabe an eine frische Sitzung**, für jeden Agenten: Die bisherige Sitzung schreibt eine Übergabe in einem
+  festen Format (Ziel, Stand, Entscheidungen, nächste Schritte, offene Fragen). Factory ergänzt, was es selbst weiß:
+  Aufgabe, Plan, Diff und Commits, offene Rückfragen, Hinweise des Advisors. Mit diesem Briefing startet eine neue
+  Sitzung. So kann ein Lauf auch den Agenten wechseln, etwa von Claude Code zu Codex. Ist die alte Sitzung zu voll
+  zum Schreiben, genügt Factorys eigener Teil.
+- **Zeitpunkt:** nie mitten in einem Zug, nur zwischen zwei Zügen. Am günstigsten dann, wenn der Prompt-Cache
+  ohnehin abgelaufen ist, also bevor eine Sandbox schläft oder bevor nach einer Pause die nächste Nachricht
+  verarbeitet wird. Sonst bezahlt der nächste Zug den ganzen Kontext ohne Cache.
+- Jede Maßnahme ist ein Event im Lauf (`context.compacted`, `context.handed_over`) mit Füllstand davor und danach,
+  und sichtbar im Chat. Ein Mensch kann sie auch von Hand auslösen.
+
+**4. Weniger hineinlassen.** Factory bestimmt, was eine Sitzung von Anfang an mitbekommt: Grundtext der Rolle,
+Profilanweisungen, Skills, Helfer, MCP-Server. Dafür gilt ein Budget, das die Oberfläche pro Profil anzeigt. Skills
+werden erst bei Bedarf geladen, große Werkzeugausgaben gekürzt, breite Suchen gehen an Helfer mit eigenem Kontext.
+
+**5. Mehrere Agenten in einem Lauf.** Sitzungen tauschen keine Verläufe aus, sondern verdichtete Stände über
+Factory. Jede Sitzung hat ihr eigenes Budget nach der Richtlinie ihrer Rolle. Der Advisor bekommt Briefing und neuen
+Ausschnitt; erreicht seine Sitzung ihre Schwelle, beginnt er mit einem Briefing neu, statt weiter zu wachsen.
+
+**6. Sichtbar machen.** Pro Lauf: Füllstand jeder Sitzung über die Zeit, Tokens und Kosten nach Rolle,
+Komprimierungen und Übergaben, und was abgelaufene Caches gekostet haben. Pro Zugang: Factorys Anteil neben den
+Fenstern des Anbieters. Daran zeigt sich, ob die Schwellen gut gewählt sind.
+
+**Reihenfolge.** (1) Tokens und Kosten aus dem Egress erfassen. (2) Den Advisor begrenzen. (3) Richtlinie im
+Profil, Komprimieren und Übergabe zwischen Zügen. (4) Budget für das, was eine Sitzung mitbekommt.
+
 ## 6. Zugangsdaten
 
 **Arten.** Abo-Token (Claude: `claude setup-token`, ein Jahr gültig; Codex: `auth.json`), API-Key, später
@@ -443,6 +504,8 @@ Arbeitsstand, Zugangsdaten, Events, Vorschau und MCP-Anbindung in einem Stück.
    Webhooks (`git.pushed`, `pull_request.opened`). Offen: GitHub App statt PAT (kurzlebige Tokens je Repo), ein
    Push des Agenten selbst als Event, und vor dem Löschen eines Arbeitsstands nicht gepushte Commits sichern.
 9. **Mehrere Personen, Sicherung des Arbeitsstands, Härten.**
+10. **Kontext-Management** (Abschnitt 5.2): Tokens und Kosten aus dem Egress, Advisor begrenzen, Richtlinie pro
+    Rolle mit Komprimieren und Übergabe, Budget für den Start einer Sitzung.
 
 ## 12. Offene Fragen
 
@@ -454,6 +517,12 @@ Arbeitsstand, Zugangsdaten, Events, Vorschau und MCP-Anbindung in einem Stück.
 - Domains: welche für die Oberfläche, welche getrennte für die Vorschau, bei welchem DNS-Anbieter (für das
   Wildcard-Zertifikat).
 - Erstes Repo als Testfall und erster Aufrufer.
+- Kontext aus dem Egress messen: Helfer des Agenten (Subagenten) schicken eigene Requests über denselben Weg. Der
+  Füllstand der Hauptsitzung lässt sich nur ablesen, wenn sich ihre Requests von denen der Helfer unterscheiden
+  lassen. Bis das geklärt ist, bleibt der ACP-Bericht die Quelle für den Füllstand, der Egress die für Tokens und
+  Kosten.
+- Wie lange hält der Prompt-Cache bei Claude Code und Codex mit Abo? Davon hängt ab, wann sich Komprimieren vor dem
+  Schlafen lohnt.
 
 ## 13. Name
 
