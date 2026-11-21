@@ -97,7 +97,7 @@ export function SettingsPage() {
   )
 }
 
-const lifetimes: { key: Exclude<keyof Settings, "wakeOnVisit">; label: string; help: string }[] = [
+const lifetimes: { key: Exclude<keyof Settings, "wakeOnVisit" | "compactAt">; label: string; help: string }[] = [
   { key: "idleTimeout", label: "Idle timeout", help: "How long a sandbox waits for the next message before it sleeps. 0s sleeps right away, never stays awake." },
   { key: "maxLifetime", label: "Longest sandbox life", help: "A sandbox is replaced after this long, even while it works." },
   { key: "maxTurnRuntime", label: "Longest turn", help: "A turn that runs longer is stopped. Time spent waiting for an answer does not count." },
@@ -136,6 +136,28 @@ export function LifetimesPage() {
             </Row>
           ))}
         </ListCard>
+      )}
+      {settings && (
+        <section className="flex flex-col gap-2.5">
+          <SectionLabel className="px-1">Context before sleep</SectionLabel>
+          <ListCard>
+            <Row className="flex-wrap">
+              <RowText
+                className="basis-64"
+                title={<label htmlFor="compactAt">Compact from</label>}
+                sub={<span className="whitespace-normal">Tokens in the agent's context. A sandbox about to sleep with more has its agent compact the context first, while the prompt cache is still warm, so the next message does not pay for all of it again. 0 never. Agents without a compact command sleep as they are.</span>}
+              />
+              <Input
+                id="compactAt"
+                inputMode="numeric"
+                className="mono w-32"
+                value={draft.compactAt ?? settings.compactAt}
+                onChange={(e) => setDraft((d) => ({ ...d, compactAt: Number(e.target.value.replace(/\D/g, "")) }))}
+                onKeyDown={(e) => e.key === "Enter" && changed && save()}
+              />
+            </Row>
+          </ListCard>
+        </section>
       )}
       {settings && (
         <section className="flex flex-col gap-2.5">

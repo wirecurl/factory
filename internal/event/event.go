@@ -48,6 +48,9 @@ const (
 	// A session's context was handed over to a fresh session with a
 	// briefing, so it does not grow without end.
 	ContextHandedOver = "context.handed_over"
+	// The host had the agent compact its context, before the sandbox
+	// sleeps.
+	ContextCompacted = "context.compacted"
 	// The run's repository: cloned into the work directory, a commit or
 	// push made for a person, a failure of either, and the pull request.
 	GitCloned         = "git.cloned"

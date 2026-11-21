@@ -181,6 +181,9 @@ export interface Settings {
   maxTurnRuntime: string
   keep: string
   wakeOnVisit: boolean
+  // compactAt: a sandbox about to sleep first has its agent compact the
+  // context when it holds at least this many tokens; 0 never.
+  compactAt: number
 }
 
 export interface FactoryEvent<T = any> {

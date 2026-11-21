@@ -304,7 +304,7 @@ func TestRunOptionsAreKeptAndReapplied(t *testing.T) {
 		t.Fatalf("the new sandbox did not get the model: %s", last)
 	}
 	cat := m.Store.LoadCatalog()
-	if cat.Agent.Name != "fake" || len(cat.Options) != 2 || len(cat.Commands) != 1 {
+	if cat.Agent.Name != "fake" || len(cat.Options) != 2 || len(cat.Commands) != 2 {
 		t.Fatalf("catalog = %+v", cat)
 	}
 }

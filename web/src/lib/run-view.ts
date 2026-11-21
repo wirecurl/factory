@@ -181,6 +181,10 @@ function step(prev: RunView, e: FactoryEvent): RunView {
       v.turnStarts = { ...v.turnStarts, [d.turn]: { time: e.time, cost: v.usage?.cost?.amount } }
       break
     case "user.message":
+      if (d.compact) {
+        notice("Compacting the agent's context before the sandbox sleeps, while its cache is still warm")
+        break
+      }
       push({
         kind: "user",
         key,
@@ -287,6 +291,11 @@ function step(prev: RunView, e: FactoryEvent): RunView {
     case "preview.ports":
       v.ports = d.ports ?? []
       break
+    case "context.compacted": {
+      const k = (n?: number) => (n ? `${Math.round(n / 1000)}k` : "?")
+      notice(d.failed ? `Compacting the context failed: ${d.failed}` : `Compacted the context from ${k(d.before)} to ${k(d.after)} tokens`, d.failed ? "warn" : "info")
+      break
+    }
     case "context.handed_over":
       notice(`The ${d.role ?? "agent"} starts a fresh session with a briefing: ${d.reason ?? "its context filled up"}`)
       break

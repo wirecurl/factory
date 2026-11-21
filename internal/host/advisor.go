@@ -173,7 +173,7 @@ Read files yourself if a note needs evidence. Then answer with at most three not
 func (sb *sandbox) maybeAdviseLocked(turn int, stopReason string) {
 	spec := sb.run.Advisor
 	a := &sb.adv
-	if spec == nil || a.busy || stopReason == "cancelled" {
+	if spec == nil || a.busy || stopReason == "cancelled" || turn == sb.ctx.compactTurn {
 		return
 	}
 	if spec.Cadence == "end" && a.followUp[turn] {

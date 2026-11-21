@@ -61,6 +61,9 @@ type TurnOptions struct {
 	Advisor     *event.Advisor
 	SetAdvisor  bool
 	FromAdvisor bool
+	// Compact marks the turn the host starts to compact the agent's
+	// context before the sandbox sleeps.
+	Compact bool
 	// Source, for a new run, is where it came from.
 	Source *Source
 	// Repo, for a new run, is the repository to clone and the branch to
@@ -147,6 +150,7 @@ type sandbox struct {
 	pendingCred *CredentialChange
 	touched     time.Time
 	adv         advising
+	ctx         contextState
 	// closed means the sandbox has ended and its log file is closed; gitOp
 	// names the commit or push running in it for a person.
 	closed bool
@@ -363,8 +367,9 @@ func (m *Manager) Prompt(ctx context.Context, o TurnOptions) (Run, <-chan error,
 	if o.SetAdvisor {
 		run.Advisor = o.Advisor
 	}
-	if !o.FromAdvisor {
+	if !o.FromAdvisor && !o.Compact {
 		sb.adv.base = o
+		sb.ctx.personTurn()
 	}
 	run.Turns++
 	if len(sb.open) == 0 {
@@ -386,7 +391,10 @@ func (m *Manager) Prompt(ctx context.Context, o TurnOptions) (Run, <-chan error,
 		msg["images"] = atts
 	}
 	text := o.Prompt
-	if o.FromAdvisor {
+	if o.Compact {
+		msg["compact"] = true
+		sb.ctx.compactTurn = t.n
+	} else if o.FromAdvisor {
 		msg["advisor"] = true
 		if sb.adv.followUp == nil {
 			sb.adv.followUp = map[int]bool{}
@@ -622,6 +630,12 @@ func (sb *sandbox) armIdleLocked(justWoke bool) {
 	if sb.idleTimer != nil {
 		sb.idleTimer.Stop()
 	}
+	// The turn that compacted the context before sleep has ended.
+	if reason := sb.ctx.sleepAfter; reason != "" {
+		sb.ctx.sleepAfter = ""
+		sb.stopLocked(reason)
+		return
+	}
 	idle := sb.m.settings().IdleTimeout
 	if sb.run.IdleTimeout != nil {
 		idle = *sb.run.IdleTimeout
@@ -630,10 +644,14 @@ func (sb *sandbox) armIdleLocked(justWoke bool) {
 	case idle < 0:
 	case idle == 0:
 		if !justWoke {
-			sb.stopLocked("set to sleep right after a turn")
+			sb.sleepLocked("set to sleep right after a turn")
 		}
 	default:
-		sb.idleTimer = time.AfterFunc(time.Duration(idle), func() { sb.stop(fmt.Sprintf("idle for %s", idle)) })
+		sb.idleTimer = time.AfterFunc(time.Duration(idle), func() {
+			sb.mu.Lock()
+			defer sb.mu.Unlock()
+			sb.sleepLocked(fmt.Sprintf("idle for %s", idle))
+		})
 	}
 }
 
@@ -840,6 +858,11 @@ func (sb *sandbox) handle(e event.Event) {
 		}
 		_ = json.Unmarshal(e.Data, &d)
 		sb.m.updateCatalog(func(c *Catalog) { c.Commands = d.Commands })
+		sb.ctx.noteCommands(d.Commands)
+	case event.Usage:
+		sb.ctx.noteUsage(e.Data)
+	case event.Limits:
+		sb.ctx.noteLimits(e.Data)
 	case event.PermissionAsked, event.QuestionAsked:
 		var d struct {
 			ID string `json:"id"`
@@ -905,6 +928,7 @@ func (sb *sandbox) handle(e event.Event) {
 				failure = "turn failed"
 			}
 		}
+		sb.compactedLocked(d.Turn, failure)
 		if t := sb.takeTurnLocked(d.Turn); t != nil {
 			// The record is saved before the caller learns the outcome.
 			var err error

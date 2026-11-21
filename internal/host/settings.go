@@ -86,6 +86,11 @@ type Settings struct {
 	// previews, and starts its services. A run can say otherwise. Anyone who
 	// has a preview's address can then wake the sandbox.
 	WakeOnVisit bool `json:"wakeOnVisit"`
+	// CompactAt: a sandbox about to sleep first has its agent compact the
+	// context when it holds at least this many tokens; 0 never. The prompt
+	// cache is still warm then, so the compaction is cheap, and the next
+	// message after the sleep does not pay for the whole context again.
+	CompactAt int `json:"compactAt"`
 }
 
 func DefaultSettings() Settings {
@@ -94,6 +99,7 @@ func DefaultSettings() Settings {
 		MaxLifetime:    Duration(12 * time.Hour),
 		MaxTurnRuntime: Duration(2 * time.Hour),
 		Keep:           Duration(7 * 24 * time.Hour),
+		CompactAt:      200_000,
 	}
 }
 
@@ -105,6 +111,8 @@ func (s Settings) Validate() error {
 		return errors.New("maxTurnRuntime must be a positive duration")
 	case s.Keep <= 0:
 		return errors.New("keep must be a positive duration")
+	case s.CompactAt < 0 || s.CompactAt > 0 && s.CompactAt < 10_000:
+		return errors.New("compactAt must be 0 (never) or at least 10000 tokens")
 	}
 	return nil
 }

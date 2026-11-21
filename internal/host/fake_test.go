@@ -54,7 +54,7 @@ func fakeRunner() {
 				model = "a"
 			}
 			emit(event.ConfigUpdated, event.Config{Options: []event.ConfigOption{{ID: "model", Type: "select", Value: model}, {ID: "mode", Type: "select", Value: "default"}}})
-			emit(event.Commands, map[string]any{"commands": []event.AgentCommand{{Name: "review"}}})
+			emit(event.Commands, map[string]any{"commands": []event.AgentCommand{{Name: "review"}, {Name: "compact"}}})
 		case "config":
 			emit(event.ConfigUpdated, event.Config{Options: []event.ConfigOption{{ID: "model", Type: "select", Value: c.Config["model"]}, {ID: "mode", Type: "select", Value: "plan"}}})
 		case "prompt":
@@ -67,6 +67,15 @@ func fakeRunner() {
 				emit(event.PermissionAsked, event.Permission{ID: id, Options: []event.PermissionOption{{ID: "yes", Kind: "allow_once"}}})
 			case "fail":
 				emit(event.TurnFailed, map[string]any{"turn": c.Turn, "message": "agent refused"})
+			case "fill the context", "fill the context near the limit":
+				emit(event.Usage, map[string]any{"used": 300000, "size": 1000000})
+				if c.Text == "fill the context near the limit" {
+					emit(event.Limits, map[string]any{"status": "allowed_warning"})
+				}
+				emit(event.TurnCompleted, map[string]any{"turn": c.Turn, "stopReason": "end_turn"})
+			case "/compact":
+				emit(event.Usage, map[string]any{"used": 20000, "size": 1000000})
+				emit(event.TurnCompleted, map[string]any{"turn": c.Turn, "stopReason": "end_turn"})
 			case "serve":
 				emit(event.PreviewPorts, map[string]any{"ports": []event.Port{{Port: 3000}}})
 				emit(event.TurnCompleted, map[string]any{"turn": c.Turn, "stopReason": "end_turn"})

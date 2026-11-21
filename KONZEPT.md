@@ -269,7 +269,9 @@ Stand 2026-11-21: Factory zählt Tokens und Kosten jeder Antwort im Egress, je L
 komprimiert von sich aus kurz vor dem vollen Fenster, die Oberfläche zeigt den Füllstand aus dem ACP-Bericht. Der
 Advisor beginnt eine frische Sitzung mit Briefing (Aufgabe, Plan des Agenten, seine bisherigen Hinweise), sobald
 seine Sitzung die Hälfte des Fensters belegt oder, ohne Bericht des Agenten, etwa 150.000 Tokens bekommen hat;
-die Schwelle ist noch fest und kommt mit Schritt (3) ins Profil.
+die Schwelle ist noch fest und kommt mit Schritt (3) ins Profil. Eine Sandbox, die mit großem Kontext
+einschlafen würde, lässt ihren Agenten vorher komprimieren (unten, Zeitpunkt); die Schwelle steht vorerst in den
+Lebensdauer-Einstellungen des Servers, nicht im Profil.
 
 **1. Für alle Agenten gleich messen.**
 
@@ -298,9 +300,14 @@ eingestellt, nicht in der Konfiguration eines Agenten, damit sie für alle Agent
   Aufgabe, Plan, Diff und Commits, offene Rückfragen, Hinweise des Advisors. Mit diesem Briefing startet eine neue
   Sitzung. So kann ein Lauf auch den Agenten wechseln, etwa von Claude Code zu Codex. Ist die alte Sitzung zu voll
   zum Schreiben, genügt Factorys eigener Teil.
-- **Zeitpunkt:** nie mitten in einem Zug, nur zwischen zwei Zügen. Am günstigsten dann, wenn der Prompt-Cache
-  ohnehin abgelaufen ist, also bevor eine Sandbox schläft oder bevor nach einer Pause die nächste Nachricht
-  verarbeitet wird. Sonst bezahlt der nächste Zug den ganzen Kontext ohne Cache.
+- **Zeitpunkt:** nie mitten in einem Zug, nur zwischen zwei Zügen, und solange der Prompt-Cache noch warm ist:
+  Dann liest das Komprimieren den Kontext zum Cache-Preis. Claude Code schreibt seinen Cache für eine Stunde, und
+  sein ACP-Adapter komprimiert selbst nach 54 Minuten Leerlauf ab 200.000 Tokens. Eine Sandbox schläft aber schon
+  nach 15 Minuten und beendet den Adapter dabei. Darum komprimiert Factory vor dem Schlafen, ab einer einstellbaren
+  Schwelle (Standard 200.000 Tokens), sonst bezahlt die nächste Nachricht nach mehr als einer Stunde den ganzen
+  Kontext ohne Cache. Erwogen und verworfen: die Sandbox nach 50 Minuten eigens zum Komprimieren zu wecken. Das
+  hält bei einer Rückkehr innerhalb der Stunde den vollen Kontext, kostet aber ein zusätzliches Aufwecken; mit
+  der hohen Schwelle lohnt sich der Unterschied nicht.
 - Jede Maßnahme ist ein Event im Lauf (`context.compacted`, `context.handed_over`) mit Füllstand davor und danach,
   und sichtbar im Chat. Ein Mensch kann sie auch von Hand auslösen.
 

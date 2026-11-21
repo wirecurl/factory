@@ -10,13 +10,16 @@
 | Longest sandbox life | 12h | A sandbox is replaced after this long, even while it works. The limit is written on the container itself, so it holds even if the host service restarts. |
 | Longest turn | 2h | A turn that runs longer is stopped. Time spent waiting for an answer does not count. |
 | Retention | 7d | How long a run's work state stays after its last turn. |
+| Compact from | 200000 | Tokens in the agent's context. A sandbox about to sleep with more first has its agent compact the context, see below. `0` never. |
 | Wake a sleeping sandbox when its preview is opened | off | Opening a preview of a sleeping run wakes it and starts the servers it remembers, at most once a minute. See [Previews](previews.md#when-the-sandbox-sleeps). |
 
 Durations are written like `30s`, `15m`, `12h`, `7d`. Each run can set its own idle timeout and retention, at the start through the API or later in its sandbox menu. An automated caller might start runs with idle timeout `0s`, so sandboxes sleep as soon as they finish but the work stays for follow-ups.
 
 ## Sleeping and waking
 
-Sleeping removes the container and keeps the volumes: files, the agent's session and the run's diff baseline. The next message, or **Wake** in the sandbox menu, starts a new sandbox on them. Processes do not survive; the servers a run remembers start again with **Wake and start servers** in the preview, see [Workspace](../use/workspace.md#after-the-sandbox-slept). Files and changes stay readable while the run sleeps.
+Sleeping removes the container and keeps the volumes: files, the agent's session and the run's diff baseline.
+
+Before a sandbox sleeps with a large context, its agent compacts it: Factory sends `/compact` as a turn of its own and lets the sandbox sleep when it has ended. The agent's prompt cache is still warm at that point, so the compaction reads the context at the cache price, and the next message after the sleep starts from a short summary instead of paying for the whole context again. It happens only when the context holds at least **Compact from** tokens, only for agents that offer a compact command (Claude Code does), at most once between two messages, and not while the subscription refuses requests or warns that it soon will. The chat shows it, with the size before and after. The next message, or **Wake** in the sandbox menu, starts a new sandbox on them. Processes do not survive; the servers a run remembers start again with **Wake and start servers** in the preview, see [Workspace](../use/workspace.md#after-the-sandbox-slept). Files and changes stay readable while the run sleeps.
 
 ## Cleanup
 
