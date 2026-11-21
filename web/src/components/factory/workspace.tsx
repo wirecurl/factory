@@ -2,19 +2,20 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { SidebarSimpleIcon, XIcon } from "@phosphor-icons/react"
 
 import { Button } from "@/components/ui/button"
-import { api, type RunDiff } from "@/lib/api"
+import { api, type RunDiff, type RunRepo } from "@/lib/api"
 import type { RunView } from "@/lib/run-view"
 import { cn } from "@/lib/utils"
 
 import { Segmented } from "./bits"
+import { Branch } from "./branch"
 import { Changes } from "./changes"
 import { splitPatch } from "./diff"
 import { FileView, Files } from "./files"
 import { relPath, splitPath } from "./format"
 import { Preview } from "./preview"
 
-export type View = "changes" | "files" | "preview"
-const views: View[] = ["changes", "files", "preview"]
+export type View = "changes" | "branch" | "files" | "preview"
+const views: View[] = ["changes", "branch", "files", "preview"]
 const maxTabs = 12
 
 export interface Tabs {
@@ -104,12 +105,16 @@ function FileTab({ path, active, onShow, onClose }: { path: string; active: bool
 
 // Workspace is the run's work: what changed, the files, the preview, and
 // files kept open in tabs of their own.
-export function Workspace({ run, view, tabs, width, onCollapse }: {
+export function Workspace({ run, view, tabs, width, onCollapse, repo, title, busy, owner }: {
   run: string
   view: RunView
   tabs: Tabs
   width: number
   onCollapse: () => void
+  repo?: RunRepo
+  title: string
+  busy: boolean
+  owner: string
 }) {
   const [diff, setDiff] = useState<RunDiff>()
   const [error, setError] = useState<string>()
@@ -129,7 +134,8 @@ export function Workspace({ run, view, tabs, width, onCollapse }: {
   const add = diff?.files.reduce((n, f) => n + f.additions, 0) ?? 0
   const del = diff?.files.reduce((n, f) => n + f.deletions, 0) ?? 0
   const file = tabs.active.startsWith("file:") ? tabs.active.slice(5) : undefined
-  const current: View | undefined = views.includes(tabs.active as View) ? (tabs.active as View) : file ? undefined : "changes"
+  let current: View | undefined = views.includes(tabs.active as View) ? (tabs.active as View) : file ? undefined : "changes"
+  if (current === "branch" && !repo) current = "changes"
 
   return (
     <section
@@ -145,6 +151,7 @@ export function Workspace({ run, view, tabs, width, onCollapse }: {
           onChange={tabs.show}
           options={[
             { value: "changes", label: "Changes", count: diff?.files.length || undefined },
+            ...(repo ? [{ value: "branch" as View, label: "Branch" }] : []),
             { value: "files", label: "Files" },
             { value: "preview", label: "Preview", count: view.ports.length || undefined },
           ]}
@@ -165,6 +172,7 @@ export function Workspace({ run, view, tabs, width, onCollapse }: {
       </div>
       <div key={tabs.active} className={cn("flex min-h-0 flex-1 animate-fade flex-col", current !== "files" && "overflow-y-auto")}>
         {current === "changes" && <Changes diff={diff} error={error} onOpen={tabs.open} />}
+        {current === "branch" && <Branch run={run} title={title} version={view.completedTurns * 1000 + view.gitChanges} busy={busy} owner={owner} />}
         {current === "files" && <Files run={run} version={view.completedTurns} changes={diff?.files} patches={patches} onOpen={tabs.open} />}
         {current === "preview" && <Preview ports={view.ports} awake={view.awake} />}
         {file && (

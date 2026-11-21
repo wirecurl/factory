@@ -41,6 +41,7 @@ import (
 	"factory/internal/library"
 	"factory/internal/link"
 	"factory/internal/profile"
+	"factory/internal/repo"
 	"factory/internal/runner"
 	"factory/internal/server"
 	"factory/internal/vault"
@@ -69,6 +70,8 @@ func main() {
 		err = runner.Run(ctx, os.Stdin, os.Stdout, os.Stderr)
 	case "inspect":
 		err = inspect.Main(os.Args[2:], os.Stdout)
+	case "git":
+		err = repo.Main(ctx, os.Args[2:], os.Stdout)
 	case "run":
 		err = cmdRun(ctx, store, os.Args[2:])
 	case "serve":
@@ -369,6 +372,17 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 			}
 			return run.Host, run.Credential, true
 		},
+		Repo: func(id string) (string, string) {
+			run, err := central.Load(id)
+			if err != nil || run.Repo == nil {
+				return "", ""
+			}
+			return run.Repo.Name, run.Repo.Branch
+		},
+		Git: func() (string, bool) {
+			g := cfg.Get().Git
+			return g.Credential, g.AnyBranch
+		},
 	}
 	// Hosts fetch the sandbox image on their egress connection; requests
 	// from sandboxes carry their run and go to the exit.
@@ -454,6 +468,13 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 		out := map[string]any{"id": r.ID, "title": r.Title, "state": r.State, "owner": r.Owner, "turns": r.Turns}
 		if r.Source != nil {
 			out["source"] = r.Source
+		}
+		if r.Repo != nil {
+			gr := map[string]any{"name": r.Repo.Name, "base": r.Repo.Base, "branch": r.Repo.Branch}
+			if pr := r.Repo.PullRequest; pr != nil {
+				gr["pullRequest"] = pr
+			}
+			out["repo"] = gr
 		}
 		if c := cfg.Get(); c.Web.HTTPS && c.Web.Domain != "" {
 			out["url"] = "https://" + c.Web.Domain + "/runs/" + r.ID

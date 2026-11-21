@@ -16,6 +16,7 @@ import { age, resetsAt, runTitle } from "./format"
 import { useUsage } from "./credentials-page"
 import { withConfig } from "./profiles-page"
 import { StateGlyph } from "./glyph"
+import { RepoPicker, useRepoChoice } from "./repo-picker"
 import { openRequest, RequestCard } from "./requests"
 import { useConfigChoices } from "./run-page"
 
@@ -39,6 +40,7 @@ function NewRun({ catalog }: { catalog?: Catalog }) {
   const { snapshot } = useHosts()
   const hosts = (snapshot?.hosts ?? []).filter((h) => !h.removed)
   const [host, setHost] = useState("auto")
+  const [repo, setRepo] = useRepoChoice()
   const model = selectOptions(config.options).find((o) => o.category === "model")
   const profile = [
     current?.name ?? agentName(catalog?.agent.name),
@@ -59,6 +61,7 @@ function NewRun({ catalog }: { catalog?: Catalog }) {
         profile={profile}
         placeholder={owner ? "Describe a task. Paste screenshots if they help." : "Tell us your name first, at the bottom left"}
         disabled={!owner}
+        extra={<RepoPicker value={repo} onChange={setRepo} disabled={!owner} />}
         groupsFirst={workers.length > 1 ? [{
           id: "profile",
           label: "Profile",
@@ -85,7 +88,8 @@ function NewRun({ catalog }: { catalog?: Catalog }) {
         onSubmit={async (prompt, images) => {
           try {
             const run = await api.start({ prompt, images, owner, config: chosen(), profile: current?.id,
-              roles: advisors.length > 0 ? { advisor: advisor === "off" ? "" : advisor } : undefined, host: host === "auto" ? undefined : host })
+              roles: advisors.length > 0 ? { advisor: advisor === "off" ? "" : advisor } : undefined, host: host === "auto" ? undefined : host,
+              repo: repo.repo || undefined, base: repo.repo && repo.base ? repo.base : undefined })
             navigate(`/runs/${run.id}`)
           } catch (e: any) {
             toast.error(e.message)

@@ -21,6 +21,7 @@ import (
 	"factory/internal/acp"
 	"factory/internal/event"
 	"factory/internal/inspect"
+	"factory/internal/repo"
 )
 
 type emitter struct {
@@ -90,6 +91,19 @@ func Run(ctx context.Context, in io.Reader, out, errw io.Writer) error {
 	}
 	if start.Cwd == "" {
 		start.Cwd = "/work"
+	}
+	// A run with a repository works in a clone of it, made before the
+	// snapshot so the diff shows only what the run changes. Without the
+	// clone there is nothing to work on.
+	if start.Repo != nil {
+		c, err := repo.Clone(ctx, start.Cwd, *start.Repo, errw)
+		if err != nil {
+			em.emit(event.GitFailed, map[string]string{"op": "clone", "message": err.Error()})
+			return fmt.Errorf("clone %s: %w", start.Repo.URL, err)
+		}
+		if c.Fresh {
+			em.emit(event.GitCloned, c)
+		}
 	}
 	// The snapshot for the run's diff is taken before the agent can change
 	// anything. Without it the run still works, only without a diff.

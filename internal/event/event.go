@@ -5,6 +5,8 @@ package event
 import (
 	"encoding/json"
 	"time"
+
+	"factory/internal/repo"
 )
 
 // Event types. The runner produces the agent, tool and turn events;
@@ -38,6 +40,13 @@ const (
 	AdvisorStarted = "advisor.started"
 	AdvisorNotes   = "advisor.notes"
 	AdvisorFailed  = "advisor.failed"
+	// The run's repository: cloned into the work directory, a commit or
+	// push made for a person, a failure of either, and the pull request.
+	GitCloned         = "git.cloned"
+	GitCommitted      = "git.committed"
+	GitPushed         = "git.pushed"
+	GitFailed         = "git.failed"
+	PullRequestOpened = "pull_request.opened"
 )
 
 // Event is one entry in a run's append-only log. Seq is gapless per run and
@@ -206,6 +215,8 @@ type Command struct {
 	ForwardKey string `json:"forwardKey,omitempty"`
 	// Advisor, in advise, is who reviews; Text is what they read.
 	Advisor *Advisor `json:"advisor,omitempty"`
+	// Repo, in start, is the repository the work directory is a clone of.
+	Repo *repo.Spec `json:"repo,omitempty"`
 }
 
 // Advisor is an advisor profile as a run uses it.

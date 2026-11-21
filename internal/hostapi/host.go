@@ -129,6 +129,8 @@ func (h *Host) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/runs/{id}/sandbox", h.wake)
 	mux.HandleFunc("DELETE /v1/runs/{id}/sandbox", h.sleep)
 	mux.HandleFunc("POST /v1/runs/{id}/inspect", h.inspect)
+	mux.HandleFunc("POST /v1/runs/{id}/git", h.git)
+	mux.HandleFunc("PUT /v1/runs/{id}/pull-request", h.pullRequest)
 	mux.HandleFunc("POST /v1/dial/{key}/{port}", h.dial)
 	mux.HandleFunc("POST /v1/gc", h.gc)
 	mux.HandleFunc("POST /v1/sync", h.sync)
@@ -199,6 +201,8 @@ type TurnRequest struct {
 	AdvisorSet bool           `json:"advisorSet,omitempty"`
 	// Source, for a new run, is where it came from.
 	Source *host.Source `json:"source,omitempty"`
+	// Repo, for a new run, is the repository it works in.
+	Repo *host.Repo `json:"repo,omitempty"`
 }
 
 func (h *Host) turn(w http.ResponseWriter, r *http.Request) {
@@ -222,7 +226,7 @@ func (h *Host) turn(w http.ResponseWriter, r *http.Request) {
 	}
 	o.Prompt, o.Images, o.Config, o.IdleTimeout, o.Keep = req.Prompt, req.Images, req.Config, req.IdleTimeout, req.Keep
 	o.Credential, o.Env, o.Profile, o.Roles, o.Kit = req.Credential, req.Env, req.Profile, req.Roles, req.Kit
-	o.Advisor, o.SetAdvisor, o.Source = req.Advisor, req.AdvisorSet, req.Source
+	o.Advisor, o.SetAdvisor, o.Source, o.Repo = req.Advisor, req.AdvisorSet, req.Source, req.Repo
 	if req.Owner != "" {
 		o.Owner = req.Owner
 	}
@@ -394,6 +398,50 @@ func (h *Host) inspect(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(out)
+}
+
+// GitRequest commits (with Message) or pushes in the run's live sandbox.
+type GitRequest struct {
+	Op      string `json:"op"`
+	Message string `json:"message,omitempty"`
+	By      string `json:"by,omitempty"`
+}
+
+func (h *Host) git(w http.ResponseWriter, r *http.Request) {
+	id, ok := runID(w, r)
+	if !ok {
+		return
+	}
+	var req GitRequest
+	if !decode(w, r, &req, 1<<16) {
+		return
+	}
+	res, err := h.Manager.Git(r.Context(), id, req.Op, req.Message, req.By)
+	switch {
+	case errors.Is(err, host.ErrAsleep):
+		fail(w, http.StatusConflict, CodeAsleep, err)
+	case err != nil:
+		fail(w, http.StatusConflict, CodeConflict, err)
+	default:
+		reply(w, http.StatusOK, res)
+	}
+}
+
+func (h *Host) pullRequest(w http.ResponseWriter, r *http.Request) {
+	id, ok := runID(w, r)
+	if !ok {
+		return
+	}
+	var pr host.PullRequest
+	if !decode(w, r, &pr, 1<<16) {
+		return
+	}
+	run, err := h.Manager.SetPullRequest(id, pr)
+	if err != nil {
+		fail(w, http.StatusConflict, CodeConflict, err)
+		return
+	}
+	reply(w, http.StatusOK, run)
 }
 
 // dial connects the request to a port in a sandbox: the request body flows

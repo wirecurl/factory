@@ -19,10 +19,104 @@ export interface Run {
   credential?: string
   profile?: string
   roles?: Record<string, string>
+  source?: RunSource
+  repo?: RunRepo
   created: string
   updated: string
   expiresAt?: string
   expiredWhy?: string
+}
+
+// RunSource is the system and item a run was started from, e.g. a ticket.
+export interface RunSource {
+  name: string
+  ref?: string
+  url?: string
+}
+
+// RunRepo is the GitHub repository a run works in, and its own branch.
+export interface RunRepo {
+  name: string
+  base?: string
+  branch: string
+  commit?: string
+  author?: { name: string; email: string }
+  pullRequest?: PullRequest
+}
+
+export interface PullRequest {
+  number: number
+  url: string
+  title: string
+  state: "open" | "closed" | "merged"
+  draft?: boolean
+  opened: string
+  by?: string
+}
+
+export interface GitCommit {
+  sha: string
+  subject: string
+  author: string
+  time: string
+}
+
+export interface GitStatus {
+  repo: boolean
+  branch?: string
+  head?: string
+  base?: string
+  ahead: number
+  behind: number
+  pushed: boolean
+  unpushed: number
+  commits: GitCommit[]
+  changes: { path: string; code: string }[]
+  changeCount: number
+}
+
+export interface RunGit {
+  repo?: RunRepo
+  status?: GitStatus
+  error?: string
+  branchUrl: string
+  compareUrl: string
+  canPush: boolean
+}
+
+export interface GitResult {
+  ok: boolean
+  output?: string
+  nothing?: boolean
+  head?: string
+}
+
+export interface GitConfig {
+  credential?: string
+  login?: string
+  userId?: number
+  userName?: string
+  authorName?: string
+  authorEmail?: string
+  branchPrefix: string
+  anyBranch?: boolean
+  ready?: boolean
+}
+
+export interface GitView {
+  git: GitConfig
+  token?: Credential
+  author: { name: string; email: string }
+  branch: string
+}
+
+export interface GitHubRepo {
+  name: string
+  private: boolean
+  defaultBranch: string
+  description?: string
+  pushed: string
+  push: boolean
 }
 
 export interface ConfigChoice {
@@ -607,7 +701,7 @@ export interface EgressEntry {
   time: string
   host: string
   run: string
-  kind: "api" | "tunnel"
+  kind: "api" | "tunnel" | "git"
   target: string
   decision: "allowed" | "denied" | "failed" | ""
   status?: number
@@ -680,6 +774,8 @@ export const api = {
     config?: Record<string, string>
     profile?: string
     roles?: Record<string, string>
+    repo?: string
+    base?: string
   }) =>
     call<Run>("POST", "/api/runs", body),
   send: (id: string, prompt: string, owner: string, images?: ImageUpload[]) =>
@@ -754,6 +850,14 @@ export const api = {
   resetProfile: (id: string) => call<Profile>("POST", `/api/profiles/${encodeURIComponent(id)}/reset`),
   removeLibraryEntry: (id: string) => call<void>("DELETE", `/api/library/${encodeURIComponent(id)}`),
   saveRoleText: (role: Role, text: string, reset = false) => call<RoleText>("PUT", `/api/library/roles/${role}`, { text, reset }),
+  git: () => call<GitView>("GET", "/api/git"),
+  saveGit: (b: { token?: string; removeToken?: boolean; authorName: string; authorEmail: string; branchPrefix: string; anyBranch: boolean; ready: boolean }) =>
+    call<GitView>("PUT", "/api/git", b),
+  repos: (fresh = false) => call<GitHubRepo[]>("GET", `/api/git/repos${fresh ? "?fresh=1" : ""}`),
+  runGit: (id: string) => call<RunGit>("GET", `${run(id)}/git`),
+  gitCommit: (id: string, message: string) => call<GitResult>("POST", `${run(id)}/git/commit`, { message }),
+  gitPush: (id: string) => call<GitResult>("POST", `${run(id)}/git/push`),
+  openPull: (id: string, b: { title?: string; body?: string; draft?: boolean }) => call<PullRequest>("POST", `${run(id)}/pull-request`, b),
   egress: (run?: string, limit = 200) =>
     call<EgressView>("GET", `/api/egress?limit=${limit}${run ? `&run=${encodeURIComponent(run)}` : ""}`),
   saveEgressPolicy: (p: EgressPolicy) => call<EgressView>("PUT", "/api/egress/policy", p),

@@ -35,12 +35,17 @@ const (
 	// it controls the preview domain; agents never get them.
 	HetznerDNS    Kind = "hetzner-dns"
 	CloudflareDNS Kind = "cloudflare-dns"
+	// GitHubToken is a GitHub personal access token. The server adds it to
+	// the Git requests of a run for the run's repository, and opens pull
+	// requests with it; agents never get it.
+	GitHubToken Kind = "github-token"
 )
 
 // What a credential is used for.
 const (
 	ForAgents = "agents"
 	ForDNS    = "dns"
+	ForGit    = "git"
 )
 
 // KindInfo describes a kind of credential.
@@ -68,6 +73,7 @@ var Kinds = []KindInfo{
 		Help:   "Create a key in the Anthropic Console under API keys. Use is billed to its organization."},
 	{Kind: HetznerDNS, Provider: "hetzner", Use: ForDNS, Label: "Hetzner API token"},
 	{Kind: CloudflareDNS, Provider: "cloudflare", Use: ForDNS, Label: "Cloudflare API token"},
+	{Kind: GitHubToken, Provider: "github", Use: ForGit, Label: "GitHub token"},
 }
 
 // KindsFor are the kinds of credential used for use.

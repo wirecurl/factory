@@ -32,12 +32,13 @@ function Code({ text, label }: { text: string; label: string }) {
 }
 
 const tools = [
-  ["start_run", "Start an agent on a task, optionally with the advisor and the ticket it comes from"],
+  ["start_run", "Start an agent on a task, optionally in a GitHub repository, with the advisor and the ticket it comes from"],
   ["wait_for_run", "Wait until it is done or needs an answer"],
   ["get_run", "State, last message, open requests, the advisor's notes"],
   ["answer_request", "Answer a permission or a question"],
   ["send_message", "Follow up, correct, add detail"],
   ["get_changes", "The diff of what it changed"],
+  ["open_pull_request", "Push the run's branch and open a pull request"],
   ["list_runs, list_profiles, cancel_run", ""],
 ]
 

@@ -24,6 +24,7 @@ Working name. Not released yet. Concept and decisions (German): [KONZEPT.md](KON
 
 - **Runs** are conversations with an agent. Each has its own container and keeps its files between messages; the container sleeps when idle and wakes with the next message.
 - **Hosts** run the sandboxes. They connect out to the server, so they need no open port. Adding one takes one command from the interface; the host loads the sandbox image from the server by itself.
+- **GitHub**: a run can work in a repository, on a branch of its own, and ends in a pull request. The token stays on the server and reaches only the run's repository and branch.
 - **Credentials** (Claude subscription tokens, API keys) are stored encrypted on the server. Sandboxes hold a placeholder; the server adds the secret as requests leave.
 - **Network**: sandboxes have no direct way out. The server allows model APIs, code hosts and package registries, and what you add.
 - **Agent profiles** say what an agent does: model, effort, mode, instructions, skills, helpers and rights. Factory ships a starter set (builder, UI/UX designer, planner, debugger, reviewer, security reviewer, operator, writer, advisor) that stays current with updates.

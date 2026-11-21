@@ -70,7 +70,9 @@ type Run struct {
 	Advisor *event.Advisor `json:"advisor,omitempty"`
 	// Source is where the run came from, such as a ticket, when the caller
 	// said so.
-	Source         *Source    `json:"source,omitempty"`
+	Source *Source `json:"source,omitempty"`
+	// Repo is the GitHub repository the work directory is a clone of.
+	Repo           *Repo      `json:"repo,omitempty"`
 	AdvisorSession string     `json:"advisorSession,omitempty"`
 	Nits           []string   `json:"nits,omitempty"`
 	Created        time.Time  `json:"created"`
@@ -88,8 +90,57 @@ type Source struct {
 	URL  string `json:"url,omitempty"`
 }
 
+// Repo is a run's repository and branch.
+type Repo struct {
+	Name string `json:"name"` // owner/name on GitHub
+	// Base is the branch the work starts from; empty means the
+	// repository's default branch until the clone tells which it is.
+	Base   string `json:"base,omitempty"`
+	Branch string `json:"branch"` // the run's own branch
+	// Commit is where the base stood when the run cloned it.
+	Commit string `json:"commit,omitempty"`
+	// Author is who the run's commits are by.
+	Author *Author `json:"author,omitempty"`
+	// PullRequest is the one opened from the run's branch.
+	PullRequest *PullRequest `json:"pullRequest,omitempty"`
+}
+
+// Author is a name and address for commits.
+type Author struct {
+	Name  string `json:"name"`
+	Email string `json:"email"`
+}
+
+// PullRequest is a pull request on GitHub.
+type PullRequest struct {
+	Number int       `json:"number"`
+	URL    string    `json:"url"`
+	Title  string    `json:"title"`
+	State  string    `json:"state"` // open, closed or merged
+	Draft  bool      `json:"draft,omitempty"`
+	Opened time.Time `json:"opened"`
+	By     string    `json:"by,omitempty"`
+}
+
+func (r *Repo) clone() *Repo {
+	if r == nil {
+		return nil
+	}
+	c := *r
+	if r.Author != nil {
+		a := *r.Author
+		c.Author = &a
+	}
+	if r.PullRequest != nil {
+		p := *r.PullRequest
+		c.PullRequest = &p
+	}
+	return &c
+}
+
 func (r *Run) copy() Run {
 	c := *r
+	c.Repo = r.Repo.clone()
 	c.Config = maps.Clone(r.Config)
 	c.Env = maps.Clone(r.Env)
 	c.Roles = maps.Clone(r.Roles)

@@ -51,6 +51,14 @@ type Exit struct {
 	// Dial connects to destinations; the default reaches public addresses
 	// only.
 	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
+	// Repo returns a run's GitHub repository (owner/name) and its own
+	// branch, "" for none.
+	Repo func(runID string) (repo, branch string)
+	// Git returns the GitHub credential runs push with, "" for the
+	// default, and whether a run may push to any branch of its repository.
+	Git func() (credential string, anyBranch bool)
+	// GitHubURL overrides GitHub's address, for tests.
+	GitHubURL string
 
 	once sync.Once
 	tr   *http.Transport
@@ -112,6 +120,8 @@ func (e *Exit) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		e.connect(w, r, hostID, runID)
 	case strings.HasPrefix(r.URL.Path, PathAPI):
 		e.api(w, r, hostID, runID, cred)
+	case strings.HasPrefix(r.URL.Path, PathGit):
+		e.git(w, r, hostID, runID)
 	default:
 		plain(w, http.StatusNotFound, "Factory: no such egress path")
 	}

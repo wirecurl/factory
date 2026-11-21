@@ -47,6 +47,7 @@ export function SettingsPage() {
   const { data: profiles } = usePolled(api.profiles, 0)
   const { data: lib } = usePolled(api.library, 0)
   const { data: domains } = usePolled(api.domains, 0)
+  const { data: git } = usePolled(api.git, 0)
   const defaultWorker = profiles?.profiles.find((p) => p.role === "worker" && p.default)
   const credFact = creds
     ? creds.credentials.length === 0
@@ -61,6 +62,7 @@ export function SettingsPage() {
     { href: "/settings/profiles", title: "Agent profiles", sub: "Agent, model, effort, mode and credential, per role", fact: profiles ? `${profiles.profiles.length} · new runs use ${defaultWorker?.name ?? "none"}` : "" },
     { href: "/settings/library", title: "Skills and helpers", sub: "Instructions and smaller agents that profiles give their agents", fact: lib ? `${lib.skills.length} skills · ${lib.helpers.length} helpers` : "" },
     { href: "/settings/credentials", title: "Credentials", sub: "Subscriptions and API keys the agents borrow", fact: credFact },
+    { href: "/settings/git", title: "Git and GitHub", sub: "Repositories runs work in, their branches and pull requests", fact: git ? (git.token ? `connected as ${git.git.login}` : "not connected") : "" },
     { href: "/settings/network", title: "Network", sub: "Where sandboxes may connect, and what went out", fact: egress ? (egress.policy.open ? "any public address" : `${egress.policy.allow.length} destinations allowed`) : "" },
     { href: "/settings/hosts", title: "Hosts", sub: "Machines that run sandboxes, and adding new ones", fact: hosts.length ? `${hosts.filter((h) => h.connected).length} of ${hosts.length} online` : "" },
     { href: "/settings/image", title: "Sandbox image", sub: "What sandboxes start from, and getting it to every host", fact: "" },

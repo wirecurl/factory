@@ -24,6 +24,10 @@ Requests and answers are JSON. Errors are `{"error": "message"}` with a status: 
 | `GET /api/runs/{id}/files/{path}` | One file. |
 | `GET /api/runs/{id}/diff` | Everything the run changed since its first sandbox started. |
 | `GET /api/runs/{id}/attachments/{name}` | A picture sent to the run, as named in its `user.message` event. |
+| `GET /api/runs/{id}/git` | The run's repository and where its branch stands: commits ahead of the base, uncommitted files, whether it is on GitHub, the pull request. |
+| `POST /api/runs/{id}/git/commit` | Commits all changes, `{"message": "…"}`. Wakes the sandbox if it sleeps; refused while a turn is in progress. |
+| `POST /api/runs/{id}/git/push` | Pushes the run's branch to GitHub. |
+| `POST /api/runs/{id}/pull-request` | Pushes, then opens a pull request from the branch, or takes up the open one. Optional `title`, `body`, `draft`. |
 
 ### Starting a run
 
@@ -37,6 +41,8 @@ POST /api/runs
   "roles": { "advisor": "p-…" },
   "config": { "model": "opus", "effort": "high" },
   "host": "h-…",
+  "repo": "acme/shop",
+  "base": "main",
   "idleTimeout": "0s",
   "keep": "30d",
   "images": [{ "name": "screen.png", "mimeType": "image/png", "data": "<base64>" }]
@@ -49,6 +55,7 @@ Only `prompt` (or `images`) and `owner` are needed.
 - `credential`: another credential than the profile's.
 - `roles`: per role a profile id, or `""` for none. Roles not named follow their default setting.
 - `host`: a host id or name; default the connected host with the fewest sandboxes.
+- `repo`: a GitHub repository as `owner/name` or its address; the run clones it and works on a branch of its own. `base`: the branch to start from, default the repository's default branch. See [Git and GitHub](../use/git.md).
 - `idleTimeout`: `0s`, a duration, `never` or `default`. `keep`: a duration.
 - `images`: up to 10, PNG, JPEG, GIF or WebP, up to 5 MB each. `data` may also be a `data:` URL.
 
@@ -100,6 +107,9 @@ All fields are optional. `idleTimeout: "default"` goes back to the host setting.
 | `GET /api/server` | The server's setup: version, addresses, fingerprint, and what can be changed. |
 | `PUT /api/server/config` | `{"linkPublic", "previewDomain", "previewScheme"}`: changes take effect at once. |
 | `POST /mcp` | The MCP server; see [Integrations](../use/integrations.md). |
+| `GET /api/git` | The Git settings and the connected GitHub token, without its secret. |
+| `PUT /api/git` | Changes them; `token` connects a new token, `removeToken` disconnects it. Admins only. |
+| `GET /api/git/repos` | The repositories the token may push to. |
 | `GET /api/webhooks` | Webhooks without secrets, the events they can want, recent deliveries. |
 | `POST /api/webhooks` | `{"name", "url", "events"}`; the answer has the signing secret, this once. |
 | `PATCH /api/webhooks/{id}` | `{"name", "url", "events", "active"}`, each optional. |

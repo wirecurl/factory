@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { MagnifyingGlassIcon } from "@phosphor-icons/react"
+import { GitBranchIcon, MagnifyingGlassIcon } from "@phosphor-icons/react"
 
 import { useHosts } from "@/hooks/use-hosts"
 import { useRuns } from "@/hooks/use-run"
@@ -22,7 +22,7 @@ export function RunsPage() {
   const all = (runs ?? [])
     .slice()
     .sort((a, b) => b.updated.localeCompare(a.updated))
-    .filter((r) => !q || `${runTitle(r)} ${r.owner} ${r.id} ${names.get(r.host ?? "") ?? ""}`.toLowerCase().includes(q))
+    .filter((r) => !q || `${runTitle(r)} ${r.owner} ${r.id} ${names.get(r.host ?? "") ?? ""} ${r.repo?.name ?? ""} ${r.source?.ref ?? ""}`.toLowerCase().includes(q))
   const groups = buckets.map((b) => ({ ...b, runs: all.filter((r) => bucket(r) === b.id) }))
   const shown = groups.filter((g) => (filter === "all" || g.id === filter) && g.runs.length > 0)
 
@@ -70,6 +70,13 @@ export function RunsPage() {
                 <Row key={r.id} href={`/runs/${r.id}`}>
                   <StateGlyph state={s} size={18} />
                   <RowText title={runTitle(r)} sub={activity(r)} />
+                  {r.repo && (
+                    <span className="hidden max-w-45 shrink items-center gap-1 truncate text-muted-foreground text-sm lg:inline-flex" title={`${r.repo.name} · ${r.repo.branch}`}>
+                      <GitBranchIcon weight="bold" className="size-3.5 shrink-0" />
+                      <span className="truncate">{r.repo.name.split("/")[1]}</span>
+                      {r.repo.pullRequest && <span className="shrink-0">· #{r.repo.pullRequest.number}</span>}
+                    </span>
+                  )}
                   <span className="hidden max-w-37.5 shrink truncate text-right text-muted-foreground text-sm md:block">
                     {r.host ? (names.get(r.host) ?? r.host) : ""}
                   </span>

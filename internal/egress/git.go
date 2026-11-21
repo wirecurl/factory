@@ -1,0 +1,214 @@
+package egress
+
+import (
+	"bufio"
+	"bytes"
+	"compress/gzip"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync/atomic"
+)
+
+// PathGit carries Git's HTTP requests: /egress/git/github.com/<owner>/<name>.git/<rest>.
+const PathGit = "/egress/git/"
+
+// GitHub is where Git requests go.
+const GitHub = "https://github.com"
+
+var gitPath = regexp.MustCompile(`^github\.com/([A-Za-z0-9][A-Za-z0-9-]*)/([A-Za-z0-9._-]+?)(?:\.git)?/(info/refs|git-upload-pack|git-receive-pack|info/lfs/.*)$`)
+
+// git passes a Git request on to GitHub. For the run's own repository it
+// adds the GitHub token, and lets a push update only the run's branch
+// unless the server allows any. Other repositories may be fetched, without
+// the token, from where the allowlist permits; pushing to them is refused.
+func (e *Exit) git(w http.ResponseWriter, r *http.Request, hostID, runID string) {
+	rest := strings.TrimPrefix(r.URL.Path, PathGit)
+	m := gitPath.FindStringSubmatch(rest)
+	ent := e.Log.start(Entry{Host: hostID, Run: runID, Kind: "git", Target: rest})
+	deny := func(status int, msg string) {
+		e.Log.finish(ent, func(x *Entry) { x.Decision, x.Status, x.Note = Denied, status, msg })
+		plain(w, status, "Factory: "+msg)
+	}
+	if m == nil {
+		deny(http.StatusNotFound, "only Git on github.com goes this way")
+		return
+	}
+	repo, what := m[1]+"/"+m[2], m[3]
+	push := what == "git-receive-pack" || (what == "info/refs" && r.URL.Query().Get("service") == "git-receive-pack")
+	op := "fetch"
+	if push {
+		op = "push"
+	}
+	ent.Target = "github.com/" + repo + " " + op
+	own, branch := false, ""
+	if e.Repo != nil {
+		var name string
+		name, branch = e.Repo(runID)
+		own = name != "" && strings.EqualFold(name, repo)
+	}
+	credID, anyBranch := "", false
+	if e.Git != nil {
+		credID, anyBranch = e.Git()
+	}
+	var token, credName string
+	if own {
+		if c, s, err := e.Vault.For("github", credID); err == nil {
+			token, credName = s, c.Name
+		}
+	}
+	switch {
+	case push && !own:
+		deny(http.StatusForbidden, "this run may push only to its own repository")
+		return
+	case push && token == "":
+		// Not 401: Git would ask for a password and hide the reason.
+		deny(http.StatusForbidden, "no GitHub token is connected; add one in Settings, Git")
+		return
+	case !own && strings.HasPrefix(what, "info/lfs/"):
+		deny(http.StatusForbidden, "Git LFS works for the run's own repository only")
+		return
+	case !own && !e.Policy().Permits("github.com", 443):
+		deny(http.StatusForbidden, "github.com is not on the server's allowlist. Allow it in Settings, Network.")
+		return
+	}
+	if push && what == "git-receive-pack" && !anyBranch {
+		body, refs, err := checkPush(r, branch)
+		if err != nil {
+			deny(http.StatusForbidden, err.Error())
+			return
+		}
+		r.Body = body
+		ent.Target += " " + strings.Join(refs, " ")
+	}
+	base := e.GitHubURL
+	if base == "" {
+		base = GitHub
+	}
+	target, _ := url.Parse(base)
+	in := &countingBody{ReadCloser: r.Body}
+	r.Body = in
+	out := &countingWriter{ResponseWriter: w}
+	var status atomic.Int64
+	rp := &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.SetURL(target)
+			pr.Out.URL.Path = "/" + repo + ".git/" + what
+			pr.Out.URL.RawPath = ""
+			pr.Out.Header.Del(HeaderRun)
+			pr.Out.Header.Del("Cookie")
+			pr.Out.Header.Del("Authorization")
+			if token != "" {
+				pr.Out.Header.Set("Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("x-access-token:"+token)))
+			}
+		},
+		Transport:     e.tr,
+		FlushInterval: -1,
+		ModifyResponse: func(res *http.Response) error {
+			status.Store(int64(res.StatusCode))
+			// Git would ask for a password it cannot be given; it shows a
+			// refusal's text instead.
+			if res.StatusCode == http.StatusUnauthorized {
+				msg := "Factory: GitHub refused access to " + repo + ": it is private or does not exist, and no token is used for it\n"
+				if token != "" {
+					msg = "Factory: GitHub refused the token for " + repo + "; check that it may reach this repository\n"
+				}
+				res.Body.Close()
+				res.StatusCode, res.Status = http.StatusForbidden, "403 Forbidden"
+				res.Header = http.Header{"Content-Type": {"text/plain; charset=utf-8"}}
+				res.Body = io.NopCloser(strings.NewReader(msg))
+				res.ContentLength = int64(len(msg))
+				status.Store(http.StatusForbidden)
+			}
+			return nil
+		},
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			if r.Context().Err() == nil {
+				status.Store(502)
+				plain(w, http.StatusBadGateway, "Factory: GitHub cannot be reached: "+err.Error())
+			}
+		},
+	}
+	rp.ServeHTTP(out, r)
+	e.Log.finish(ent, func(x *Entry) {
+		x.Status, x.Up, x.Down, x.Credential = int(status.Load()), in.n.Load(), out.n.Load(), credName
+		x.Decision = Allowed
+		if x.Status == 0 || x.Status >= 500 {
+			x.Decision = Failed
+		}
+	})
+}
+
+// checkPush reads the ref updates at the start of a push and refuses any
+// but those of the run's branch. It returns the body to send on: the
+// updates again, then the rest.
+func checkPush(r *http.Request, branch string) (io.ReadCloser, []string, error) {
+	if branch == "" {
+		return nil, nil, errors.New("this run has no branch of its own to push to")
+	}
+	var src io.Reader = r.Body
+	gz := strings.EqualFold(r.Header.Get("Content-Encoding"), "gzip")
+	if gz {
+		z, err := gzip.NewReader(r.Body)
+		if err != nil {
+			return nil, nil, fmt.Errorf("the push cannot be read: %v", err)
+		}
+		src = z
+	}
+	br := bufio.NewReaderSize(src, 64<<10)
+	var head bytes.Buffer
+	var refs []string
+	for {
+		var n [4]byte
+		if _, err := io.ReadFull(br, n[:]); err != nil {
+			return nil, nil, errors.New("the push cannot be read")
+		}
+		head.Write(n[:])
+		size, err := strconv.ParseUint(string(n[:]), 16, 16)
+		if err != nil {
+			return nil, nil, errors.New("the push cannot be read")
+		}
+		if size == 0 {
+			break // flush: the updates are done, the pack follows
+		}
+		if size < 4 {
+			return nil, nil, errors.New("the push cannot be read")
+		}
+		line := make([]byte, size-4)
+		if _, err := io.ReadFull(br, line); err != nil {
+			return nil, nil, errors.New("the push cannot be read")
+		}
+		head.Write(line)
+		text, _, _ := strings.Cut(strings.TrimRight(string(line), "\n"), "\x00")
+		if strings.HasPrefix(text, "shallow ") || strings.HasPrefix(text, "push-cert") {
+			continue
+		}
+		f := strings.Fields(text)
+		if len(f) != 3 {
+			return nil, nil, errors.New("the push cannot be read")
+		}
+		ref := f[2]
+		if ref != "refs/heads/"+branch {
+			return nil, nil, fmt.Errorf("this run may push only to its branch %s, not to %s", branch, strings.TrimPrefix(ref, "refs/heads/"))
+		}
+		refs = append(refs, strings.TrimPrefix(ref, "refs/heads/"))
+	}
+	body := io.MultiReader(&head, br)
+	if gz {
+		// Sent on as it is now: plain.
+		r.Header.Del("Content-Encoding")
+		r.ContentLength = -1
+		r.Header.Del("Content-Length")
+	}
+	return struct {
+		io.Reader
+		io.Closer
+	}{body, r.Body}, refs, nil
+}

@@ -171,6 +171,8 @@ export interface ComposerProps {
   profile?: string
   groups?: PickerGroup[]
   groupsFirst?: PickerGroup[]
+  // home: more controls beside the profile pill, such as the repository
+  extra?: ReactNode
   onSubmit: (text: string, images: ImageUpload[]) => Promise<unknown>
   onStop?: () => void
   onConfig: (id: string, value: string) => void
@@ -236,6 +238,7 @@ function ComposerInner({
   profile,
   groups,
   groupsFirst,
+  extra,
   onSubmit,
   onStop,
   onConfig,
@@ -381,6 +384,7 @@ function ComposerInner({
                 }
               />
             )}
+            {home && extra}
             {!home && commands.length > 0 && (
               <span className="hidden shrink-0 items-center gap-1.5 text-muted-foreground text-xs xl:inline-flex">
                 <Kbd>/</Kbd>commands

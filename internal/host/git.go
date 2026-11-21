@@ -1,0 +1,173 @@
+package host
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"factory/internal/event"
+	"factory/internal/repo"
+)
+
+// authorArgs makes the run's commits be by its author. The variables
+// outrank Git's settings, so the agent cannot commit as someone else by
+// changing them.
+func authorArgs(r *Repo) []string {
+	if r == nil || r.Author == nil || r.Author.Name == "" || r.Author.Email == "" {
+		return nil
+	}
+	a := r.Author
+	return []string{
+		"-e", "GIT_AUTHOR_NAME=" + a.Name, "-e", "GIT_AUTHOR_EMAIL=" + a.Email,
+		"-e", "GIT_COMMITTER_NAME=" + a.Name, "-e", "GIT_COMMITTER_EMAIL=" + a.Email,
+	}
+}
+
+// ErrBusy means the agent is working on a turn.
+var ErrBusy = errors.New("the agent is working on a turn; wait until it is done, or stop it")
+
+// Git commits all changes (op "commit", with message) or pushes the
+// run's branch (op "push") in its live sandbox, for a person, and records
+// what happened in the run's log.
+func (m *Manager) Git(ctx context.Context, runID, op, message, by string) (repo.Result, error) {
+	sb := m.liveSandbox(runID)
+	if sb == nil {
+		return repo.Result{}, ErrAsleep
+	}
+	sb.mu.Lock()
+	name, busy, stopping, r := sb.run.Container, sb.busy(), sb.stopping, sb.run.Repo
+	if !busy && !stopping && sb.idleTimer != nil {
+		sb.idleTimer.Stop() // not asleep in the middle of a push
+	}
+	sb.mu.Unlock()
+	switch {
+	case stopping || name == "":
+		return repo.Result{}, ErrAsleep
+	case r == nil:
+		return repo.Result{}, errors.New("the run has no repository")
+	case busy:
+		return repo.Result{}, ErrBusy
+	}
+	args := []string{"exec", name, "/factory/factory", "git"}
+	typ := event.GitPushed
+	switch op {
+	case "commit":
+		if strings.TrimSpace(message) == "" {
+			return repo.Result{}, errors.New("a commit needs a message")
+		}
+		args, typ = append(args, "commit", message), event.GitCommitted
+	case "push":
+		args = append(args, "push")
+	default:
+		return repo.Result{}, fmt.Errorf("unknown git operation %q", op)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	// A sandbox woken for this may not be up yet.
+	for i := 0; i < 60; i++ {
+		if st, err := docker(ctx, "inspect", "-f", "{{.State.Running}}", name); err == nil && st == "true" {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return repo.Result{}, ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+	out, err := docker(ctx, args...)
+	var res repo.Result
+	if err == nil {
+		err = json.Unmarshal([]byte(out), &res)
+	}
+	sb.mu.Lock()
+	defer sb.mu.Unlock()
+	if !sb.busy() && !sb.stopping {
+		sb.armIdleLocked(true)
+	}
+	if err != nil {
+		// What the command said, without Docker's wrapping.
+		msg := strings.TrimSpace(err.Error())
+		if i := strings.Index(msg, ": factory: "); i >= 0 {
+			msg = msg[i+len(": factory: "):]
+		}
+		sb.record(event.New(event.GitFailed, map[string]string{"op": op, "message": msg, "by": by}))
+		return repo.Result{}, errors.New(msg)
+	}
+	if !res.Nothing {
+		d := map[string]any{"by": by, "head": res.Head, "branch": r.Branch}
+		if op == "commit" {
+			d["message"] = message
+		}
+		sb.record(event.New(typ, d))
+	}
+	return res, nil
+}
+
+// SetPullRequest records the pull request of the run's branch: a new one
+// goes into the run's log as well, a known one only updates its state.
+func (m *Manager) SetPullRequest(runID string, pr PullRequest) (Run, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	data := map[string]any{"number": pr.Number, "url": pr.URL, "title": pr.Title, "draft": pr.Draft, "by": pr.By}
+	set := func(r *Run) (bool, error) {
+		if r.Repo == nil {
+			return false, errors.New("the run has no repository")
+		}
+		old := r.Repo.PullRequest
+		fresh := old == nil || old.Number != pr.Number
+		p := pr
+		if !fresh {
+			p.Opened, p.By = old.Opened, old.By
+		}
+		r.Repo.PullRequest = &p
+		return fresh, nil
+	}
+	if sb := m.live[runID]; sb != nil {
+		sb.mu.Lock()
+		defer sb.mu.Unlock()
+		fresh, err := set(sb.run)
+		if err != nil {
+			return Run{}, err
+		}
+		if fresh {
+			sb.record(event.New(event.PullRequestOpened, data))
+		}
+		return sb.run.copy(), m.Store.Save(sb.run)
+	}
+	run, err := m.Store.Load(runID)
+	if err != nil {
+		return Run{}, err
+	}
+	fresh, err := set(run)
+	if err != nil {
+		return Run{}, err
+	}
+	if err := m.Store.Save(run); err != nil {
+		return Run{}, err
+	}
+	if !fresh {
+		return run.copy(), nil
+	}
+	// No sandbox writes the log now, and none starts while m.mu is held.
+	return run.copy(), m.Store.appendEvent(runID, event.New(event.PullRequestOpened, data))
+}
+
+// appendEvent adds an event to the log of a run that has no sandbox.
+func (s Store) appendEvent(id string, e event.Event) error {
+	e.Seq, e.Run = s.eventCount(id), id
+	b, _ := json.Marshal(e)
+	f, err := os.OpenFile(s.EventsPath(id), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(append(b, '\n'))
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	s.changed(id)
+	return err
+}

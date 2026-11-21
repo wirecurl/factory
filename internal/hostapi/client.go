@@ -16,6 +16,7 @@ import (
 
 	"factory/internal/event"
 	"factory/internal/host"
+	"factory/internal/repo"
 )
 
 // Client calls one host. Errors that mean something keep their sentinel:
@@ -142,6 +143,18 @@ func (c *Client) Sleep(ctx context.Context, id, reason string) error {
 func (c *Client) Inspect(ctx context.Context, id string, args ...string) ([]byte, error) {
 	var out []byte
 	return out, c.do(ctx, "POST", runPath(id, "/inspect"), args, &out)
+}
+
+// Git commits or pushes in the run's live sandbox.
+func (c *Client) Git(ctx context.Context, id string, req GitRequest) (repo.Result, error) {
+	var res repo.Result
+	return res, c.do(ctx, "POST", runPath(id, "/git"), req, &res)
+}
+
+// SetPullRequest records the pull request opened from the run's branch.
+func (c *Client) SetPullRequest(ctx context.Context, id string, pr host.PullRequest) (host.Run, error) {
+	var run host.Run
+	return run, c.do(ctx, "PUT", runPath(id, "/pull-request"), pr, &run)
 }
 
 func (c *Client) GC(ctx context.Context, dryRun bool) ([]host.Action, error) {

@@ -22,6 +22,16 @@ Every run has an event log: one JSON object per event, in order, never changed a
 | `agent.commands` | The agent's slash commands. | `commands` |
 | `preview.ports` | Ports listening in the sandbox changed. | `ports`: `port`, `url` |
 
+## Repository
+
+| Type | When | Data |
+|---|---|---|
+| `git.cloned` | The first sandbox cloned the run's repository. | `base`, `branch`, `commit` |
+| `git.committed` | A person committed from Factory. | `by`, `message`, `head`, `branch` |
+| `git.pushed` | A person pushed from Factory. | `by`, `head`, `branch` |
+| `git.failed` | Cloning, committing or pushing failed. | `op` (`clone`, `commit`, `push`), `message`, `by` |
+| `pull_request.opened` | A pull request was opened from the branch, or an open one taken up. | `number`, `url`, `title`, `draft`, `by` |
+
 ## Turns and messages
 
 | Type | When | Data |

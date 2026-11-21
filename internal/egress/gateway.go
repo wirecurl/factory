@@ -81,9 +81,33 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.tunnel(w, r, run)
 	case r.URL.IsAbs() && !self(r):
 		g.forward(w, r)
+	case strings.HasPrefix(r.URL.Path, "/git/"):
+		g.git(w, r, run)
 	default:
 		g.api(w, r, run)
 	}
+}
+
+// git passes Git's requests on to the server, which adds the token for the
+// run's repository. The path starts with the Git host: /git/github.com/...
+func (g *Gateway) git(w http.ResponseWriter, r *http.Request, run string) {
+	target, _ := url.Parse(serverURL)
+	rp := &httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			pr.SetURL(target)
+			pr.Out.URL.Path = PathGit + strings.TrimPrefix(pr.In.URL.Path, "/git/")
+			pr.Out.URL.RawPath = ""
+			pr.Out.Header.Del("Authorization")
+			pr.Out.Header.Set(HeaderRun, run)
+		},
+		Transport:     g.Link,
+		FlushInterval: -1,
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			g.failed.Add(1)
+			plain(w, http.StatusBadGateway, "Factory: the server cannot be reached from this host: "+err.Error())
+		},
+	}
+	rp.ServeHTTP(w, r)
 }
 
 // self reports whether a proxy request is addressed to the gateway itself,

@@ -37,6 +37,7 @@ export default defineConfig({
         items: [
           { text: "Runs and conversations", link: "/use/runs" },
           { text: "Workspace: changes, files, preview", link: "/use/workspace" },
+          { text: "Git and GitHub", link: "/use/git" },
           { text: "Agent profiles", link: "/use/profiles" },
           { text: "Skills and helpers", link: "/use/skills" },
           { text: "Roles and the advisor", link: "/use/roles" },

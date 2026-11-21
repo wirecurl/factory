@@ -12,6 +12,7 @@ These pages build into the documentation website (`make docs`), and read as they
 
 - [Runs and conversations](use/runs.md)
 - [Workspace: changes, files, preview](use/workspace.md)
+- [Git and GitHub](use/git.md)
 - [Agent profiles](use/profiles.md)
 - [Skills and helpers](use/skills.md)
 - [Roles and the advisor](use/roles.md)

@@ -15,6 +15,7 @@ What Factory protects, and how.
 - A sandbox holds a placeholder. The real secret is added on the server, as the request leaves, and only to requests for the credential's provider.
 - The interface and API never show a secret after it was stored; they show the last four characters.
 - The network log records no headers or bodies.
+- The GitHub token is used the same way: Git in the sandbox talks plain HTTP to the gateway, and the server adds the token only to requests for the run's own repository. A push may update only the run's branch, unless the settings allow any branch; the server reads the ref updates at the start of the push and refuses others before anything reaches GitHub. Pushes to other repositories are refused, and fetches from them go without the token. Agents cannot reach the GitHub API.
 
 ## Network
 

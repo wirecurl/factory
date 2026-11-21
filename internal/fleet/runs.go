@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"sort"
+	"strings"
 
 	"factory/internal/event"
 	"factory/internal/host"
 	"factory/internal/hostapi"
+	"factory/internal/repo"
 )
 
 // Errors of the routing itself.
@@ -102,8 +105,9 @@ func (f *Fleet) advisor(roles map[string]string) *event.Advisor {
 	return f.Advisor(roles["advisor"])
 }
 
-// kit builds a run's managed files; nil leaves the host's as they are.
-func (f *Fleet) kit(profile string) map[string]string {
+// kit builds a run's managed files; nil leaves the host's as they are. A
+// run with a repository gets told how to work with it.
+func (f *Fleet) kit(profile string, r *host.Repo) map[string]string {
 	if f.Kit == nil {
 		return nil
 	}
@@ -111,7 +115,32 @@ func (f *Fleet) kit(profile string) map[string]string {
 	if k == nil {
 		k = map[string]string{}
 	}
+	if r != nil {
+		k = maps.Clone(k)
+		text := k["CLAUDE.md"]
+		if text != "" {
+			text += "\n\n"
+		}
+		k["CLAUDE.md"] = text + repoInstructions(r)
+	}
 	return k
+}
+
+// repoInstructions tell the agent about its repository and branch.
+func repoInstructions(r *host.Repo) string {
+	base := "the repository's default branch"
+	if r.Base != "" {
+		base = r.Base
+	}
+	return fmt.Sprintf(`# Repository
+
+/work is a clone of github.com/%s. You work on the branch %s, made from %s.
+
+- Commit your work in small steps with clear messages.
+- "git push" publishes the branch on GitHub. Only this branch can be pushed; other branches, tags and other repositories are refused.
+- You cannot reach the GitHub API, and you need no token: Factory takes care of access. A person opens the pull request from Factory.
+- When you are done, end with a short summary of what changed and how you checked it. It becomes the pull request's description.
+`, r.Name, r.Branch, base)
 }
 
 // Start begins a new run on a host.
@@ -123,10 +152,13 @@ func (f *Fleet) Start(ctx context.Context, hostID string, req hostapi.TurnReques
 	if req.Credential, req.Env, err = f.lend(req.Credential, ""); err != nil {
 		return host.Run{}, err
 	}
-	req.Kit = f.kit(req.Profile)
-	req.Advisor, req.AdvisorSet = f.advisor(req.Roles), true
 	id := host.NewRunID()
 	req.NewID = id
+	if req.Repo != nil {
+		req.Repo.Branch = strings.ReplaceAll(req.Repo.Branch, "{run}", id)
+	}
+	req.Kit = f.kit(req.Profile, req.Repo)
+	req.Advisor, req.AdvisorSet = f.advisor(req.Roles), true
 	if _, _, err := f.Store.SaveUploads(id, req.Images); err != nil {
 		return host.Run{}, err
 	}
@@ -152,7 +184,7 @@ func (f *Fleet) Send(ctx context.Context, runID string, req hostapi.TurnRequest)
 		return host.Run{}, err
 	}
 	// Profile changes reach the run with its next sandbox.
-	req.Kit = f.kit(run.Profile)
+	req.Kit = f.kit(run.Profile, run.Repo)
 	req.Advisor, req.AdvisorSet = f.advisor(run.Roles), true
 	if _, _, err := f.Store.SaveUploads(runID, req.Images); err != nil {
 		return host.Run{}, err
@@ -209,7 +241,7 @@ func (f *Fleet) Wake(ctx context.Context, runID string) (host.Run, error) {
 	if req.Credential, req.Env, err = f.lend("", run.Credential); err != nil {
 		return host.Run{}, err
 	}
-	req.Kit = f.kit(run.Profile)
+	req.Kit = f.kit(run.Profile, run.Repo)
 	return c.Wake(ctx, runID, req)
 }
 
@@ -230,6 +262,31 @@ func (f *Fleet) Inspect(ctx context.Context, runID string, args ...string) ([]by
 		return nil, err
 	}
 	return c.Inspect(ctx, runID, args...)
+}
+
+// Git commits or pushes in the run's sandbox, waking it when it sleeps.
+func (f *Fleet) Git(ctx context.Context, runID string, req hostapi.GitRequest) (repo.Result, error) {
+	c, _, err := f.hostOf(runID)
+	if err != nil {
+		return repo.Result{}, err
+	}
+	res, err := c.Git(ctx, runID, req)
+	if errors.Is(err, host.ErrAsleep) {
+		if _, err := f.Wake(ctx, runID); err != nil {
+			return repo.Result{}, err
+		}
+		res, err = c.Git(ctx, runID, req)
+	}
+	return res, err
+}
+
+// SetPullRequest records the pull request of a run's branch.
+func (f *Fleet) SetPullRequest(ctx context.Context, runID string, pr host.PullRequest) (host.Run, error) {
+	c, _, err := f.hostOf(runID)
+	if err != nil {
+		return host.Run{}, err
+	}
+	return c.SetPullRequest(ctx, runID, pr)
 }
 
 // DialPort connects to a port in the sandbox of the run with this preview

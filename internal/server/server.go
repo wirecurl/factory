@@ -83,8 +83,11 @@ type Server struct {
 	Images *images.Server
 	// Hooks tells other systems about runs.
 	Hooks *hooks.Store
+	// GitHubAPI overrides GitHub's API address, for tests.
+	GitHubAPI string
 
 	mux *http.ServeMux
+	git gitState
 }
 
 // ServerInfo is what the settings page shows about the server's setup that
@@ -163,6 +166,13 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("DELETE /api/library/{id}", s.removeLibraryEntry)
 		mux.HandleFunc("PUT /api/library/roles/{role}", s.putRoleText)
 	}
+	mux.HandleFunc("GET /api/git", s.getGit)
+	mux.HandleFunc("PUT /api/git", s.putGit)
+	mux.HandleFunc("GET /api/git/repos", s.listRepos)
+	mux.HandleFunc("GET /api/runs/{id}/git", s.runGit)
+	mux.HandleFunc("POST /api/runs/{id}/git/commit", s.gitOp("commit"))
+	mux.HandleFunc("POST /api/runs/{id}/git/push", s.gitOp("push"))
+	mux.HandleFunc("POST /api/runs/{id}/pull-request", s.openPull)
 	mux.HandleFunc("GET /api/egress", s.getEgress)
 	mux.HandleFunc("PUT /api/egress/policy", s.putEgressPolicy)
 	mux.HandleFunc("POST /mcp", s.mcp)
@@ -238,6 +248,10 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		Roles map[string]string `json:"roles"`
 		// Source, for a new run, says where it came from, such as a ticket.
 		Source *host.Source `json:"source"`
+		// Repo, for a new run, is a GitHub repository to work in (owner/name
+		// or its address), Base the branch to start from.
+		Repo string `json:"repo"`
+		Base string `json:"base"`
 	}
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, (maxImages*maxImageBytes*4/3)+(1<<20))).Decode(&body)
 	var tooLarge *http.MaxBytesError
@@ -273,6 +287,12 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 	if id == "" && body.Owner == "" {
 		fail(w, http.StatusBadRequest, "a new run needs an owner: the person who triggers it")
 		return
+	}
+	if id == "" && strings.TrimSpace(body.Repo) != "" {
+		if req.Repo, err = s.newRepo(r.Context(), body.Repo, body.Base); err != nil {
+			fail(w, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 	if id == "" && s.Profiles != nil {
 		p, err := s.Profiles.Pick(body.Profile, profile.Worker)

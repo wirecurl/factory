@@ -50,6 +50,15 @@ func (e *Egress) dockerArgs(runEnv map[string]string) []string {
 		// Telemetry and update checks would only be refused at the exit.
 		"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
 	}
+	// Git reaches GitHub through the gateway, by plain HTTP to it; the
+	// server adds the token for the run's repository on the way out.
+	git := proxy + "/git/github.com/"
+	env["GIT_TERMINAL_PROMPT"] = "0"
+	env["GIT_CONFIG_COUNT"] = "3"
+	for i, from := range []string{"https://github.com/", "git@github.com:", "ssh://git@github.com/"} {
+		env[fmt.Sprintf("GIT_CONFIG_KEY_%d", i)] = "url." + git + ".insteadOf"
+		env[fmt.Sprintf("GIT_CONFIG_VALUE_%d", i)] = from
+	}
 	maps.Copy(env, runEnv)
 	args := []string{"--network", e.Network}
 	keys := make([]string, 0, len(env))

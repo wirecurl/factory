@@ -11,6 +11,7 @@ package inspect
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +26,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"factory/internal/repo"
 )
 
 const (
@@ -334,7 +337,7 @@ func parseStats(numstat, status []byte) []FileStat {
 	return files
 }
 
-// Main is "factory inspect <tree|file PATH|diff|baseline>". It prints JSON on
+// Main is "factory inspect <tree|file PATH|diff|git BASE|baseline>". It prints JSON on
 // success and a message on failure.
 func Main(args []string, stdout io.Writer) error {
 	root := envOr("FACTORY_WORK", "/work")
@@ -354,6 +357,12 @@ func Main(args []string, stdout io.Writer) error {
 		v, err = ReadFile(root, args[1])
 	case "diff":
 		v, err = DiffBaseline(root, Baseline(home))
+	case "git":
+		base := ""
+		if len(args) > 1 {
+			base = args[1]
+		}
+		v, err = repo.Read(context.Background(), root, base)
 	case "baseline":
 		var took bool
 		took, err = EnsureBaseline(root, Baseline(home))

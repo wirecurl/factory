@@ -26,6 +26,7 @@ type env struct {
 	central   host.Store
 	hostStore host.Store
 	fleet     *fleet.Fleet
+	srv       *Server
 }
 
 func newEnv(t *testing.T) *env {
@@ -67,7 +68,7 @@ func newEnv(t *testing.T) *env {
 		}
 		time.Sleep(50 * time.Millisecond)
 	})
-	e := &env{ts: ts, central: central, hostStore: hostStore, fleet: fl}
+	e := &env{ts: ts, central: central, hostStore: hostStore, fleet: fl, srv: srv}
 	e.waitFor(t, "the host is mirrored", func() bool {
 		hs := fl.Hosts()
 		return len(hs) == 1 && hs[0].Sync.State == "live"

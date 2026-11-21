@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react"
 import { toast } from "sonner"
 import { Link } from "wouter"
-import { CaretDownIcon, SidebarSimpleIcon } from "@phosphor-icons/react"
+import { CaretDownIcon, SidebarSimpleIcon, TicketIcon } from "@phosphor-icons/react"
 
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -13,11 +13,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useHosts } from "@/hooks/use-hosts"
 import { columns, useLayout, workspaceBounds } from "@/hooks/use-layout"
 import { useNow, useOwner, usePolled, useRun, useRunView } from "@/hooks/use-run"
-import { api, type Catalog, type ConfigOption, type HostView, type Run } from "@/lib/api"
+import { api, type Catalog, type ConfigOption, type HostView, type Run, type RunSource } from "@/lib/api"
 import { agentShortName, isolationLabel, viewState, type ViewState } from "@/lib/states"
 import { cn } from "@/lib/utils"
 
 import { Facts } from "./bits"
+import { PullRequestChip, RepoChip } from "./branch"
 import { Chat } from "./chat"
 import { Composer } from "./composer"
 import { countdown, parseDuration, runTitle, until } from "./format"
@@ -51,6 +52,19 @@ const statePill: Record<ViewState, string> = {
   failed: "Failed",
   interrupted: "Interrupted",
   expired: "Expired",
+}
+
+// SourceChip names the system and item a run came from, e.g. a ticket.
+function SourceChip({ source }: { source: RunSource }) {
+  const text = [source.name, source.ref].filter(Boolean).join(" ")
+  const cls = "inline-flex h-6 min-w-0 items-center gap-1.5 rounded-full bg-muted px-2.5 font-medium text-muted-foreground text-xs"
+  return source.url ? (
+    <a href={source.url} target="_blank" rel="noreferrer" className={cn(cls, "hover:text-foreground")} title={`Started from ${text}`}>
+      <TicketIcon weight="bold" className="size-3.5 shrink-0" /><span className="truncate">{text}</span>
+    </a>
+  ) : (
+    <span className={cls} title={`Started from ${text}`}><TicketIcon weight="bold" className="size-3.5 shrink-0" /><span className="truncate">{text}</span></span>
+  )
 }
 
 // sleepsAt is when an idle sandbox goes to sleep, if it will.
@@ -244,6 +258,9 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
           </span>
         )}
         {run?.owner && <span className="truncate text-muted-foreground text-sm">{run.owner}</span>}
+        {run?.repo && <RepoChip repo={run.repo} />}
+        {run?.repo?.pullRequest && <PullRequestChip pr={run.repo.pullRequest} />}
+        {run?.source && <SourceChip source={run.source} />}
         <span className="flex-1" />
         {run && <SandboxButton run={run} host={host} onChange={refresh} />}
         <Button
@@ -307,7 +324,8 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
             }}
             onReset={() => set({ workspace: undefined })}
           />
-          <Workspace run={id} view={view} tabs={tabs} width={wsPx} onCollapse={() => set({ workspaceOpen: false })} />
+          <Workspace run={id} view={view} tabs={tabs} width={wsPx} onCollapse={() => set({ workspaceOpen: false })}
+            repo={run?.repo} title={title} busy={busy} owner={owner} />
         </div>
       </div>
     </div>

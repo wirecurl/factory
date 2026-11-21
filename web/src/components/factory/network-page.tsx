@@ -13,7 +13,7 @@ import { Empty, ListCard, Page, PageHeader, Row, RowText, Segmented, SectionLabe
 import { bytes, clock, runTitle } from "./format"
 import { BackToSettings } from "./settings-page"
 
-type Filter = "all" | "denied" | "api"
+type Filter = "all" | "denied" | "api" | "git"
 
 function hostOf(target: string): string {
   const i = target.lastIndexOf(":")
@@ -60,7 +60,7 @@ export function NetworkPage() {
   const titles = useMemo(() => new Map((runs ?? []).map((r) => [r.id, runTitle(r)])), [runs])
   const hosts = new Map((snapshot?.hosts ?? []).map((h) => [h.id, h.name]))
   const entries = (data?.entries ?? []).filter((e) =>
-    filter === "all" ? true : filter === "denied" ? e.decision === "denied" || e.decision === "failed" : e.kind === "api",
+    filter === "all" ? true : filter === "denied" ? e.decision === "denied" || e.decision === "failed" : e.kind === filter,
   )
   const t = data?.totals
   const gateways = (snapshot?.hosts ?? []).filter((h) => !h.removed && h.info?.egress)
@@ -143,7 +143,7 @@ export function NetworkPage() {
           label="Show"
           value={filter}
           onChange={setFilter}
-          options={[{ value: "all", label: "All" }, { value: "denied", label: "Refused and failed" }, { value: "api", label: "Model requests" }]}
+          options={[{ value: "all", label: "All" }, { value: "denied", label: "Refused and failed" }, { value: "api", label: "Model requests" }, { value: "git", label: "Git" }]}
           className="self-start"
         />
         <ListCard className="max-h-[36rem] overflow-y-auto">

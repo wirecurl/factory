@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"factory/internal/egress"
+	"factory/internal/repo"
 )
 
 // Config is the part of the server's setup that can change while it runs,
@@ -31,7 +32,46 @@ type Config struct {
 	Egress egress.Policy `json:"egress"`
 	// Web is Factory's own HTTPS.
 	Web WebConfig `json:"web"`
+	// Git is how runs work with GitHub.
+	Git GitConfig `json:"git"`
 }
+
+// GitConfig is how runs work with GitHub repositories.
+type GitConfig struct {
+	// Credential is the vault's GitHub token: Git requests for a run's
+	// repository and pull requests use it.
+	Credential string `json:"credential,omitempty"`
+	// Login, UserID and UserName are the token's GitHub account, as of
+	// when it was added.
+	Login    string `json:"login,omitempty"`
+	UserID   int64  `json:"userId,omitempty"`
+	UserName string `json:"userName,omitempty"`
+	// AuthorName and AuthorEmail are who runs commit as; empty uses the
+	// token's account and its no-reply address.
+	AuthorName  string `json:"authorName,omitempty"`
+	AuthorEmail string `json:"authorEmail,omitempty"`
+	// BranchPrefix starts the name of every run's branch; the run's id
+	// follows. Empty means DefaultBranchPrefix.
+	BranchPrefix string `json:"branchPrefix"`
+	// AnyBranch lets agents push to any branch of their run's repository,
+	// not only the run's own.
+	AnyBranch bool `json:"anyBranch,omitempty"`
+	// Ready opens pull requests ready for review; otherwise they start as
+	// drafts, unless asked otherwise.
+	Ready bool `json:"ready,omitempty"`
+}
+
+// Branch is the name of a run's branch.
+func (g GitConfig) Branch(runID string) string {
+	p := g.BranchPrefix
+	if p == "" {
+		p = DefaultBranchPrefix
+	}
+	return p + runID
+}
+
+// DefaultBranchPrefix is what run branches start with on a new server.
+const DefaultBranchPrefix = "factory/"
 
 // WebConfig is Factory's own HTTPS: certificates from Let's Encrypt, served on
 // ports 443 and 80, for the interface's domain and for the previews.
@@ -76,6 +116,15 @@ func (c Config) validate() error {
 	}
 	if c.Web.Email != "" && !strings.Contains(c.Web.Email, "@") {
 		return fmt.Errorf("email: %q is not an address", c.Web.Email)
+	}
+	if p := c.Git.BranchPrefix; p != "" && !repo.ValidBranch(p+"x") {
+		return fmt.Errorf("branch prefix: %q cannot start a branch name", p)
+	}
+	if c.Git.AuthorEmail != "" && !strings.Contains(c.Git.AuthorEmail, "@") {
+		return fmt.Errorf("commit email: %q is not an address", c.Git.AuthorEmail)
+	}
+	if (c.Git.AuthorName == "") != (c.Git.AuthorEmail == "") {
+		return errors.New("commit author: give both a name and an address, or neither")
 	}
 	return c.Egress.Validate()
 }

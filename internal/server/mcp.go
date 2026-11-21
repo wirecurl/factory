@@ -65,6 +65,8 @@ var mcpTools = []mcpTool{
 			"profile": str("Agent profile id; the default worker profile when left out. list_profiles shows them."),
 			"advisor": map[string]any{"type": "boolean", "description": "Let the default advisor review each turn. Left out: the server's setting."},
 			"source":  obj(map[string]any{"name": str("System the task comes from, e.g. a ticket tracker"), "ref": str("Its item, e.g. OP-037"), "url": str("Link to the item")}),
+			"repo":    str("GitHub repository to work in, as owner/name. The agent works on a branch of its own; open_pull_request makes a pull request from it."),
+			"base":    str("Branch to start from; the repository's default branch when left out."),
 		}, "prompt")},
 	{Name: "list_runs", Title: "List runs", Annotations: readOnly,
 		Description: "List recent runs with their state: running, waiting (for a person), idle (done for now), failed.",
@@ -92,6 +94,12 @@ var mcpTools = []mcpTool{
 	{Name: "get_changes", Title: "Get the changes", Annotations: readOnly,
 		Description: "The files the run changed, with a unified diff (cut at about 40,000 characters).",
 		InputSchema: obj(map[string]any{"run": str("Run id")}, "run")},
+	{Name: "open_pull_request", Title: "Open a pull request",
+		Description: "Push the run's branch and open a pull request from it on GitHub, or return the one that is open. Commit first: uncommitted changes are not part of it (ask the agent to commit). Title and body default to the run's title and the agent's last summary.",
+		InputSchema: obj(map[string]any{
+			"run": str("Run id"), "title": str("Title of the pull request"), "body": str("Its description, in Markdown"),
+			"draft": map[string]any{"type": "boolean", "description": "Open it as a draft. Left out: the server's setting."},
+		}, "run")},
 	{Name: "list_profiles", Title: "List agent profiles", Annotations: readOnly,
 		Description: "The agent profiles start_run can use: builder, designer, reviewer and others, with what each is for.",
 		InputSchema: obj(map[string]any{})},
@@ -156,7 +164,7 @@ func (s *Server) mcpCall(r *http.Request, req rpcRequest) (any, *rpcError) {
 			"serverInfo":      map[string]any{"name": "factory", "title": "Factory", "version": s.Info.Version},
 			"instructions": "Factory runs coding agents in sandboxes on its own machines. Start a run with a complete task, " +
 				"then wait_for_run. When a run is waiting, get_run shows the open request; answer it with answer_request. " +
-				"Results stay in the run's sandbox; get_changes shows the diff.",
+				"Results stay in the run's sandbox; get_changes shows the diff. A run started with a GitHub repository works on a branch of its own; open_pull_request makes a pull request from it.",
 		}, nil
 	case "ping":
 		return map[string]any{}, nil
@@ -237,6 +245,11 @@ func (s *Server) mcpTool(r *http.Request, name string, args json.RawMessage) (st
 		Answers map[string]any    `json:"answers"`
 		Decline bool              `json:"decline"`
 		Config  map[string]string `json:"config"`
+		Repo    string            `json:"repo"`
+		Base    string            `json:"base"`
+		Title   string            `json:"title"`
+		Body    string            `json:"body"`
+		Draft   *bool             `json:"draft"`
 	}
 	if len(args) > 0 && json.Unmarshal(args, &a) != nil {
 		return "", fmt.Errorf("the arguments are not an object")
@@ -248,7 +261,7 @@ func (s *Server) mcpTool(r *http.Request, name string, args json.RawMessage) (st
 		if u, ok := UserFrom(r.Context()); ok {
 			owner = u.Name
 		}
-		body := map[string]any{"prompt": a.Prompt, "owner": owner, "profile": a.Profile, "source": a.Source}
+		body := map[string]any{"prompt": a.Prompt, "owner": owner, "profile": a.Profile, "source": a.Source, "repo": a.Repo, "base": a.Base}
 		if a.Advisor != nil {
 			if *a.Advisor {
 				id := ""
@@ -331,6 +344,14 @@ func (s *Server) mcpTool(r *http.Request, name string, args json.RawMessage) (st
 			return "", err
 		}
 		return "Stopped.", nil
+	case "open_pull_request":
+		b, err := s.inner(r, "POST", run+"/pull-request", map[string]any{"title": a.Title, "body": a.Body, "draft": a.Draft})
+		if err != nil {
+			return "", err
+		}
+		var pr host.PullRequest
+		_ = json.Unmarshal(b, &pr)
+		return fmt.Sprintf("Pull request #%d is %s: %s", pr.Number, pr.State, pr.URL), nil
 	case "get_changes":
 		b, err := s.inner(r, "GET", run+"/diff", nil)
 		if err != nil {
@@ -415,6 +436,9 @@ func (s *Server) runSummary(id string) (string, error) {
 		return "", fmt.Errorf("no such run")
 	}
 	out := map[string]any{"id": x.ID, "title": x.Title, "state": x.State, "owner": x.Owner, "turns": x.Turns, "source": x.Source}
+	if x.Repo != nil {
+		out["repo"] = map[string]any{"name": x.Repo.Name, "base": x.Repo.Base, "branch": x.Repo.Branch, "pullRequest": x.Repo.PullRequest}
+	}
 	f, err := os.Open(s.Store.EventsPath(id))
 	if err == nil {
 		defer f.Close()

@@ -13,12 +13,13 @@ claude mcp add --transport http factory https://factory.example.com/mcp \
 
 | Tool | Does |
 |---|---|
-| `start_run` | Starts an agent on a task. Optional: `profile`, `advisor` (true or false), `source` (name, ref, url of the ticket it comes from). Returns the run id at once. |
+| `start_run` | Starts an agent on a task. Optional: `profile`, `advisor` (true or false), `source` (name, ref, url of the ticket it comes from), `repo` (a GitHub repository, `owner/name`) and `base` (the branch to start from). Returns the run id at once. |
 | `wait_for_run` | Waits until the run is done, waits for an answer, or failed, at most `timeout` seconds (up to 300). |
 | `get_run` | State, the agent's last message, open requests, the advisor's last notes, the failure if any. |
 | `answer_request` | Answers a permission (`option`) or a question (`answers`, or `decline`). |
 | `send_message` | Sends a follow-up; it joins the work if the agent is busy. |
 | `get_changes` | The changed files and a unified diff. |
+| `open_pull_request` | Pushes the run's branch and opens a pull request from it, or returns the open one. Optional: `title`, `body`, `draft`. |
 | `list_runs`, `list_profiles`, `cancel_run` | As named. |
 
 A key acts as the person who made it: runs started through it carry their name.
@@ -49,6 +50,8 @@ A webhook is a URL and the events it wants:
 | `turn.completed` | A turn ends |
 | `turn.failed` | A turn fails |
 | `advisor.notes` | The advisor has notes on a turn |
+| `git.pushed` | The run's branch was pushed from Factory |
+| `pull_request.opened` | A pull request was opened from the run's branch |
 
 Each delivery is a `POST` with a JSON body:
 
@@ -58,7 +61,9 @@ Each delivery is a `POST` with a JSON body:
   "event": "turn.completed",
   "time": "2026-11-21T08:00:00Z",
   "run": {"id": "…", "title": "…", "state": "idle", "owner": "Ada", "turns": 2,
-          "source": {"name": "Projektstatus", "ref": "OP-037"}, "url": "https://factory.example.com/runs/…"},
+          "source": {"name": "Projektstatus", "ref": "OP-037"}, "url": "https://factory.example.com/runs/…",
+          "repo": {"name": "acme/shop", "base": "main", "branch": "factory/…",
+                   "pullRequest": {"number": 7, "url": "https://github.com/acme/shop/pull/7", "state": "open"}}},
   "data": { "…": "the event's own data" }
 }
 ```
@@ -71,6 +76,6 @@ and these headers:
 
 The secret is shown once, when the webhook is made. Check the signature before trusting a delivery. Deliveries go to public addresses only, never to the server's own network; a failed one is tried again after 5 seconds, 30 seconds and 2 minutes, unless the receiver refused it with a 4xx status. The page lists recent deliveries with their status, and **Send a test** sends a `ping`.
 
-## Not yet
+## From ticket to pull request
 
-Pull requests from runs need the Git connection, which comes next: until then the work stays in the run's sandbox, and `get_changes` hands out the diff.
+A ticket system that starts runs with a `repo` gets the whole way back: `run.waiting` when the agent needs an answer, `turn.completed` when it is done, then `open_pull_request` (or `POST /api/runs/{id}/pull-request`) and `pull_request.opened` with the pull request's address, which it can put on the ticket. See [Git and GitHub](git.md).

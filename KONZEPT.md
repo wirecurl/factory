@@ -421,8 +421,17 @@ Arbeitsstand, Zugangsdaten, Events, Vorschau und MCP-Anbindung in einem Stück.
    Host selbst.
 7. **Nach außen (steht, 2026-11-21):** MCP-Server unter `/mcp` (Läufe starten, abwarten, Anfragen beantworten,
    Änderungen lesen), API-Schlüssel, Webhooks mit HMAC-Signatur, Wiederholungen und Zustellprotokoll, Herkunft
-   (`source`) am Lauf für Tickets. Offen: PR zurück an das Ticket, braucht die Git-Anbindung.
-8. **Mehrere Personen, Git-Anbindung, Sicherung des Arbeitsstands, Härten.**
+   (`source`) am Lauf für Tickets. Seit der Git-Anbindung (Schritt 8) auch der PR zurück an das Ticket.
+8. **Git-Anbindung (steht, 2026-11-21):** Ein Lauf kann in einem GitHub-Repo arbeiten. Die Sandbox klont es beim
+   ersten Start und arbeitet auf einem eigenen Branch (`factory/<Lauf>`). Git spricht dabei nur mit dem Gateway des
+   Hosts; die Zentrale setzt das GitHub-Token (fein granuliertes PAT, im Tresor) nur für das Repo des Laufs ein und
+   lässt einen Push nur auf dessen Branch zu, alle anderen Refs, Tags und fremden Repos werden abgewiesen. Fremde
+   öffentliche Repos lassen sich ohne Token holen, wenn die Allowlist `github.com` erlaubt. In der Oberfläche:
+   Repo-Auswahl beim Start, Tab „Branch“ mit Commits, Uncommittetem, Commit, Push und PR; der PR bekommt die letzte
+   Zusammenfassung des Agenten und einen Verweis auf Lauf und Ticket. Auch über API, MCP (`open_pull_request`) und
+   Webhooks (`git.pushed`, `pull_request.opened`). Offen: GitHub App statt PAT (kurzlebige Tokens je Repo), ein
+   Push des Agenten selbst als Event, und vor dem Löschen eines Arbeitsstands nicht gepushte Commits sichern.
+9. **Mehrere Personen, Sicherung des Arbeitsstands, Härten.**
 
 ## 12. Offene Fragen
 

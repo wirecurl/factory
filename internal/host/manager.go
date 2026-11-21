@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"factory/internal/event"
+	"factory/internal/repo"
 )
 
 type TurnOptions struct {
@@ -62,6 +63,9 @@ type TurnOptions struct {
 	FromAdvisor bool
 	// Source, for a new run, is where it came from.
 	Source *Source
+	// Repo, for a new run, is the repository to clone and the branch to
+	// work on.
+	Repo *Repo
 }
 
 // Manager owns the live sandboxes of this process. A sandbox serves any
@@ -250,7 +254,7 @@ func (m *Manager) acquire(ctx context.Context, o TurnOptions) (*sandbox, error) 
 				return nil, fmt.Errorf("run %s exists already", id)
 			}
 			run = &Run{
-				ID: id, Owner: o.Owner, Image: o.Image, Runtime: o.Runtime, Keep: m.settings().Keep, Source: o.Source,
+				ID: id, Owner: o.Owner, Image: o.Image, Runtime: o.Runtime, Keep: m.settings().Keep, Source: o.Source, Repo: o.Repo.clone(),
 				WorkVolume: "factory-" + id + "-work", HomeVolume: "factory-" + id + "-home",
 				Created: time.Now().UTC(),
 			}
@@ -661,6 +665,7 @@ func (m *Manager) startSandbox(run *Run, o TurnOptions, created bool) (*sandbox,
 	} else if o.Credentials != "" {
 		args = append(args, "--env-file", o.Credentials)
 	}
+	args = append(args, authorArgs(run.Repo)...)
 	args = append(args, run.Image, "/factory/factory", "runner")
 
 	cmd := exec.Command("docker", args...)
@@ -687,7 +692,11 @@ func (m *Manager) startSandbox(run *Run, o TurnOptions, created bool) (*sandbox,
 		started["kit"] = kitSummary(run.Kit)
 	}
 	sb.record(event.New(event.SandboxStarted, started))
-	sb.send(event.Command{Type: "start", SessionID: run.SessionID, Cwd: "/work", Config: run.Config, ForwardKey: sb.fwdKey})
+	start := event.Command{Type: "start", SessionID: run.SessionID, Cwd: "/work", Config: run.Config, ForwardKey: sb.fwdKey}
+	if run.Repo != nil {
+		start.Repo = &repo.Spec{URL: repo.URL(run.Repo.Name), Base: run.Repo.Base, Branch: run.Repo.Branch}
+	}
+	sb.send(start)
 	sb.lifeTimer = time.AfterFunc(lifetime, func() {
 		sb.kill(fmt.Sprintf("sandbox reached its maximum lifetime of %s", Duration(lifetime)))
 	})
@@ -808,6 +817,26 @@ func (sb *sandbox) handle(e event.Event) {
 		save = true
 	case event.PreviewPorts:
 		e.Data = sb.withURLs(e.Data)
+	case event.GitCloned:
+		var d repo.Cloned
+		_ = json.Unmarshal(e.Data, &d)
+		if r := sb.run.Repo; r != nil {
+			if r.Base == "" {
+				r.Base = d.Base
+			}
+			r.Commit = d.Commit
+			save = true
+		}
+	case event.GitFailed:
+		var d struct {
+			Op      string `json:"op"`
+			Message string `json:"message"`
+		}
+		_ = json.Unmarshal(e.Data, &d)
+		if d.Op == "clone" && sb.stopReason == "" && sb.run.Repo != nil {
+			// The runner ends after this; its turns fail for this reason.
+			sb.stopReason = fmt.Sprintf("cannot clone %s: %s", sb.run.Repo.Name, d.Message)
+		}
 	case event.AdvisorNotes, event.AdvisorFailed:
 		sb.record(e)
 		sb.adviseDoneLocked(e)

@@ -82,6 +82,8 @@ export interface RunView {
   configError?: string
   // when each open turn started, and the session cost at that moment
   turnStarts: Record<number, { time: string; cost?: number }>
+  // counts the run's Git events, so views of the branch know to reload
+  gitChanges: number
 }
 
 export const emptyView: RunView = {
@@ -96,6 +98,7 @@ export const emptyView: RunView = {
   steering: false,
   completedTurns: 0,
   turnStarts: {},
+  gitChanges: 0,
 }
 
 function replaceAt<T>(list: T[], i: number, item: T): T[] {
@@ -279,6 +282,26 @@ function step(prev: RunView, e: FactoryEvent): RunView {
       break
     case "preview.ports":
       v.ports = d.ports ?? []
+      break
+    case "git.cloned":
+      v.gitChanges++
+      notice(`Cloned the repository, on the branch ${d.branch}${d.base ? ` from ${d.base}` : ""}`)
+      break
+    case "git.committed":
+      v.gitChanges++
+      notice(`${d.by ? `${d.by} committed` : "Committed"}: ${String(d.message ?? "").split("\n")[0]}`)
+      break
+    case "git.pushed":
+      v.gitChanges++
+      notice(`${d.by ? `${d.by} pushed` : "Pushed"} ${d.branch ?? "the branch"} to GitHub`)
+      break
+    case "git.failed":
+      v.gitChanges++
+      notice(`${d.op === "clone" ? "Cloning" : d.op === "commit" ? "Committing" : "Pushing"} failed: ${d.message}`, "error")
+      break
+    case "pull_request.opened":
+      v.gitChanges++
+      notice(`${d.by ? `${d.by} opened` : "Opened"} pull request #${d.number}${d.draft ? " as a draft" : ""}: ${d.title}`)
       break
     case "agent.commands":
       v.commands = d.commands ?? []
