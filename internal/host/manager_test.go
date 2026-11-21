@@ -497,6 +497,64 @@ func TestPortsArePublishedUnderTheRunsKey(t *testing.T) {
 	}
 }
 
+// An advisor session that fills up is handed over: the next review starts a
+// fresh session that gets a briefing of the run so far.
+func TestAdvisorStartsAFreshSessionWhenFull(t *testing.T) {
+	m, _ := newTestManager(t, awake(DefaultSettings()))
+	o := newRun("ada")
+	o.Advisor, o.SetAdvisor = &event.Advisor{Profile: "p1", Name: "Advisor"}, true
+	run, err := prompt(t, m, o, "please fill up the context")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitForEvents(t, m, run.ID, event.AdvisorNotes, 1)
+	stored, _ := m.Store.Load(run.ID)
+	if stored.AdvisorSession != "" || stored.AdvisorTokens != 0 {
+		t.Fatalf("the full session was kept: %+v", stored)
+	}
+	if _, err := prompt(t, m, TurnOptions{RunID: run.ID}, "next"); err != nil {
+		t.Fatal(err)
+	}
+	evs := waitForEvents(t, m, run.ID, event.AdvisorNotes, 2)
+	var handed, second map[string]any
+	for _, e := range evs {
+		switch e.Type {
+		case event.ContextHandedOver:
+			if handed == nil {
+				_ = json.Unmarshal(e.Data, &handed)
+			}
+		case event.AdvisorNotes:
+			second = nil
+			_ = json.Unmarshal(e.Data, &second)
+		}
+	}
+	if handed["role"] != "advisor" || handed["session"] != "advisor-1" || !strings.Contains(handed["reason"].(string), "60%") {
+		t.Fatalf("handover = %v", handed)
+	}
+	text, _ := second["text"].(string)
+	if second["sessionId"] != "advisor-2" || !strings.Contains(text, "You are joining a run that is under way") ||
+		!strings.Contains(text, "The task, as the person first wrote it\nplease fill up the context") {
+		t.Fatalf("the fresh session got %v", second)
+	}
+}
+
+func TestAdvisorFull(t *testing.T) {
+	for _, c := range []struct {
+		usage    string
+		estimate int
+		full     bool
+	}{
+		{`{"used":400000,"size":1000000}`, advisorBudget, false}, // the report wins over the estimate
+		{`{"used":500000,"size":1000000}`, 0, true},
+		{``, advisorBudget - 1, false},
+		{`{"used":5}`, advisorBudget, true}, // no window: the estimate decides
+	} {
+		if full, why := advisorFull(json.RawMessage(c.usage), c.estimate); full != c.full || why == "" {
+			t.Errorf("%s with %d estimated: %v (%s)", c.usage, c.estimate, full, why)
+		}
+	}
+}
+
 func TestAdvisorReviewsAndFollowsUpOnce(t *testing.T) {
 	m, _ := newTestManager(t, awake(DefaultSettings()))
 	o := newRun("ada")

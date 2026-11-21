@@ -1,9 +1,12 @@
 package host
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 
@@ -18,12 +21,27 @@ import (
 // gets; older parts are cut.
 const maxTranscript = 60000
 
+// The advisor's session starts over with a briefing once it fills up, so a
+// long run does not grow its context without end. The agent's own report
+// of its context decides; for an agent that reports none, an estimate of
+// what the session was sent does.
+const (
+	advisorFill   = 0.5     // share of the context window
+	advisorBudget = 150_000 // estimated tokens, when the agent reports no window
+	advisorSaid   = 12      // earlier notes a fresh session is told of
+	maxTask       = 4000    // characters of the task in a briefing
+)
+
+// estimateTokens guesses the tokens of a text: about four characters each.
+func estimateTokens(text string) int { return len(text) / 4 }
+
 // advising is the sandbox's part in the advisor's work.
 type advising struct {
 	text     strings.Builder
 	last     string            // kind of the last piece, so streamed text joins up
 	tools    map[string]string // tool id to title
 	busy     bool              // a review is under way
+	plan     []string          // the agent's latest plan, for a briefing
 	followUp map[int]bool      // turns the advisor started
 	base     TurnOptions       // for the turns the advisor starts
 }
@@ -104,8 +122,11 @@ func (sb *sandbox) note(e event.Event) {
 		_ = json.Unmarshal(e.Data, &p)
 		a.last = ""
 		a.section("plan", "The agent's plan")
+		a.plan = a.plan[:0]
 		for _, x := range p.Entries {
-			fmt.Fprintf(&a.text, "- [%s] %s\n", x.Status, x.Content)
+			line := fmt.Sprintf("- [%s] %s", x.Status, x.Content)
+			a.plan = append(a.plan, line)
+			a.text.WriteString(line + "\n")
 		}
 	case event.TurnCompleted, event.TurnFailed:
 		var d struct {
@@ -167,7 +188,94 @@ func (sb *sandbox) maybeAdviseLocked(turn int, stopReason string) {
 	a.busy = true
 	s := *spec
 	s.SessionID = sb.run.AdvisorSession
-	sb.send(event.Command{Type: "advise", Turn: turn, Text: reviewText(turn, text, spec.Strictness), Advisor: &s})
+	prompt := reviewText(turn, text, spec.Strictness)
+	// A fresh session on a run that is under way starts from a briefing:
+	// after a handover, or when the advisor joins later.
+	if s.SessionID == "" && turn > 1 {
+		prompt = sb.briefingLocked() + "\n\n" + prompt
+	}
+	sb.run.AdvisorTokens += estimateTokens(prompt)
+	sb.send(event.Command{Type: "advise", Turn: turn, Text: prompt, Advisor: &s})
+}
+
+// briefingLocked tells a fresh advisor session what it needs from before:
+// the task, the agent's plan, and what it said already.
+func (sb *sandbox) briefingLocked() string {
+	var b strings.Builder
+	b.WriteString("You are joining a run that is under way, in a fresh session. What came before, in brief:\n")
+	if task := firstPrompt(sb.m.Store.EventsPath(sb.run.ID)); task != "" {
+		if len(task) > maxTask {
+			task = task[:maxTask] + "…"
+		}
+		b.WriteString("\n### The task, as the person first wrote it\n" + task + "\n")
+	}
+	if sb.run.Title != "" {
+		b.WriteString("\n### The run's title\n" + sb.run.Title + "\n")
+	}
+	if len(sb.adv.plan) > 0 {
+		b.WriteString("\n### The agent's latest plan\n" + strings.Join(sb.adv.plan, "\n") + "\n")
+	}
+	if len(sb.run.AdvisorSaid) > 0 {
+		b.WriteString("\n### What you said in earlier reviews; do not repeat it\n- " + strings.Join(sb.run.AdvisorSaid, "\n- ") + "\n")
+	}
+	b.WriteString("\nRead the files for the current state of the work.")
+	return b.String()
+}
+
+// firstPrompt is the first message a person sent in a run, from its log.
+func firstPrompt(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	r := bufio.NewReader(f)
+	for {
+		line, err := r.ReadBytes('\n')
+		if bytes.Contains(line, []byte(`"`+event.UserMessage+`"`)) {
+			var e struct {
+				Type string `json:"type"`
+				Data struct {
+					Text    string `json:"text"`
+					Advisor bool   `json:"advisor"`
+				} `json:"data"`
+			}
+			if json.Unmarshal(line, &e) == nil && e.Type == event.UserMessage && !e.Data.Advisor {
+				return strings.TrimSpace(e.Data.Text)
+			}
+		}
+		if err != nil {
+			return ""
+		}
+	}
+}
+
+// handOverLocked ends the advisor's session after a review when it has
+// filled up, so the next review starts a fresh one with a briefing.
+func (sb *sandbox) handOverLocked(n event.Notes) {
+	full, why := advisorFull(n.Usage, sb.run.AdvisorTokens)
+	if !full || sb.run.AdvisorSession == "" {
+		return
+	}
+	sb.recordLocked(event.New(event.ContextHandedOver, map[string]any{
+		"role": "advisor", "session": sb.run.AdvisorSession, "reason": why,
+	}))
+	sb.run.AdvisorSession, sb.run.AdvisorTokens = "", 0
+}
+
+// advisorFull tells whether the advisor's session is full, and why: from
+// the agent's report of its context (usage) where it gives one, else from
+// the estimate of what the session was sent.
+func advisorFull(usage json.RawMessage, estimate int) (bool, string) {
+	var u struct {
+		Used int64 `json:"used"`
+		Size int64 `json:"size"`
+	}
+	_ = json.Unmarshal(usage, &u)
+	if u.Size > 0 {
+		return float64(u.Used) >= advisorFill*float64(u.Size), fmt.Sprintf("its context reached %d%% of the window", u.Used*100/u.Size)
+	}
+	return estimate >= advisorBudget, fmt.Sprintf("it was sent about %d tokens", estimate)
 }
 
 // adviseDoneLocked takes the advisor's notes. Concerns and blockers start
@@ -184,6 +292,13 @@ func (sb *sandbox) adviseDoneLocked(e event.Event) {
 	if n.SessionID != "" && n.SessionID != sb.run.AdvisorSession {
 		sb.run.AdvisorSession = n.SessionID
 	}
+	for _, x := range n.Notes {
+		sb.run.AdvisorSaid = append(sb.run.AdvisorSaid, strings.ToUpper(x.Severity)+": "+x.Text)
+	}
+	if len(sb.run.AdvisorSaid) > advisorSaid {
+		sb.run.AdvisorSaid = sb.run.AdvisorSaid[len(sb.run.AdvisorSaid)-advisorSaid:]
+	}
+	sb.handOverLocked(n)
 	var urgent []string
 	for _, x := range n.Notes {
 		if x.Severity == "nit" || sb.busy() || a.followUp[n.Turn] {

@@ -35,6 +35,7 @@ func fakeRunner() {
 	emit := func(typ string, data any) { _ = out.Encode(event.New(typ, data)) }
 	var hanging []int
 	asked := map[string]int{} // open request to its turn
+	advisorSessions := 0
 	in := bufio.NewScanner(os.Stdin)
 	for in.Scan() {
 		var c event.Command
@@ -108,8 +109,19 @@ func fakeRunner() {
 			if strings.Contains(c.Text, "please object") {
 				notes = append(notes, event.Note{Severity: "concern", Text: "the tests are missing"}, event.Note{Severity: "nit", Text: "name it better"})
 			}
+			// A new session gets a new id; a task that asks for it fills the
+			// advisor's context. The notes' text is the prompt it got.
+			session := c.Advisor.SessionID
+			if session == "" {
+				advisorSessions++
+				session = fmt.Sprintf("advisor-%d", advisorSessions)
+			}
+			var usage json.RawMessage
+			if strings.Contains(c.Text, "fill up") {
+				usage = json.RawMessage(`{"used":600000,"size":1000000}`)
+			}
 			emit(event.AdvisorStarted, map[string]any{"turn": c.Turn})
-			emit(event.AdvisorNotes, event.Notes{Turn: c.Turn, Notes: notes, Advisor: c.Advisor.Name, SessionID: "advisor-1"})
+			emit(event.AdvisorNotes, event.Notes{Turn: c.Turn, Notes: notes, Advisor: c.Advisor.Name, SessionID: session, Usage: usage, Text: c.Text})
 		case "service":
 			emit(event.ServiceStarted, event.Service{Port: c.Port, Command: c.Text, Dir: c.Cwd})
 		case "close":
@@ -314,5 +326,22 @@ func awaitTurn(t *testing.T, done <-chan error) error {
 	case <-time.After(5 * time.Second):
 		t.Fatal("turn did not finish")
 		return nil
+	}
+}
+
+// waitForEvents waits until the run's log has n events of a type and
+// returns the log.
+func waitForEvents(t *testing.T, m *Manager, id, typ string, n int) []event.Event {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		evs := readEvents(t, m.Store, id)
+		if count(eventTypes(evs), typ) >= n {
+			return evs
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("waited for %d %s: %v", n, typ, eventTypes(evs))
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }

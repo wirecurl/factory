@@ -134,6 +134,11 @@ func fakeAgent() {
 			case "review":
 				notify(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Looked at it.\n- **CONCERN:** the tests were not run\n  after the change.\nNIT: rename x"}}`)
 				finish("end_turn")
+			case "count":
+				// How many prompts this agent process has had: a fresh
+				// session runs in a fresh process.
+				notify(fmt.Sprintf(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"prompts %d"}}`, promptN))
+				finish("end_turn")
 			case "hang":
 			case "slow":
 				n := promptN
@@ -555,6 +560,30 @@ func TestAdvisorReviewsInASessionOfItsOwn(t *testing.T) {
 			t.Fatal("the advisor's answer appeared as the worker's message")
 		}
 	}
+}
+
+// The advisor keeps its session while the host names it, and starts a
+// fresh one when the host hands its context over.
+func TestAdvisorStartsAFreshSessionWhenHandedOver(t *testing.T) {
+	s := startSession(t, event.Command{})
+	s.until(event.SessionStarted)
+	spec := event.Advisor{Profile: "p1", Name: "Advisor", Agent: []string{os.Args[0]}}
+	review := func(turn int, session string) event.Notes {
+		sp := spec
+		sp.SessionID = session
+		s.send(event.Command{Type: "advise", Turn: turn, Text: "count", Advisor: &sp})
+		var n event.Notes
+		_ = json.Unmarshal(s.until(event.AdvisorNotes).Data, &n)
+		return n
+	}
+	first := review(1, "")
+	if again := review(2, first.SessionID); again.Text != "prompts 2" {
+		t.Fatalf("the same session started over: %q", again.Text)
+	}
+	if fresh := review(3, ""); fresh.Text != "prompts 1" {
+		t.Fatalf("a handed-over session went on: %q", fresh.Text)
+	}
+	s.close()
 }
 
 func TestParseNotes(t *testing.T) {

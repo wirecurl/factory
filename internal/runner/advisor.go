@@ -15,8 +15,9 @@ import (
 )
 
 // advisor is the second agent session in the sandbox: it reads along and
-// gives notes, and may only read. It starts at its first review and
-// stays for the sandbox's life.
+// gives notes, and may only read. It starts at its first review and stays
+// for the sandbox's life, or until the host hands its context over to a
+// fresh session.
 type advisor struct {
 	ctx  context.Context
 	em   *emitter
@@ -139,8 +140,10 @@ func (a *advisor) review(c event.Command) {
 		return
 	}
 	a.em.emit(event.AdvisorStarted, map[string]any{"turn": c.Turn, "advisor": spec.Name})
-	if a.client != nil && a.profile != spec.Profile {
-		a.close() // another advisor now
+	// Another advisor now, or the host handed the session over: its
+	// context filled up, and the next review starts a fresh one.
+	if a.client != nil && (a.profile != spec.Profile || spec.SessionID != a.id) {
+		a.close()
 	}
 	if a.client == nil {
 		if err := a.start(spec); err != nil {

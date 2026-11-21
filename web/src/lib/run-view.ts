@@ -287,6 +287,9 @@ function step(prev: RunView, e: FactoryEvent): RunView {
     case "preview.ports":
       v.ports = d.ports ?? []
       break
+    case "context.handed_over":
+      notice(`The ${d.role ?? "agent"} starts a fresh session with a briefing: ${d.reason ?? "its context filled up"}`)
+      break
     case "credential.changed":
       v.limitHit = undefined
       notice(

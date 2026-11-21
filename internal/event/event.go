@@ -45,6 +45,9 @@ const (
 	AdvisorStarted = "advisor.started"
 	AdvisorNotes   = "advisor.notes"
 	AdvisorFailed  = "advisor.failed"
+	// A session's context was handed over to a fresh session with a
+	// briefing, so it does not grow without end.
+	ContextHandedOver = "context.handed_over"
 	// The run's repository: cloned into the work directory, a commit or
 	// push made for a person, a failure of either, and the pull request.
 	GitCloned         = "git.cloned"

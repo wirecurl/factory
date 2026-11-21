@@ -85,6 +85,12 @@ type Run struct {
 	Updated        time.Time  `json:"updated"`
 	ExpiresAt      *time.Time `json:"expiresAt,omitempty"`
 	ExpiredWhy     string     `json:"expiredWhy,omitempty"`
+
+	// AdvisorSaid are the advisor's latest notes, so that a fresh advisor
+	// session knows what was said already. AdvisorTokens estimates what its
+	// current session was sent, for agents that do not report their context.
+	AdvisorSaid   []string `json:"advisorSaid,omitempty"`
+	AdvisorTokens int      `json:"advisorTokens,omitempty"`
 }
 
 // copy returns the record with its own Config, so a caller can read it while
@@ -152,6 +158,7 @@ func (r *Run) copy() Run {
 	c.Roles = maps.Clone(r.Roles)
 	c.Kit = maps.Clone(r.Kit)
 	c.Nits = slices.Clone(r.Nits)
+	c.AdvisorSaid = slices.Clone(r.AdvisorSaid)
 	c.Services = slices.Clone(r.Services)
 	if r.WakeOnVisit != nil {
 		w := *r.WakeOnVisit

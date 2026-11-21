@@ -265,9 +265,11 @@ einen anderen Agenten geben, ohne dass etwas verloren geht. Das gilt für jede R
 Claude Code, Codex oder ein anderer ACP-Agent. Factory baut dafür keine eigene Agent-Schleife (Entscheidung 5): Es
 entscheidet, wann und womit eine Sitzung weitermacht; arbeiten tut immer der offizielle Agent.
 
-Heute macht Factory dazu nichts Eigenes. Claude Code komprimiert von sich aus kurz vor dem vollen Fenster, die
-Oberfläche zeigt den Füllstand aus dem ACP-Bericht. Der Advisor behält eine Sitzung über den ganzen Lauf und
-bekommt nach jedem Zug den neuen Ausschnitt dazu; sein Kontext wächst ohne Grenze.
+Stand 2026-11-21: Factory zählt Tokens und Kosten jeder Antwort im Egress, je Lauf und je Zugang. Claude Code
+komprimiert von sich aus kurz vor dem vollen Fenster, die Oberfläche zeigt den Füllstand aus dem ACP-Bericht. Der
+Advisor beginnt eine frische Sitzung mit Briefing (Aufgabe, Plan des Agenten, seine bisherigen Hinweise), sobald
+seine Sitzung die Hälfte des Fensters belegt oder, ohne Bericht des Agenten, etwa 150.000 Tokens bekommen hat;
+die Schwelle ist noch fest und kommt mit Schritt (3) ins Profil.
 
 **1. Für alle Agenten gleich messen.**
 

@@ -69,4 +69,5 @@ Every run has an event log: one JSON object per event, in order, never changed a
 |---|---|---|
 | `usage` | The agent reported tokens, context and cost. | as reported by the agent |
 | `limits` | The agent reported its subscription limits. | status, windows with utilization and reset time |
+| `context.handed_over` | A session's context filled up; the next round starts a fresh session with a briefing of the run so far. So far for the advisor, at half its context window, or at about 150,000 tokens sent when its agent reports no window. | `role`, `session` (the one that ended), `reason` |
 | `agent.unknown` | Something the agent sent that Factory does not know yet. | the original message |
