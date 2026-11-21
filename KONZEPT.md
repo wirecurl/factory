@@ -266,12 +266,17 @@ Claude Code, Codex oder ein anderer ACP-Agent. Factory baut dafür keine eigene 
 entscheidet, wann und womit eine Sitzung weitermacht; arbeiten tut immer der offizielle Agent.
 
 Stand 2026-11-21: Factory zählt Tokens und Kosten jeder Antwort im Egress, je Lauf und je Zugang. Claude Code
-komprimiert von sich aus kurz vor dem vollen Fenster, die Oberfläche zeigt den Füllstand aus dem ACP-Bericht. Der
-Advisor beginnt eine frische Sitzung mit Briefing (Aufgabe, Plan des Agenten, seine bisherigen Hinweise), sobald
-seine Sitzung die Hälfte des Fensters belegt oder, ohne Bericht des Agenten, etwa 150.000 Tokens bekommen hat;
-die Schwelle ist noch fest und kommt mit Schritt (3) ins Profil. Eine Sandbox, die mit großem Kontext
-einschlafen würde, lässt ihren Agenten vorher komprimieren (unten, Zeitpunkt); die Schwelle steht vorerst in den
-Lebensdauer-Einstellungen des Servers, nicht im Profil.
+komprimiert von sich aus kurz vor dem vollen Fenster. Der Advisor beginnt eine frische Sitzung mit Briefing (Aufgabe,
+Plan des Agenten, seine bisherigen Hinweise), sobald seine Sitzung die Hälfte des Fensters belegt oder, ohne Bericht
+des Agenten, etwa 150.000 Tokens bekommen hat. Eine Sandbox, die mit großem Kontext einschlafen würde, lässt ihren
+Agenten vorher komprimieren (unten, Zeitpunkt; Schwelle in den Lebensdauer-Einstellungen, Standard 200.000
+Tokens). Ab 60 % Füllstand bietet die Lauf-Ansicht über dem Eingabefeld „Compact now“ an.
+
+Bewusst zurückgestellt: Schwellen pro Rolle im Profil. Die festen Werte genügen, solange es nur Worker und Advisor
+gibt; pro Profil lohnt es sich erst mit weiteren Rollen oder Agenten mit kleinem Fenster. Ebenso das Budget für den
+Start einer Sitzung (Abschnitt 4 unten): Claude Code lädt Skills erst bei Bedarf und führt beim Start nur ihre
+Beschreibungen. Bevor Factory hier etwas begrenzt, sollen die gemessenen Tokens der ersten Anfrage eines Laufs
+zeigen, wie groß der Start wirklich ist.
 
 **1. Für alle Agenten gleich messen.**
 
@@ -323,8 +328,9 @@ Ausschnitt; erreicht seine Sitzung ihre Schwelle, beginnt er mit einem Briefing 
 Komprimierungen und Übergaben, und was abgelaufene Caches gekostet haben. Pro Zugang: Factorys Anteil neben den
 Fenstern des Anbieters. Daran zeigt sich, ob die Schwellen gut gewählt sind.
 
-**Reihenfolge.** (1) Tokens und Kosten aus dem Egress erfassen. (2) Den Advisor begrenzen. (3) Richtlinie im
-Profil, Komprimieren und Übergabe zwischen Zügen. (4) Budget für das, was eine Sitzung mitbekommt.
+**Reihenfolge.** (1) Tokens und Kosten aus dem Egress erfassen (erledigt). (2) Den Advisor begrenzen (erledigt).
+(3) Komprimieren vor dem Schlafen und von Hand (erledigt); Richtlinie pro Rolle im Profil und Übergabe des Workers
+an eine frische Sitzung (offen). (4) Budget für das, was eine Sitzung mitbekommt (offen, erst messen).
 
 ## 6. Zugangsdaten
 
@@ -513,8 +519,9 @@ Arbeitsstand, Zugangsdaten, Events, Vorschau und MCP-Anbindung in einem Stück.
    Webhooks (`git.pushed`, `pull_request.opened`). Offen: GitHub App statt PAT (kurzlebige Tokens je Repo), ein
    Push des Agenten selbst als Event, und vor dem Löschen eines Arbeitsstands nicht gepushte Commits sichern.
 9. **Mehrere Personen, Sicherung des Arbeitsstands, Härten.**
-10. **Kontext-Management** (Abschnitt 5.2): Tokens und Kosten aus dem Egress, Advisor begrenzen, Richtlinie pro
-    Rolle mit Komprimieren und Übergabe, Budget für den Start einer Sitzung.
+10. **Kontext-Management** (Abschnitt 5.2, steht in Teilen seit 2026-11-21): Tokens und Kosten aus dem Egress je
+    Lauf und Zugang, Advisor mit frischer Sitzung und Briefing, Komprimieren vor dem Schlafen und von Hand. Offen:
+    Richtlinie pro Rolle, Übergabe des Workers, Budget für den Start einer Sitzung.
 
 ## 12. Offene Fragen
 

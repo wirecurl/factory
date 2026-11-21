@@ -63,11 +63,18 @@ The picker in the composer changes model, effort, mode and other options for the
 The button at the top right of a run ("Sandbox on factory-test · sleeps in 12:34") opens the sandbox menu:
 
 - the machine and isolation level (gVisor or runc), the profile and credential,
+- **Model use**: what the run's agents used so far, as cost and tokens; hover for the breakdown by model and kind of token,
 - **Stay awake**: how long the sandbox waits after a turn before it sleeps: as set for all hosts, right away, 5 or 15 minutes, 1 hour, or until you put it to sleep,
 - **Keep work**: how long the work state stays after the last turn (1, 7 or 30 days, or the run's own value),
 - **Advisor**: whether an advisor reads along in this run, and which,
 - **Credential**: which credential the agent uses, see [Switching the credential](#switching-the-credential),
 - **Sleep now**, **Wake** (start a sandbox without a task, for example to use a preview), **Delete run** (removes the work state now; the conversation stays).
+
+## When the context fills up
+
+Every step of the agent reads its whole context, so a full context makes each step dearer, from the cache too. Once the agent's context is 60% full and the agent can compact it (Claude Code can), a box above the composer says so and offers **Compact now**: it sends `/compact`, and the agent replaces the conversation so far with a summary. Later turns cost less and have room again, but details of earlier work are gone. **Not now** hides the box until the context has grown by another tenth of the window.
+
+Factory also compacts a large context by itself before a sandbox goes to sleep, see [Lifetimes](../operate/lifetimes.md#sleeping-and-waking). An advisor starts a fresh session with a briefing once its own fills up.
 
 ## Switching the credential
 

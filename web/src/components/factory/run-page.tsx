@@ -26,6 +26,7 @@ import { countdown, parseDuration, runTitle, tokens, until, spendLine } from "./
 import { StateGlyph } from "./glyph"
 import { ResizeHandle } from "./resize-handle"
 import { openRequest, RequestDock } from "./requests"
+import { ContextDock } from "./context-dock"
 import { useTabs, Workspace, WorkspaceProvider } from "./workspace"
 
 const idleChoices: [string, string][] = [
@@ -301,6 +302,9 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
               {pending && <RequestDock key={pending.key} run={id} owner={owner} item={pending} />}
               {!pending && run && view.limitHit && view.openTurns.length === 0 && (
                 <LimitDock run={run} owner={owner} message={view.limitHit.message} prompt={view.limitHit.prompt} onDone={refresh} />
+              )}
+              {!pending && run && !view.limitHit && !busy && !expired && (
+                <ContextDock key={id} run={id} owner={owner} usage={view.usage} commands={commands} onDone={refresh} />
               )}
               <Composer
                 variant="run"
