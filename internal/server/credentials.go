@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -17,10 +18,50 @@ import (
 type credentialView struct {
 	vault.Credential
 	Usage *vault.Usage `json:"usage,omitempty"`
+	// OwnerName is the name of the person a personal credential belongs to.
+	OwnerName string `json:"ownerName,omitempty"`
 }
 
 func (s *Server) viewOf(c vault.Credential) credentialView {
-	return credentialView{Credential: c, Usage: vault.UsageOf(c.Limits, time.Now())}
+	v := credentialView{Credential: c, Usage: vault.UsageOf(c.Limits, time.Now())}
+	if c.Owner != "" && s.Auth != nil {
+		if u, ok := s.Auth.Store.User(c.Owner); ok {
+			v.OwnerName = u.Name
+		}
+	}
+	return v
+}
+
+// mayLend tells whether a run triggered by the person called owner may use
+// a credential. A subscription belongs to one person and is lent only to
+// their runs: using someone else's to get around one's own limits is what
+// the providers forbid. Kinds that can be shared, and subscriptions given
+// to nobody, are lent to anyone.
+func (s *Server) mayLend(c vault.Credential, owner string) error {
+	info, _ := vault.Info(c.Kind)
+	if !info.Personal || c.Owner == "" || s.Auth == nil {
+		return nil
+	}
+	if u, ok := s.Auth.Store.ByName(owner); ok && u.ID == c.Owner {
+		return nil
+	}
+	whose := "someone else"
+	if u, ok := s.Auth.Store.User(c.Owner); ok {
+		whose = u.Name
+	}
+	return fmt.Errorf("%s is %s's subscription; only runs %s starts may use it", c.Name, whose, whose)
+}
+
+// lendable checks a credential a caller names for a run of owner.
+func (s *Server) lendable(id, owner string) (vault.Credential, error) {
+	if s.Vault == nil {
+		return vault.Credential{}, errors.New("this server keeps no credentials")
+	}
+	c, ok := s.Vault.Get(id)
+	if info, _ := vault.Info(c.Kind); !ok || info.Use != vault.ForAgents {
+		return vault.Credential{}, fmt.Errorf("no credential %q for agents", id)
+	}
+	return c, s.mayLend(c, owner)
 }
 
 // Credentials are shown with their metadata only; a secret goes in once
@@ -45,16 +86,32 @@ func (s *Server) addCredential(w http.ResponseWriter, r *http.Request) {
 		Name   string     `json:"name"`
 		Kind   vault.Kind `json:"kind"`
 		Secret string     `json:"secret"`
+		// Owner, for a personal kind, is the id of the person it belongs to;
+		// by default the one who adds it.
+		Owner *string `json:"owner"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<14)).Decode(&body); err != nil {
 		fail(w, http.StatusBadRequest, "body must be JSON")
 		return
 	}
-	if info, _ := vault.Info(body.Kind); info.Use != vault.ForAgents {
+	info, _ := vault.Info(body.Kind)
+	if info.Use != vault.ForAgents {
 		fail(w, http.StatusBadRequest, "DNS tokens are set in Settings, Domains and HTTPS")
 		return
 	}
-	c, err := s.Vault.Add(body.Name, body.Kind, "", body.Secret)
+	owner := ""
+	if info.Personal {
+		if u, ok := UserFrom(r.Context()); ok {
+			owner = u.ID
+		}
+		if body.Owner != nil {
+			if owner = *body.Owner; !s.isPerson(owner) {
+				fail(w, http.StatusBadRequest, "owner: no such person")
+				return
+			}
+		}
+	}
+	c, err := s.Vault.Add(body.Name, body.Kind, owner, body.Secret)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
@@ -71,12 +128,34 @@ func (s *Server) updateCredential(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Name    *string `json:"name"`
 		Default bool    `json:"default"`
+		// Owner gives a personal credential to a person, by id; "" to nobody.
+		Owner *string `json:"owner"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<12)).Decode(&body); err != nil {
 		fail(w, http.StatusBadRequest, "body must be JSON")
 		return
 	}
-	c, err := s.Vault.Update(r.PathValue("id"), body.Name, body.Default)
+	id := r.PathValue("id")
+	if body.Owner != nil {
+		c, ok := s.Vault.Get(id)
+		if !ok {
+			fail(w, http.StatusNotFound, vault.ErrNotFound.Error())
+			return
+		}
+		if info, _ := vault.Info(c.Kind); !info.Personal && *body.Owner != "" {
+			fail(w, http.StatusBadRequest, "owner: only a subscription belongs to a person; this kind is shared")
+			return
+		}
+		if *body.Owner != "" && !s.isPerson(*body.Owner) {
+			fail(w, http.StatusBadRequest, "owner: no such person")
+			return
+		}
+		if _, err := s.Vault.SetOwner(id, *body.Owner); err != nil {
+			fail(w, credStatus(err), err.Error())
+			return
+		}
+	}
+	c, err := s.Vault.Update(id, body.Name, body.Default)
 	if err != nil {
 		fail(w, credStatus(err), err.Error())
 		return
@@ -101,6 +180,15 @@ func (s *Server) checkCredential(w http.ResponseWriter, r *http.Request) {
 	s.Egress.Check(r.Context(), id)
 	c, _ := s.Vault.Get(id)
 	writeJSON(w, http.StatusOK, s.viewOf(c))
+}
+
+// isPerson tells whether id is someone who may use Factory.
+func (s *Server) isPerson(id string) bool {
+	if s.Auth == nil {
+		return false
+	}
+	_, ok := s.Auth.Store.User(id)
+	return ok
 }
 
 func credStatus(err error) int {

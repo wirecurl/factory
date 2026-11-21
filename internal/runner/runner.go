@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -268,7 +269,11 @@ func (s *session) serve(cmds <-chan event.Command) error {
 	settle := func(o outcome) {
 		inflight--
 		if o.err != nil {
-			s.em.emit(event.TurnFailed, map[string]any{"turn": o.turn, "message": o.err.Error()})
+			failed := map[string]any{"turn": o.turn, "message": o.err.Error()}
+			if kind := errorKind(o.err); kind != "" {
+				failed["errorKind"] = kind
+			}
+			s.em.emit(event.TurnFailed, failed)
 		} else {
 			s.em.emit(event.TurnCompleted, withTurn(o.result, o.turn))
 		}
@@ -570,4 +575,18 @@ func withTurn(result json.RawMessage, turn int) json.RawMessage {
 	m["turn"], _ = json.Marshal(turn)
 	b, _ := json.Marshal(m)
 	return b
+}
+
+// errorKind is the agent's own word for why a prompt failed, such as
+// "rate_limit" when a subscription's window is used up.
+func errorKind(err error) string {
+	var rpc *acp.RPCError
+	if !errors.As(err, &rpc) || len(rpc.Data) == 0 {
+		return ""
+	}
+	var d struct {
+		ErrorKind string `json:"errorKind"`
+	}
+	_ = json.Unmarshal(rpc.Data, &d)
+	return d.ErrorKind
 }

@@ -84,6 +84,9 @@ export interface RunView {
   turnStarts: Record<number, { time: string; cost?: number }>
   // counts the run's Git events, so views of the branch know to reload
   gitChanges: number
+  // the last turn failed because the credential's limit was reached; the
+  // text of the message it was asked
+  limitHit?: { message: string; prompt: string }
 }
 
 export const emptyView: RunView = {
@@ -173,6 +176,7 @@ function step(prev: RunView, e: FactoryEvent): RunView {
       v.steering = !!d.steering
       break
     case "turn.started":
+      v.limitHit = undefined
       v.openTurns = [...v.openTurns, d.turn]
       v.turnStarts = { ...v.turnStarts, [d.turn]: { time: e.time, cost: v.usage?.cost?.amount } }
       break
@@ -283,6 +287,13 @@ function step(prev: RunView, e: FactoryEvent): RunView {
     case "preview.ports":
       v.ports = d.ports ?? []
       break
+    case "credential.changed":
+      v.limitHit = undefined
+      notice(
+        `${d.by ? `${d.by} switched` : "Switched"} the credential to ${d.credential || "another one"}${d.from ? ` from ${d.from}` : ""}` +
+          (d.restart === "now" ? "; the sandbox restarts for it" : d.restart === "after the turn" ? "; it takes over when the agent has finished, with a new sandbox" : ""),
+      )
+      break
     case "service.started":
       if (!d.alreadyRunning) notice(`Started the server for port ${d.port} again: ${d.command}`)
       break
@@ -331,6 +342,10 @@ function step(prev: RunView, e: FactoryEvent): RunView {
       break
     case "turn.completed":
     case "turn.failed": {
+      if (d.errorKind === "rate_limit") {
+        const asked = [...v.items].reverse().find((i) => i.kind === "user" && i.turn === d.turn)
+        v.limitHit = { message: String(d.message ?? ""), prompt: asked?.kind === "user" ? asked.text : "" }
+      }
       const start = v.turnStarts[d.turn]
       const { [d.turn]: _, ...rest } = v.turnStarts
       v.turnStarts = rest

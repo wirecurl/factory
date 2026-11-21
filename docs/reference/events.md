@@ -21,6 +21,7 @@ Every run has an event log: one JSON object per event, in order, never changed a
 | `config.failed` | An option could not be set. | `id`, `value`, `message` |
 | `agent.commands` | The agent's slash commands. | `commands` |
 | `preview.ports` | Ports listening in the sandbox changed. | `ports`: `port`, `url`, and when it could be told, `command` and `dir` that started the server |
+| `credential.changed` | The run's credential was switched. | `credential` and `from` (names), `by`; `restart`: `now` or `after the turn` when it needs a new sandbox |
 | `service.started` | A woken sandbox started a server the run remembers. | `port`, `command`, `dir`; `alreadyRunning` when something listened there already |
 | `service.exited` | Such a server ended, or could not start. | `port`, `command`, `dir`, `code` (`-1`: did not start), `output` (the end of what it printed) |
 
@@ -45,7 +46,7 @@ Every run has an event log: one JSON object per event, in order, never changed a
 | `agent.thought.delta` | A piece of the agent's thinking. | `text` |
 | `agent.plan` | The agent's plan, whole, each time it changes. | `entries`: `content`, `priority`, `status` |
 | `turn.completed` | The turn ended. | `turn`, `stopReason` (such as `end_turn` or `cancelled`), and usage as reported by the agent |
-| `turn.failed` | The turn ended with an error. | `turn`, `message` |
+| `turn.failed` | The turn ended with an error. | `turn`, `message`, and `errorKind` when the agent named one, such as `rate_limit` when the credential's limit is reached |
 
 ## Tools
 

@@ -19,7 +19,16 @@ The first credential for a provider becomes its **default**. Runs and profiles t
 
 For each credential: its kind, the last four characters, about when it ends, when it was last used and how often, the last refusal from the provider with its message, and, for subscriptions, how much of the 5-hour and weekly windows is used and when they reset. These figures come from the provider's answers to the agents' requests, so they are as fresh as the last request; the page updates by itself as agents work. A new subscription shows its windows with the first request an agent makes with it. When the provider refuses requests because a window ran out, that window shows as used up at 100% until it resets, even if the last figure before was a little lower. Home and the sidebar show the same for the default credential.
 
-From a credential's menu: **Check now**, **Use for new runs** (make it the default), **Rename**, **Disconnect**.
+From a credential's menu: **Check now**, **Use for new runs** (make it the default), **Rename**, **Belongs to…** (for a subscription), **Disconnect**.
+
+## Whose a subscription is
+
+A subscription belongs to one person, and the providers do not allow sharing it. Factory keeps track of that:
+
+- A subscription you connect belongs to you. **Belongs to…** gives it to someone else or to nobody; the list shows whose it is.
+- A run may use only the subscriptions of the person who started it. Naming someone else's, when starting a run, sending a message or [switching a run's credential](runs.md#switching-the-credential), is refused.
+- API keys are billed to an organization and can be shared by everyone. Subscriptions given to nobody can be used by any run, as before this rule existed; give them to their owner.
+- The default credential for new runs is used as it is, whoever's it is. On a server shared by several people, make a shared API key the default, or let everyone choose their own.
 
 ## How lending works
 

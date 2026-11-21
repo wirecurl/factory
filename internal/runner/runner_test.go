@@ -127,6 +127,10 @@ func fakeAgent() {
 			promptID = m.ID
 			promptN++
 			switch text {
+			case "limited":
+				send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32603,
+					"message": "You've hit your 5-hour limit", "data": map[string]string{"errorKind": "rate_limit"}}})
+				promptID = nil
 			case "review":
 				notify(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Looked at it.\n- **CONCERN:** the tests were not run\n  after the change.\nNIT: rename x"}}`)
 				finish("end_turn")
@@ -575,5 +579,16 @@ func TestRunnerStartsAServiceOnRequest(t *testing.T) {
 	}
 	if !strings.Contains(string(exited.Data), `"output":"up\n"`) {
 		t.Errorf("service.exited = %s", exited.Data)
+	}
+}
+
+func TestFailedTurnCarriesTheAgentsErrorKind(t *testing.T) {
+	s := startSession(t, event.Command{})
+	s.until(event.SessionStarted)
+	s.send(event.Command{Type: "prompt", Text: "limited", Turn: 1})
+	failed := s.until(event.TurnFailed)
+	s.close()
+	if d := string(failed.Data); !strings.Contains(d, `"errorKind":"rate_limit"`) || !strings.Contains(d, "5-hour limit") {
+		t.Fatalf("turn.failed = %s", d)
 	}
 }

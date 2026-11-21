@@ -10,8 +10,9 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { usePolled, useRuns } from "@/hooks/use-run"
-import { api, type Catalog, type Credential, type CredentialKind, type CredentialKindInfo, type CredentialWindow } from "@/lib/api"
+import { api, type Catalog, type Credential, type CredentialKind, type CredentialKindInfo, type CredentialWindow, type UserView } from "@/lib/api"
 
 import { Empty, LabeledMeter, ListCard, Page, PageHeader, Segmented } from "./bits"
 import { ago, resetsAt, until } from "./format"
@@ -84,6 +85,7 @@ export function CredentialsPage() {
   const { data: runs } = useRuns()
   const [adding, setAdding] = useState(false)
   const [renaming, setRenaming] = useState<Credential>()
+  const [owning, setOwning] = useState<Credential>()
   const [removing, setRemoving] = useState<Credential>()
   const [checking, setChecking] = useState<string>()
   const kinds = data?.kinds ?? []
@@ -127,6 +129,9 @@ export function CredentialsPage() {
                   <span className="truncate font-medium">
                     {c.name}
                     {c.default && <span className="font-normal text-muted-foreground"> · default for new runs</span>}
+                    {kinds.find((k) => k.kind === c.kind)?.personal && (
+                      <span className="font-normal text-muted-foreground"> · {c.ownerName ? `${c.ownerName}'s` : "given to nobody"}</span>
+                    )}
                   </span>
                   <span className="truncate text-muted-foreground text-sm">{status(c, kinds)}</span>
                   <span className={h.bad ? "text-sm font-medium" : "truncate text-muted-foreground text-sm"}>
@@ -146,6 +151,7 @@ export function CredentialsPage() {
                     <DropdownMenuItem disabled={checking === c.id} onSelect={() => check(c)}>Check now</DropdownMenuItem>
                     {!c.default && <DropdownMenuItem onSelect={() => makeDefault(c)}>Use for new runs</DropdownMenuItem>}
                     <DropdownMenuItem onSelect={() => setRenaming(c)}>Rename</DropdownMenuItem>
+                    {kinds.find((k) => k.kind === c.kind)?.personal && <DropdownMenuItem onSelect={() => setOwning(c)}>Belongs to…</DropdownMenuItem>}
                     <DropdownMenuSeparator />
                     <DropdownMenuItem onSelect={() => setRemoving(c)}>Disconnect</DropdownMenuItem>
                   </DropdownMenuContent>
@@ -160,6 +166,7 @@ export function CredentialsPage() {
       </p>
       <Connect open={adding} onOpenChange={setAdding} kinds={kinds} first={list.length === 0} onDone={refresh} />
       <Rename credential={renaming} onClose={() => setRenaming(undefined)} onDone={refresh} />
+      <Owner key={owning?.id} credential={owning} onClose={() => setOwning(undefined)} onDone={refresh} />
       <AlertDialog open={!!removing} onOpenChange={(o) => !o && setRemoving(undefined)}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -283,6 +290,42 @@ function Rename({ credential, onClose, onDone }: { credential?: Credential; onCl
             <Button type="submit" disabled={!name.trim()}>Save</Button>
           </div>
         </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+// Owner gives a subscription to the person it belongs to. Only their runs
+// may use it then.
+function Owner({ credential, onClose, onDone }: { credential?: Credential; onClose: () => void; onDone: () => void }) {
+  const [people, setPeople] = useState<UserView[]>()
+  const [owner, setOwner] = useState(credential?.owner ?? "")
+  useEffect(() => {
+    if (credential) api.users().then((d) => setPeople(d.users), (e) => toast.error(e.message))
+  }, [credential])
+  const save = () =>
+    credential &&
+    api.updateCredential(credential.id, { owner }).then(() => { onClose(); onDone() }, (e) => toast.error(e.message))
+  return (
+    <Dialog open={!!credential} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Whose subscription is {credential?.name}?</DialogTitle>
+        </DialogHeader>
+        <p className="text-muted-foreground text-sm">
+          A subscription belongs to one person. Only runs they start may use it, and others cannot switch to it. Given to nobody, any run may use it.
+        </p>
+        <Select value={owner || "nobody"} onValueChange={(v) => setOwner(v === "nobody" ? "" : v)}>
+          <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="nobody">Nobody</SelectItem>
+            {(people ?? []).map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button onClick={save} disabled={!people}>Save</Button>
+        </div>
       </DialogContent>
     </Dialog>
   )

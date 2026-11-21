@@ -17,6 +17,7 @@ import { api, type Catalog, type ConfigOption, type HostView, type Run, type Run
 import { agentShortName, isolationLabel, viewState, type ViewState } from "@/lib/states"
 import { cn } from "@/lib/utils"
 
+import { CredentialSelect, LimitDock } from "./credential-switch"
 import { Facts } from "./bits"
 import { PullRequestChip, RepoChip } from "./branch"
 import { Chat } from "./chat"
@@ -147,6 +148,7 @@ function SandboxButton({ run, host, onChange }: { run: Run; host?: HostView; onC
                   </Select>
                 </>
               )}
+              <CredentialSelect run={run} busy={run.state === "running" || run.state === "waiting"} onChange={onChange} />
               <span className="text-muted-foreground">Keep work</span>
               <Select value={run.keep} onValueChange={(v) => act(api.update(run.id, { keep: v }))}>
                 <SelectTrigger size="sm" className="w-full"><SelectValue /></SelectTrigger>
@@ -280,6 +282,9 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
           <div className="w-full px-6 pb-5">
             <div className={cn("mx-auto flex w-full flex-col gap-2.5", columns.conversation[layout.width])}>
               {pending && <RequestDock key={pending.key} run={id} owner={owner} item={pending} />}
+              {!pending && run && view.limitHit && view.openTurns.length === 0 && (
+                <LimitDock run={run} owner={owner} message={view.limitHit.message} prompt={view.limitHit.prompt} onDone={refresh} />
+              )}
               <Composer
                 variant="run"
                 options={config.options}

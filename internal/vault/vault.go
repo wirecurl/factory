@@ -58,6 +58,9 @@ type KindInfo struct {
 	// placeholder; the egress proxy puts in the real secret.
 	Env    string `json:"env"`
 	Prefix string `json:"prefix"` // how the secret starts
+	// Personal kinds belong to one person, as a subscription does: only
+	// runs that person triggers may use one. Other kinds can be shared.
+	Personal bool `json:"personal,omitempty"`
 	// Lifetime is how long such a secret is valid, when that is known.
 	Lifetime time.Duration `json:"-"`
 	Help     string        `json:"help"`
@@ -69,7 +72,7 @@ type KindInfo struct {
 // Kinds are the kinds of credential there are.
 var Kinds = []KindInfo{
 	{Kind: ClaudeSubscription, Provider: "anthropic", Use: ForAgents, Label: "Claude subscription", Env: "CLAUDE_CODE_OAUTH_TOKEN",
-		Prefix: "sk-ant-oat", Lifetime: 365 * 24 * time.Hour,
+		Prefix: "sk-ant-oat", Personal: true, Lifetime: 365 * 24 * time.Hour,
 		Help: "Run claude setup-token on any computer with Claude Code and paste the token it prints. It is valid for a year.",
 		Steps: []string{
 			"On any computer, install Claude Code if it is not there yet; `code.claude.com/docs` says how.",
@@ -388,24 +391,35 @@ func (v *Vault) Remove(id string) error {
 
 // Update renames a credential or makes it the default for its provider.
 func (v *Vault) Update(id string, name *string, makeDefault bool) (Credential, error) {
+	return v.update(id, func(r *record) {
+		if name != nil {
+			if n := strings.TrimSpace(*name); n != "" {
+				r.Name = n
+			}
+		}
+		if makeDefault {
+			for _, o := range v.creds {
+				if o.Provider == r.Provider {
+					o.Default = o == r
+				}
+			}
+		}
+	})
+}
+
+// SetOwner gives a credential to a person, by their id, or to nobody.
+func (v *Vault) SetOwner(id, owner string) (Credential, error) {
+	return v.update(id, func(r *record) { r.Owner = owner })
+}
+
+func (v *Vault) update(id string, change func(*record)) (Credential, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	r := v.creds[id]
 	if r == nil {
 		return Credential{}, ErrNotFound
 	}
-	if name != nil {
-		if n := strings.TrimSpace(*name); n != "" {
-			r.Name = n
-		}
-	}
-	if makeDefault {
-		for _, o := range v.creds {
-			if o.Provider == r.Provider {
-				o.Default = o == r
-			}
-		}
-	}
+	change(r)
 	return r.Credential, v.saveLocked()
 }
 

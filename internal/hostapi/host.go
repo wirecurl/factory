@@ -312,6 +312,8 @@ type UpdateRequest struct {
 	// setting.
 	SetWakeOnVisit bool  `json:"setWakeOnVisit,omitempty"`
 	WakeOnVisit    *bool `json:"wakeOnVisit,omitempty"`
+	// Credential, when set, switches the credential of the run's agent.
+	Credential *host.CredentialChange `json:"credential,omitempty"`
 }
 
 func (h *Host) update(w http.ResponseWriter, r *http.Request) {
@@ -325,6 +327,12 @@ func (h *Host) update(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Roles != nil {
 		if _, err := h.Manager.SetRoles(id, req.Roles); err != nil {
+			fail(w, http.StatusConflict, CodeConflict, err)
+			return
+		}
+	}
+	if req.Credential != nil {
+		if _, err := h.Manager.SetCredential(id, *req.Credential); err != nil {
 			fail(w, http.StatusConflict, CodeConflict, err)
 			return
 		}

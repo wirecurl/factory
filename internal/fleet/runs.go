@@ -225,6 +225,21 @@ func (f *Fleet) Update(ctx context.Context, runID string, req hostapi.UpdateRequ
 	return c.Update(ctx, runID, req)
 }
 
+// SetCredential switches the credential of a run's agent. The caller has
+// checked that the run may use it.
+func (f *Fleet) SetCredential(ctx context.Context, runID, credID, name, from, by string) (host.Run, error) {
+	c, _, err := f.hostOf(runID)
+	if err != nil {
+		return host.Run{}, err
+	}
+	id, env, err := f.lend(credID, "")
+	if err != nil {
+		return host.Run{}, err
+	}
+	change := host.CredentialChange{Credential: id, Env: env, Name: name, From: from, By: by}
+	return c.Update(ctx, runID, hostapi.UpdateRequest{Credential: &change})
+}
+
 func (f *Fleet) Delete(ctx context.Context, runID string) (host.Run, error) {
 	c, _, err := f.hostOf(runID)
 	if err != nil {

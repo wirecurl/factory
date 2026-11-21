@@ -323,6 +323,25 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if req.Credential != "" && s.Vault != nil {
+		owner := body.Owner
+		if id != "" {
+			if run, err := s.Store.Load(id); err == nil {
+				owner = run.Owner
+			}
+		}
+		if c, ok := s.Vault.Get(req.Credential); ok {
+			if err := s.mayLend(c, owner); err != nil {
+				fail(w, http.StatusForbidden, err.Error())
+				return
+			}
+		} else if body.Credential != "" {
+			// A profile's credential that is gone falls back to the default;
+			// one the caller names must exist.
+			fail(w, http.StatusBadRequest, fmt.Sprintf("no credential %q", body.Credential))
+			return
+		}
+	}
 	if _, req.IdleTimeout, err = optionalDuration(body.IdleTimeout); err != nil {
 		fail(w, http.StatusBadRequest, "idleTimeout: "+err.Error())
 		return
@@ -579,6 +598,8 @@ func (s *Server) updateRun(w http.ResponseWriter, r *http.Request) {
 		Services *[]host.Service `json:"services"`
 		// WakeOnVisit is true, false, or "default" for the host setting.
 		WakeOnVisit json.RawMessage `json:"wakeOnVisit"`
+		// Credential switches the credential the run's agent uses.
+		Credential *string `json:"credential"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body); err != nil {
 		fail(w, http.StatusBadRequest, "body must be JSON")
@@ -621,12 +642,49 @@ func (s *Server) updateRun(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if body.Credential != nil {
+		if code, err := s.switchCredential(r, id, *body.Credential); err != nil {
+			fail(w, code, err.Error())
+			return
+		}
+	}
 	run, err := s.Fleet.Update(r.Context(), id, up)
 	if err != nil {
 		fail(w, status(err), err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, run)
+}
+
+// switchCredential makes the run's agent use another credential, one its
+// owner may use. It answers with a status for a failure.
+func (s *Server) switchCredential(r *http.Request, runID, credID string) (int, error) {
+	run, err := s.Store.Load(runID)
+	if err != nil {
+		return http.StatusNotFound, fmt.Errorf("no run %s", runID)
+	}
+	c, err := s.lendable(credID, run.Owner)
+	if err != nil {
+		if _, ok := s.Vault.Get(credID); ok {
+			return http.StatusForbidden, err
+		}
+		return http.StatusBadRequest, err
+	}
+	from := ""
+	if old, err := s.Vault.Resolve(c.Provider, run.Credential); err == nil {
+		if old.ID == c.ID {
+			return 0, nil
+		}
+		from = old.Name
+	}
+	by := ""
+	if u, ok := UserFrom(r.Context()); ok {
+		by = u.Name
+	}
+	if _, err := s.Fleet.SetCredential(r.Context(), runID, c.ID, c.Name, from, by); err != nil {
+		return status(err), err
+	}
+	return 0, nil
 }
 
 func (s *Server) deleteRun(w http.ResponseWriter, r *http.Request) {

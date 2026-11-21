@@ -614,6 +614,8 @@ export interface CredentialKindInfo {
   help: string
   // How to get such a secret, one step each. Text in backticks is to type.
   steps?: string[]
+  // personal kinds belong to one person, as a subscription does
+  personal?: boolean
 }
 
 // CredentialWindow is a subscription's use of one window, in percent, with its
@@ -630,7 +632,10 @@ export interface Credential {
   name: string
   kind: CredentialKind
   provider: string
+  // owner is the id of the person a personal credential belongs to;
+  // ownerName their name
   owner?: string
+  ownerName?: string
   hint: string
   default: boolean
   created: string
@@ -821,6 +826,7 @@ export const api = {
       roles?: Record<string, string>
       services?: Service[]
       wakeOnVisit?: boolean | "default"
+      credential?: string
     },
   ) => call<Run>("PATCH", run(id), body),
   wake: (id: string, services = false) => call<Run>("POST", `${run(id)}/sandbox`, services ? { services } : undefined),
@@ -871,8 +877,8 @@ export const api = {
   saveDomains: (d: DomainsRequest) => call<DomainsView>("PUT", "/api/domains", d),
   checkDomains: () => call<DomainsCheck>("POST", "/api/domains/check"),
   credentials: () => call<{ kinds: CredentialKindInfo[]; credentials: Credential[] }>("GET", "/api/credentials"),
-  addCredential: (body: { name: string; kind: CredentialKind; secret: string }) => call<Credential>("POST", "/api/credentials", body),
-  updateCredential: (id: string, body: { name?: string; default?: boolean }) =>
+  addCredential: (body: { name: string; kind: CredentialKind; secret: string; owner?: string }) => call<Credential>("POST", "/api/credentials", body),
+  updateCredential: (id: string, body: { name?: string; default?: boolean; owner?: string }) =>
     call<Credential>("PATCH", `/api/credentials/${encodeURIComponent(id)}`, body),
   removeCredential: (id: string) => call<void>("DELETE", `/api/credentials/${encodeURIComponent(id)}`),
   checkCredential: (id: string) => call<Credential>("POST", `/api/credentials/${encodeURIComponent(id)}/check`),

@@ -15,7 +15,7 @@ Requests and answers are JSON. Errors are `{"error": "message"}` with a status: 
 | `POST /api/runs/{id}/cancel` | Stops what the agent is doing; the sandbox stays awake. |
 | `POST /api/runs/{id}/requests/{req}` | Answers a permission request or a question. |
 | `PUT /api/runs/{id}/config` | Sets agent options, such as `{"model": "opus"}`. Kept with the run. |
-| `PATCH /api/runs/{id}` | Changes the run's idle timeout, retention, roles, services or wake on visit. |
+| `PATCH /api/runs/{id}` | Changes the run's idle timeout, retention, roles, services, wake on visit or credential. |
 | `POST /api/runs/{id}/sandbox` | Wakes the run: starts a sandbox without a task. With `{"services": true}` it also starts the servers the run remembers. |
 | `POST /api/previews/{key}/{port}/wake` | Wakes the run a preview address belongs to and starts its services. Answers `{"run", "url"}`, the preview address to return to. |
 | `DELETE /api/runs/{id}/sandbox` | Puts the run to sleep now. |
@@ -87,7 +87,7 @@ PATCH /api/runs/{id}
   "wakeOnVisit": true }
 ```
 
-All fields are optional. `idleTimeout: "default"` goes back to the host setting. In `roles`, a profile id turns a role on, `""` turns it off, and roles not named stay. `services` replaces how the run's servers start again after sleep: one per port, the command run with `sh -c`, `dir` absolute or left out for the work directory; services the runner detects later never replace these. `wakeOnVisit` is `true`, `false` or `"default"` for the host setting.
+All fields are optional. `idleTimeout: "default"` goes back to the host setting. In `roles`, a profile id turns a role on, `""` turns it off, and roles not named stay. `services` replaces how the run's servers start again after sleep: one per port, the command run with `sh -c`, `dir` absolute or left out for the work directory; services the runner detects later never replace these. `wakeOnVisit` is `true`, `false` or `"default"` for the host setting. `credential` switches the credential the agent uses, by id: of the same kind with the next request, of another kind with a new sandbox once the agent is idle. A subscription of someone other than the run's owner is refused with 403.
 
 ## Agent and settings
 

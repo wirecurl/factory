@@ -33,6 +33,8 @@ const (
 	ConfigFailed    = "config.failed"
 	Commands        = "agent.commands"
 	PreviewPorts    = "preview.ports"
+	// The run's credential was switched.
+	CredentialChanged = "credential.changed"
 	// Servers the host starts again in a woken sandbox.
 	ServiceStarted = "service.started"
 	ServiceExited  = "service.exited"

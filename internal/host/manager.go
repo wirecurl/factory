@@ -139,9 +139,14 @@ type sandbox struct {
 	ip     string
 	// ready: the runner's session started, and with it the listener the
 	// host reaches the sandbox's ports through.
-	ready   bool
-	touched time.Time
-	adv     advising
+	ready bool
+	// env is what the agent got for its credential when the sandbox
+	// started; pendingCred is a credential of another kind that takes over
+	// once the agent is idle.
+	env         map[string]string
+	pendingCred *CredentialChange
+	touched     time.Time
+	adv         advising
 	// closed means the sandbox has ended and its log file is closed; gitOp
 	// names the commit or push running in it for a person.
 	closed bool
@@ -297,6 +302,23 @@ func (m *Manager) acquire(ctx context.Context, o TurnOptions) (*sandbox, error) 
 		mergeConfig(sb.run, o.Config)
 		sb.send(event.Command{Type: "config", Config: o.Config})
 		sb.mu.Unlock()
+	}
+	if sb != nil && o.RunID != "" {
+		// A message with a credential of another kind than the live sandbox
+		// was started for needs a new sandbox.
+		sb.mu.Lock()
+		stale, busy := sb.staleCredential(o.Env), sb.busy()
+		sb.mu.Unlock()
+		if stale {
+			if busy {
+				return nil, ErrSwitchBusy
+			}
+			sb.stop(restartReason)
+			m.mu.Unlock()
+			<-sb.gone
+			m.mu.Lock()
+			return m.acquire(ctx, o)
+		}
 	}
 
 	sb.mu.Lock()
@@ -692,7 +714,7 @@ func (m *Manager) startSandbox(run *Run, o TurnOptions, created bool) (*sandbox,
 	}
 	sb := &sandbox{m: m, run: run, cmd: cmd, stdin: stdin, events: events, mirror: o.Out,
 		seq: m.Store.eventCount(run.ID), open: map[string]string{}, gone: make(chan struct{}),
-		fwdKey: newForwardKey()}
+		fwdKey: newForwardKey(), env: maps.Clone(run.Env)}
 	sb.mu.Lock()
 	if created {
 		sb.record(event.New(event.RunCreated, map[string]string{"owner": run.Owner, "image": run.Image}))
@@ -892,6 +914,9 @@ func (sb *sandbox) handle(e event.Event) {
 			if !sb.busy() {
 				sb.endBusyLocked(failure)
 				t.done <- err
+				if sb.applyPendingCredentialLocked() {
+					return
+				}
 				if failure == "" {
 					sb.maybeAdviseLocked(d.Turn, d.StopReason)
 				}
