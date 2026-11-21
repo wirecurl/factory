@@ -50,6 +50,14 @@ type Client struct {
 	done    chan struct{}
 }
 
+// Pid is the agent process's id.
+func (c *Client) Pid() int {
+	if c.cmd.Process == nil {
+		return 0
+	}
+	return c.cmd.Process.Pid
+}
+
 // Start launches the agent process and begins reading its output.
 func Start(ctx context.Context, argv []string, stderr io.Writer) (*Client, error) {
 	if len(argv) == 0 {

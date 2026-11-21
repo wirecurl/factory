@@ -189,6 +189,17 @@ Arbeitsstand bleibt für Rückfragen und Nacharbeit.
 Jede Sandbox lässt sich von Hand steuern: wecken (Sandbox starten, ohne Auftrag), schlafen legen, und den Lauf
 löschen (Arbeitsstand sofort entfernen, Event-Log bleibt).
 
+**Server nach dem Schlafen (steht, 2026-11-21).** Ein Lauf merkt sich pro veröffentlichtem Port, wie der Server
+gestartet wurde: Der Runner findet den Prozess hinter dem lauschenden Socket und den Befehl darüber (unter der
+Tool-Shell des Agenten, oder den obersten Prozess bei einem im Hintergrund gestarteten Server). Menschen können den
+Befehl ändern oder ergänzen; ihr Eintrag wird nie von der Erkennung überschrieben. „Wecken und Server starten“
+führt die Befehle in der geweckten Sandbox aus, ohne Agent und ohne Abo-Verbrauch.
+
+Optional weckt das Öffnen der Vorschau einen schlafenden Lauf (Host-Einstellung, pro Lauf überschreibbar,
+standardmäßig aus). Weil jeder mit der Adresse das auslösen kann, höchstens einmal pro Minute und Lauf; Besucher
+sehen eine Seite, die sich neu lädt, bis der Server antwortet. Ohne diese Einstellung führt die Seite „schläft“
+angemeldete Menschen über die Domain der Oberfläche zum Wecken.
+
 Noch offen: Vor dem Löschen eines Arbeitsstands prüfen, ob es Commits gibt, die nicht gepusht sind, und sie dann
 entweder sichern (Patch oder Bundle als Ergebnis des Laufs) oder die Frist verlängern. Das kommt mit der
 Git-Anbindung.

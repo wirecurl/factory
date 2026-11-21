@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { SidebarSimpleIcon, XIcon } from "@phosphor-icons/react"
 
 import { Button } from "@/components/ui/button"
-import { api, type RunDiff, type RunRepo } from "@/lib/api"
+import { api, type Run, type RunDiff, type RunRepo } from "@/lib/api"
 import type { RunView } from "@/lib/run-view"
 import { cn } from "@/lib/utils"
 
@@ -105,8 +105,10 @@ function FileTab({ path, active, onShow, onClose }: { path: string; active: bool
 
 // Workspace is the run's work: what changed, the files, the preview, and
 // files kept open in tabs of their own.
-export function Workspace({ run, view, tabs, width, onCollapse, repo, title, busy, owner }: {
+export function Workspace({ run, record, onRunChange, view, tabs, width, onCollapse, repo, title, busy, owner }: {
   run: string
+  record?: Run
+  onRunChange: () => void
   view: RunView
   tabs: Tabs
   width: number
@@ -174,7 +176,7 @@ export function Workspace({ run, view, tabs, width, onCollapse, repo, title, bus
         {current === "changes" && <Changes diff={diff} error={error} onOpen={tabs.open} />}
         {current === "branch" && <Branch run={run} title={title} version={view.completedTurns * 1000 + view.gitChanges} busy={busy} owner={owner} />}
         {current === "files" && <Files run={run} version={view.completedTurns} changes={diff?.files} patches={patches} onOpen={tabs.open} />}
-        {current === "preview" && <Preview ports={view.ports} awake={view.awake} />}
+        {current === "preview" && <Preview ports={view.ports} awake={view.awake} run={record} onChange={onRunChange} />}
         {file && (
           <div className="flex min-h-0 flex-1 px-3 pb-3">
             <FileView

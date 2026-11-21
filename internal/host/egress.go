@@ -155,6 +155,10 @@ func (e *Egress) firewall(ctx context.Context) error {
 }
 
 // address returns the sandbox's address on its network.
+// ErrNoAddress means the sandbox has no network address yet, as just after
+// it started.
+var ErrNoAddress = errors.New("the sandbox is starting and has no network address yet")
+
 func (sb *sandbox) address(ctx context.Context) (string, error) {
 	sb.mu.Lock()
 	name, ip := sb.run.Container, sb.ip
@@ -166,11 +170,17 @@ func (sb *sandbox) address(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if f := strings.Fields(out); len(f) > 0 {
-		ip = f[0]
+	// Right after the container starts, Docker may not have attached it to
+	// its network yet and prints an empty or invalid address ("invalid IP"
+	// since Docker 29). That must not be remembered.
+	for _, f := range strings.Fields(out) {
+		if net.ParseIP(f) != nil {
+			ip = f
+			break
+		}
 	}
 	if ip == "" {
-		return "", errors.New("the sandbox has no network address")
+		return "", ErrNoAddress
 	}
 	sb.mu.Lock()
 	sb.ip = ip

@@ -21,10 +21,21 @@ export interface Run {
   roles?: Record<string, string>
   source?: RunSource
   repo?: RunRepo
+  services?: Service[]
+  wakeOnVisit?: boolean
   created: string
   updated: string
   expiresAt?: string
   expiredWhy?: string
+}
+
+// Service is how a server of the run is started again after the sandbox
+// slept: detected from the process listening on the port, or set by hand.
+export interface Service {
+  port: number
+  command: string
+  dir?: string
+  detected?: boolean
 }
 
 // RunSource is the system and item a run was started from, e.g. a ticket.
@@ -167,6 +178,7 @@ export interface Settings {
   maxLifetime: string
   maxTurnRuntime: string
   keep: string
+  wakeOnVisit: boolean
 }
 
 export interface FactoryEvent<T = any> {
@@ -241,6 +253,8 @@ export interface ImageUpload {
 export interface Port {
   port: number
   url?: string
+  command?: string
+  dir?: string
 }
 
 export interface Resolved {
@@ -786,8 +800,19 @@ export const api = {
   answer: (id: string, request: string, answer: Answer & { by?: string }) =>
     call<void>("POST", `${run(id)}/requests/${encodeURIComponent(request)}`, answer),
   setConfig: (id: string, config: Record<string, string>) => call<Run>("PUT", `${run(id)}/config`, config),
-  update: (id: string, body: { idleTimeout?: string; keep?: string; roles?: Record<string, string> }) => call<Run>("PATCH", run(id), body),
-  wake: (id: string) => call<Run>("POST", `${run(id)}/sandbox`),
+  update: (
+    id: string,
+    body: {
+      idleTimeout?: string
+      keep?: string
+      roles?: Record<string, string>
+      services?: Service[]
+      wakeOnVisit?: boolean | "default"
+    },
+  ) => call<Run>("PATCH", run(id), body),
+  wake: (id: string, services = false) => call<Run>("POST", `${run(id)}/sandbox`, services ? { services } : undefined),
+  wakePreview: (key: string, port: number) =>
+    call<{ run: Run; url: string }>("POST", `/api/previews/${encodeURIComponent(key)}/${port}/wake`),
   sleep: (id: string) => call<void>("DELETE", `${run(id)}/sandbox`),
   remove: (id: string) => call<Run>("DELETE", run(id)),
   files: (id: string) => call<{ entries: TreeEntry[]; truncated?: boolean }>("GET", `${run(id)}/files`),

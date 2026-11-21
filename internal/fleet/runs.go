@@ -233,12 +233,14 @@ func (f *Fleet) Delete(ctx context.Context, runID string) (host.Run, error) {
 	return c.Delete(ctx, runID)
 }
 
-func (f *Fleet) Wake(ctx context.Context, runID string) (host.Run, error) {
+// Wake starts the run's sandbox without work; with services it also starts
+// the servers the run remembers, so its previews work again.
+func (f *Fleet) Wake(ctx context.Context, runID string, services bool) (host.Run, error) {
 	c, run, err := f.hostOf(runID)
 	if err != nil {
 		return host.Run{}, err
 	}
-	var req hostapi.WakeRequest
+	req := hostapi.WakeRequest{Services: services}
 	if req.Credential, req.Env, err = f.lend("", run.Credential); err != nil {
 		return host.Run{}, err
 	}
@@ -273,7 +275,7 @@ func (f *Fleet) Git(ctx context.Context, runID string, req hostapi.GitRequest) (
 	}
 	res, err := c.Git(ctx, runID, req)
 	if errors.Is(err, host.ErrAsleep) {
-		if _, err := f.Wake(ctx, runID); err != nil {
+		if _, err := f.Wake(ctx, runID, false); err != nil {
 			return repo.Result{}, err
 		}
 		res, err = c.Git(ctx, runID, req)
@@ -335,7 +337,22 @@ func (f *Fleet) DialPort(ctx context.Context, key string, port int) (net.Conn, e
 		}
 		return nil, host.ErrAsleep
 	}
-	return c.Dial(ctx, key, port)
+	conn, err := c.Dial(ctx, key, port)
+	if errors.Is(err, host.ErrAsleep) {
+		return nil, f.visitWake(runID)
+	}
+	return conn, err
+}
+
+// RunByPreviewKey returns the id of the run whose previews use key.
+func (f *Fleet) RunByPreviewKey(key string) (string, bool) {
+	runs, _ := f.Store.List()
+	for _, r := range runs {
+		if r.PreviewKey == key && key != "" {
+			return r.ID, true
+		}
+	}
+	return "", false
 }
 
 // GC cleans up on every connected host, or shows what it would do.

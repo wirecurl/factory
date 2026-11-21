@@ -20,7 +20,9 @@ Every run has an event log: one JSON object per event, in order, never changed a
 | `session.config` | The agent's options and their current values. | `options` |
 | `config.failed` | An option could not be set. | `id`, `value`, `message` |
 | `agent.commands` | The agent's slash commands. | `commands` |
-| `preview.ports` | Ports listening in the sandbox changed. | `ports`: `port`, `url` |
+| `preview.ports` | Ports listening in the sandbox changed. | `ports`: `port`, `url`, and when it could be told, `command` and `dir` that started the server |
+| `service.started` | A woken sandbox started a server the run remembers. | `port`, `command`, `dir`; `alreadyRunning` when something listened there already |
+| `service.exited` | Such a server ended, or could not start. | `port`, `command`, `dir`, `code` (`-1`: did not start), `output` (the end of what it printed) |
 
 ## Repository
 

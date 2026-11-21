@@ -33,9 +33,12 @@ const (
 	ConfigFailed    = "config.failed"
 	Commands        = "agent.commands"
 	PreviewPorts    = "preview.ports"
-	TurnCompleted   = "turn.completed"
-	TurnFailed      = "turn.failed"
-	Unknown         = "agent.unknown"
+	// Servers the host starts again in a woken sandbox.
+	ServiceStarted = "service.started"
+	ServiceExited  = "service.exited"
+	TurnCompleted  = "turn.completed"
+	TurnFailed     = "turn.failed"
+	Unknown        = "agent.unknown"
 	// The advisor: a second, read-only session that reviews the work.
 	AdvisorStarted = "advisor.started"
 	AdvisorNotes   = "advisor.notes"
@@ -194,6 +197,25 @@ type Attachment struct {
 type Port struct {
 	Port int    `json:"port"`
 	URL  string `json:"url,omitempty"`
+	// Command and Dir are how the server on the port was started, as far as
+	// the runner can tell, so it can be started again after sleep.
+	Command string `json:"command,omitempty"`
+	Dir     string `json:"dir,omitempty"`
+}
+
+// Service is a server the host starts in the sandbox: in service.started
+// and service.exited.
+type Service struct {
+	Port    int    `json:"port"`
+	Command string `json:"command"`
+	Dir     string `json:"dir,omitempty"`
+	// AlreadyRunning, in service.started, means something listened on the
+	// port already, so nothing was started.
+	AlreadyRunning bool `json:"alreadyRunning,omitempty"`
+	// Code and Output, in service.exited: the exit code, -1 when it could
+	// not start, and the end of what it printed.
+	Code   int    `json:"code,omitempty"`
+	Output string `json:"output,omitempty"`
 }
 
 // ForwardPort is where the runner accepts the host's connections to ports
@@ -202,7 +224,7 @@ const ForwardPort = 47100
 
 // Command is what the host sends to the runner on stdin, one JSON per line.
 type Command struct {
-	Type      string            `json:"type"` // start, prompt, cancel, answer, config, close
+	Type      string            `json:"type"` // start, prompt, cancel, answer, config, service, close
 	SessionID string            `json:"sessionId,omitempty"`
 	Cwd       string            `json:"cwd,omitempty"`
 	Agent     []string          `json:"agent,omitempty"`
@@ -220,6 +242,9 @@ type Command struct {
 	Advisor *Advisor `json:"advisor,omitempty"`
 	// Repo, in start, is the repository the work directory is a clone of.
 	Repo *repo.Spec `json:"repo,omitempty"`
+	// Port, in service, is the port the server listens on; Text is its
+	// command line and Cwd its directory.
+	Port int `json:"port,omitempty"`
 }
 
 // Advisor is an advisor profile as a run uses it.

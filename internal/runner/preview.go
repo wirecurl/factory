@@ -116,18 +116,29 @@ func splice(a, b net.Conn) {
 }
 
 // watchPorts reports the ports something listens on in the sandbox whenever
-// they change.
-func watchPorts(ctx context.Context, em *emitter, every time.Duration) {
+// they change, each with the command that started its server when that can
+// be told.
+func watchPorts(ctx context.Context, em *emitter, every time.Duration, proc procFS, agents *pidSet) {
 	var last []int
+	commands := map[int][2]string{} // port to command and directory, while it listens
+	self := os.Getpid()
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {
 		now := listeningPorts()
 		if !slices.Equal(now, last) {
 			ports := make([]event.Port, 0, len(now))
+			seen := map[int][2]string{}
 			for _, p := range now {
-				ports = append(ports, event.Port{Port: p})
+				cmd, ok := commands[p]
+				if !ok {
+					c, dir := proc.startCommand(p, agents.snapshot(), self)
+					cmd = [2]string{c, dir}
+				}
+				seen[p] = cmd
+				ports = append(ports, event.Port{Port: p, Command: cmd[0], Dir: cmd[1]})
 			}
+			commands = seen
 			em.emit(event.PreviewPorts, map[string]any{"ports": ports})
 			last = now
 		}

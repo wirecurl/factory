@@ -82,6 +82,10 @@ type Settings struct {
 	MaxTurnRuntime Duration `json:"maxTurnRuntime"`
 	// Keep is how long a run's work state stays after its last turn.
 	Keep Duration `json:"keep"`
+	// WakeOnVisit wakes a sleeping sandbox when someone opens one of its
+	// previews, and starts its services. A run can say otherwise. Anyone who
+	// has a preview's address can then wake the sandbox.
+	WakeOnVisit bool `json:"wakeOnVisit"`
 }
 
 func DefaultSettings() Settings {

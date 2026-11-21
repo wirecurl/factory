@@ -562,3 +562,18 @@ func TestParseNotes(t *testing.T) {
 		t.Fatalf("notes = %v", n)
 	}
 }
+
+func TestRunnerStartsAServiceOnRequest(t *testing.T) {
+	s := startSession(t, event.Command{})
+	s.until(event.SessionStarted)
+	s.send(event.Command{Type: "service", Port: 3996, Text: "echo up; exit 0"})
+	started := s.until(event.ServiceStarted)
+	exited := s.until(event.ServiceExited)
+	s.close()
+	if !strings.Contains(string(started.Data), `"port":3996`) {
+		t.Errorf("service.started = %s", started.Data)
+	}
+	if !strings.Contains(string(exited.Data), `"output":"up\n"`) {
+		t.Errorf("service.exited = %s", exited.Data)
+	}
+}

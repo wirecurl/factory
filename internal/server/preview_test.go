@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -145,5 +146,63 @@ func TestDocsAreServedUnderDocs(t *testing.T) {
 	// With the site built, the page; without, a note how to build it.
 	if rec.Code != http.StatusOK && !strings.Contains(rec.Body.String(), "make ui") {
 		t.Fatalf("/docs/use/runs: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestPreviewWhileTheSandboxSleepsOrWakes(t *testing.T) {
+	p := &Preview{Domain: "preview.example",
+		Dial: func(ctx context.Context, key string, port int) (net.Conn, error) {
+			switch port {
+			case 5000:
+				return nil, host.ErrAsleep
+			case 6000:
+				return nil, host.ErrWaking
+			case 6002:
+				return nil, host.ErrStarting
+			default:
+				return nil, fmt.Errorf("%w: no credential for the run", host.ErrWakeFailed)
+			}
+		},
+		WakeLink: func(key string, port int) string {
+			return fmt.Sprintf("https://factory.example/wake/%s/%d", key, port)
+		}}
+	ts := httptest.NewServer(p)
+	t.Cleanup(ts.Close)
+	at := func(port int) string { return fmt.Sprintf("%d-%s.preview.example", port, testKey) }
+
+	res := get(t, ts, at(5000), "/", nil)
+	body, _ := io.ReadAll(res.Body)
+	if res.StatusCode != 503 || !strings.Contains(string(body), `href="https://factory.example/wake/`+testKey+`/5000"`) {
+		t.Fatalf("asleep: %d %s", res.StatusCode, body)
+	}
+	if strings.Contains(string(body), "refresh") {
+		t.Error("the asleep page reloads itself, though nothing will change")
+	}
+
+	res = get(t, ts, at(6000), "/", nil)
+	body, _ = io.ReadAll(res.Body)
+	if res.StatusCode != 503 || !strings.Contains(string(body), "Waking the sandbox") || !strings.Contains(string(body), `http-equiv="refresh"`) {
+		t.Fatalf("waking: %d %s", res.StatusCode, body)
+	}
+
+	res = get(t, ts, at(6002), "/", nil)
+	body, _ = io.ReadAll(res.Body)
+	if res.StatusCode != 503 || !strings.Contains(string(body), "The sandbox is starting") || !strings.Contains(string(body), `http-equiv="refresh"`) {
+		t.Fatalf("starting: %d %s", res.StatusCode, body)
+	}
+
+	res = get(t, ts, at(6001), "/", nil)
+	body, _ = io.ReadAll(res.Body)
+	if res.StatusCode != 502 || !strings.Contains(string(body), "no credential for the run") {
+		t.Fatalf("wake failed: %d %s", res.StatusCode, body)
+	}
+}
+
+func TestAsleepPageWithoutAWakeLink(t *testing.T) {
+	ts, _ := previewTo(t, http.NotFoundHandler())
+	res := get(t, ts, "5000-"+testKey+".preview.example:8081", "/", nil)
+	body, _ := io.ReadAll(res.Body)
+	if res.StatusCode != 503 || strings.Contains(string(body), "<a ") {
+		t.Fatalf("asleep without a link: %d %s", res.StatusCode, body)
 	}
 }

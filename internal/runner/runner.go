@@ -53,6 +53,9 @@ type session struct {
 
 	adv *advisor // reads along when the run has one
 
+	agents   *pidSet     // agent processes, to tell them from servers
+	services *serviceSet // servers started again by the host
+
 	mu       sync.Mutex
 	nextReq  int
 	requests map[string]*request
@@ -124,8 +127,11 @@ func Run(ctx context.Context, in io.Reader, out, errw io.Writer) error {
 		return err
 	}
 	defer client.Close()
-	s := &session{ctx: ctx, em: em, client: client, requests: map[string]*request{}}
-	s.adv = &advisor{ctx: ctx, em: em, errw: errw, cwd: start.Cwd}
+	agents := &pidSet{}
+	agents.add(client.Pid())
+	s := &session{ctx: ctx, em: em, client: client, requests: map[string]*request{}, agents: agents,
+		services: &serviceSet{ctx: ctx, em: em, cwd: start.Cwd, logDir: filepath.Join(os.TempDir(), "factory-services")}}
+	s.adv = &advisor{ctx: ctx, em: em, errw: errw, cwd: start.Cwd, agents: agents}
 	defer s.adv.close()
 
 	// While an existing session loads, the agent replays its history. Those
@@ -219,7 +225,7 @@ func Run(ctx context.Context, in io.Reader, out, errw io.Writer) error {
 			fmt.Fprintln(errw, "runner: ports cannot be published:", err)
 		} else {
 			go forward(ctx, ln, start.ForwardKey)
-			go watchPorts(ctx, em, 2*time.Second)
+			go watchPorts(ctx, em, 2*time.Second, procFS{root: "/proc"}, agents)
 		}
 	}
 
@@ -314,6 +320,8 @@ func (s *session) serve(cmds <-chan event.Command) error {
 				s.answer(c)
 			case "advise":
 				go s.adv.review(c)
+			case "service":
+				s.services.start(c)
 			case "config":
 				go func() {
 					for _, id := range configOrder(c.Config) {

@@ -27,6 +27,10 @@ type Preview struct {
 	// can change while the server runs.
 	DomainFunc func() string
 	Dial       func(ctx context.Context, key string, port int) (net.Conn, error)
+	// WakeLink, when set, is the address in Factory's interface where a
+	// signed-in person wakes a sleeping run and starts its services; "" when
+	// there is none.
+	WakeLink func(key string, port int) string
 
 	once  sync.Once
 	proxy *httputil.ReverseProxy
@@ -72,7 +76,7 @@ func (p *Preview) target(hostport string) (port int, key string, ok bool) {
 
 func (p *Preview) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if _, _, ok := p.target(r.Host); !ok {
-		previewPage(w, http.StatusNotFound, "Unknown address", "This address does not belong to any run.", false)
+		previewPage(w, http.StatusNotFound, "Unknown address", "This address does not belong to any run.", false, "")
 		return
 	}
 	p.once.Do(p.build)
@@ -104,16 +108,11 @@ func (p *Preview) build() {
 		},
 		Transport: &http.Transport{
 			DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
-				name := strings.TrimSuffix(stripPort(addr), upstreamSuffix)
-				i := strings.LastIndexByte(name, '-')
-				if i < 0 {
+				key, port, ok := upstreamTarget(addr)
+				if !ok {
 					return nil, host.ErrNoPreview
 				}
-				port, err := strconv.Atoi(name[i+1:])
-				if err != nil {
-					return nil, host.ErrNoPreview
-				}
-				return p.Dial(ctx, name[:i], port)
+				return p.Dial(ctx, key, port)
 			},
 			MaxIdleConnsPerHost: 16,
 			IdleConnTimeout:     30 * time.Second,
@@ -140,30 +139,67 @@ func (p *Preview) build() {
 			case errors.Is(err, context.Canceled):
 				return
 			case errors.Is(err, host.ErrNoPreview):
-				previewPage(w, http.StatusNotFound, "Unknown address", "No run is published at this address.", false)
+				previewPage(w, http.StatusNotFound, "Unknown address", "No run is published at this address.", false, "")
+			case errors.Is(err, host.ErrWaking):
+				previewPage(w, http.StatusServiceUnavailable, "Waking the sandbox",
+					"The sandbox was asleep. It is starting again with its server, which takes a few seconds. This page reloads by itself.", true, "")
+			case errors.Is(err, host.ErrStarting):
+				previewPage(w, http.StatusServiceUnavailable, "The sandbox is starting",
+					"It takes a few seconds until its server answers. This page reloads by itself.", true, "")
+			case errors.Is(err, host.ErrWakeFailed):
+				previewPage(w, http.StatusBadGateway, "The sandbox could not be woken",
+					strings.TrimPrefix(err.Error(), host.ErrWakeFailed.Error()+": ")+". Try again in a minute.", false, "")
 			case errors.Is(err, host.ErrAsleep):
-				previewPage(w, http.StatusServiceUnavailable, "The sandbox is asleep",
-					"Its processes ended when it went to sleep. Wake the run in Factory and start the server again.", false)
+				link := ""
+				if key, n, ok := upstreamTarget(r.URL.Host); ok && p.WakeLink != nil {
+					link = p.WakeLink(key, n)
+				}
+				text := "Its processes ended when it went to sleep. Whoever works on the run can wake it in Factory."
+				if link != "" {
+					text = "Its processes ended when it went to sleep. If you work on the run in Factory, you can wake it and start its server again."
+				}
+				previewPage(w, http.StatusServiceUnavailable, "The sandbox is asleep", text, false, link)
 			case errors.As(err, &pe):
 				previewPage(w, http.StatusBadGateway, "Nothing is listening on port "+port,
-					"The server in the sandbox is not running (yet). This page tries again every few seconds.", true)
+					"The server in the sandbox is not running (yet). This page tries again every few seconds.", true, "")
 			default:
-				previewPage(w, http.StatusBadGateway, "The preview is not available", err.Error(), true)
+				previewPage(w, http.StatusBadGateway, "The preview is not available", err.Error(), true, "")
 			}
 		},
 	}
 }
 
-func previewPage(w http.ResponseWriter, status int, title, text string, retry bool) {
+// upstreamTarget reads the run's key and the port from the host name the
+// proxy gives an outgoing request.
+func upstreamTarget(addr string) (key string, port int, ok bool) {
+	name := strings.TrimSuffix(stripPort(addr), upstreamSuffix)
+	i := strings.LastIndexByte(name, '-')
+	if i < 0 {
+		return "", 0, false
+	}
+	port, err := strconv.Atoi(name[i+1:])
+	if err != nil {
+		return "", 0, false
+	}
+	return name[:i], port, true
+}
+
+// previewPage answers for a preview that cannot be shown. retry reloads it
+// every few seconds; link, when set, adds a button to wake the run.
+func previewPage(w http.ResponseWriter, status int, title, text string, retry bool, link string) {
 	refresh := ""
 	if retry {
 		refresh = `<meta http-equiv="refresh" content="4">`
+	}
+	action := ""
+	if link != "" {
+		action = fmt.Sprintf(`<p><a class="button" href="%s">Wake and start the server</a></p>`, html.EscapeString(link))
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	fmt.Fprintf(w, `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">%s<title>%s</title>
-<style>body{font:15px/1.5 system-ui,sans-serif;max-width:36rem;margin:15vh auto;padding:0 1.5rem;color:#333}h1{font-size:1.2rem}p{color:#666}@media(prefers-color-scheme:dark){body{background:#111;color:#ddd}p{color:#999}}</style>
-</head><body><h1>%s</h1><p>%s</p><p><small>Factory preview</small></p></body></html>`,
-		refresh, html.EscapeString(title), html.EscapeString(title), html.EscapeString(text))
+<style>body{font:15px/1.5 system-ui,sans-serif;max-width:36rem;margin:15vh auto;padding:0 1.5rem;color:#333}h1{font-size:1.2rem}p{color:#666}a.button{display:inline-block;padding:.5rem 1.1rem;border-radius:999px;background:#222;color:#fff;text-decoration:none;font-weight:500}@media(prefers-color-scheme:dark){body{background:#111;color:#ddd}p{color:#999}a.button{background:#eee;color:#111}}</style>
+</head><body><h1>%s</h1><p>%s</p>%s<p><small>Factory preview</small></p></body></html>`,
+		refresh, html.EscapeString(title), html.EscapeString(title), html.EscapeString(text), action)
 }

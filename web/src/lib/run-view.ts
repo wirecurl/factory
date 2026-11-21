@@ -283,6 +283,19 @@ function step(prev: RunView, e: FactoryEvent): RunView {
     case "preview.ports":
       v.ports = d.ports ?? []
       break
+    case "service.started":
+      if (!d.alreadyRunning) notice(`Started the server for port ${d.port} again: ${d.command}`)
+      break
+    case "service.exited": {
+      const last = String(d.output ?? "").trim().split("\n").slice(-1)[0]
+      notice(
+        d.code === -1
+          ? `The server for port ${d.port} could not start: ${last || d.command}`
+          : `The server for port ${d.port} ended${d.code ? ` with exit code ${d.code}` : ""}${last ? `: ${last}` : ""}`,
+        d.code ? "warn" : "info",
+      )
+      break
+    }
     case "git.cloned":
       v.gitChanges++
       notice(`Cloned the repository, on the branch ${d.branch}${d.base ? ` from ${d.base}` : ""}`)

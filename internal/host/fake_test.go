@@ -69,6 +69,15 @@ func fakeRunner() {
 			case "serve":
 				emit(event.PreviewPorts, map[string]any{"ports": []event.Port{{Port: 3000}}})
 				emit(event.TurnCompleted, map[string]any{"turn": c.Turn, "stopReason": "end_turn"})
+			case "serve with commands":
+				// Two ports of one dev server and a second server.
+				emit(event.PreviewPorts, map[string]any{"ports": []event.Port{
+					{Port: 3000, Command: "npm run dev", Dir: "/work/app"},
+					{Port: 3001, Command: "npm run dev", Dir: "/work/app"},
+					{Port: 8080, Command: "python3 -m http.server 8080", Dir: "/work"},
+					{Port: 9000},
+				}})
+				emit(event.TurnCompleted, map[string]any{"turn": c.Turn, "stopReason": "end_turn"})
 			default:
 				text := "echo: " + c.Text
 				if len(c.Images) > 0 {
@@ -101,6 +110,8 @@ func fakeRunner() {
 			}
 			emit(event.AdvisorStarted, map[string]any{"turn": c.Turn})
 			emit(event.AdvisorNotes, event.Notes{Turn: c.Turn, Notes: notes, Advisor: c.Advisor.Name, SessionID: "advisor-1"})
+		case "service":
+			emit(event.ServiceStarted, event.Service{Port: c.Port, Command: c.Text, Dir: c.Cwd})
 		case "close":
 			return
 		}
@@ -116,6 +127,7 @@ type fakeDocker struct {
 	procs      map[string]*exec.Cmd // sandbox processes by container name
 	removed    []string
 	inspected  []string // docker exec and docker run calls for inspect
+	ips        []string // answers to address lookups, in order
 }
 
 func newFakeDocker(t *testing.T) *fakeDocker {
@@ -160,6 +172,14 @@ func (f *fakeDocker) exec(_ context.Context, args ...string) (string, error) {
 			ids = append(ids, id)
 		}
 		return strings.Join(ids, "\n"), nil
+	case args[0] == "inspect" && len(args) > 2 && args[1] == "-f" && strings.Contains(args[2], "IPAddress"):
+		// The sandbox's address, as tests queue them; none means not yet.
+		if len(f.ips) == 0 {
+			return "invalid IP ", nil
+		}
+		ip := f.ips[0]
+		f.ips = f.ips[1:]
+		return ip, nil
 	case args[0] == "inspect":
 		var cs []container
 		for _, id := range args[1:] {

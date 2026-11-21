@@ -110,6 +110,12 @@ func (sb *sandbox) withURLs(data json.RawMessage) json.RawMessage {
 var (
 	ErrNoPreview = errors.New("no run is published at this address")
 	ErrAsleep    = errors.New("the run's sandbox is asleep")
+	// ErrStarting: the sandbox is awake but cannot be reached yet.
+	ErrStarting = errors.New("the run's sandbox is starting")
+	// ErrWaking: the sandbox sleeps and is being woken for this visit.
+	ErrWaking = errors.New("the run's sandbox is waking up")
+	// ErrWakeFailed: the last wake for a visit did not work.
+	ErrWakeFailed = errors.New("the run's sandbox could not be woken")
 )
 
 // PortError is the runner's own reason, such as nothing listening on the
@@ -142,12 +148,18 @@ func (m *Manager) DialPort(ctx context.Context, key string, port int) (net.Conn,
 	}
 
 	sb.mu.Lock()
-	fwd, stopping := sb.fwdKey, sb.stopping
+	fwd, stopping, ready := sb.fwdKey, sb.stopping, sb.ready
 	sb.mu.Unlock()
 	if stopping || fwd == "" {
 		return nil, ErrAsleep
 	}
+	if !ready {
+		return nil, ErrStarting
+	}
 	ip, err := sb.address(ctx)
+	if errors.Is(err, ErrNoAddress) {
+		return nil, ErrStarting
+	}
 	if err != nil {
 		return nil, err
 	}

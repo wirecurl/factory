@@ -101,6 +101,7 @@ const (
 	CodeNoRequest = "no_request"
 	CodeNoPreview = "no_preview"
 	CodeAsleep    = "asleep"
+	CodeStarting  = "starting"
 	CodePort      = "port"
 	CodeNotFound  = "not_found"
 	CodeConflict  = "conflict"
@@ -305,6 +306,12 @@ type UpdateRequest struct {
 	// Roles, when not nil, replace the run's agents beside the worker. An
 	// empty map turns them all off, so it is sent even when empty.
 	Roles map[string]string `json:"roles"`
+	// Services, when not nil, replace the run's services.
+	Services *[]host.Service `json:"services,omitempty"`
+	// SetWakeOnVisit sets WakeOnVisit; nil hands the run back to the host
+	// setting.
+	SetWakeOnVisit bool  `json:"setWakeOnVisit,omitempty"`
+	WakeOnVisit    *bool `json:"wakeOnVisit,omitempty"`
 }
 
 func (h *Host) update(w http.ResponseWriter, r *http.Request) {
@@ -318,6 +325,13 @@ func (h *Host) update(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Roles != nil {
 		if _, err := h.Manager.SetRoles(id, req.Roles); err != nil {
+			fail(w, http.StatusConflict, CodeConflict, err)
+			return
+		}
+	}
+	if req.Services != nil || req.SetWakeOnVisit {
+		change := host.PreviewChange{Services: req.Services, SetWake: req.SetWakeOnVisit, WakeOnVisit: req.WakeOnVisit}
+		if _, err := h.Manager.SetPreview(id, change); err != nil {
 			fail(w, http.StatusConflict, CodeConflict, err)
 			return
 		}
@@ -343,11 +357,13 @@ func (h *Host) remove(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, run)
 }
 
-// WakeRequest optionally carries the run's credential.
+// WakeRequest optionally carries the run's credential. Services starts the
+// run's services in the woken sandbox.
 type WakeRequest struct {
 	Credential string            `json:"credential,omitempty"`
 	Env        map[string]string `json:"env,omitempty"`
 	Kit        map[string]string `json:"kit"`
+	Services   bool              `json:"services,omitempty"`
 }
 
 func (h *Host) wake(w http.ResponseWriter, r *http.Request) {
@@ -369,6 +385,12 @@ func (h *Host) wake(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		fail(w, http.StatusConflict, CodeConflict, err)
 		return
+	}
+	if req.Services {
+		if err := h.Manager.StartServices(id); err != nil {
+			fail(w, http.StatusConflict, CodeConflict, err)
+			return
+		}
 	}
 	reply(w, http.StatusOK, run)
 }
@@ -502,6 +524,9 @@ func (h *Host) dial(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, host.ErrAsleep):
 		fail(w, http.StatusServiceUnavailable, CodeAsleep, err)
+		return
+	case errors.Is(err, host.ErrStarting):
+		fail(w, http.StatusServiceUnavailable, CodeStarting, err)
 		return
 	case errors.As(err, &pe):
 		fail(w, http.StatusBadGateway, CodePort, err)

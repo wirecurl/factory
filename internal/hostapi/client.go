@@ -86,6 +86,8 @@ func readError(res *http.Response) error {
 		return host.ErrNoPreview
 	case CodeAsleep:
 		return host.ErrAsleep
+	case CodeStarting:
+		return host.ErrStarting
 	case CodePort:
 		return &host.PortError{Msg: e.Error}
 	}

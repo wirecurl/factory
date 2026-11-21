@@ -22,6 +22,8 @@ type advisor struct {
 	em   *emitter
 	errw io.Writer
 	cwd  string
+	// agents collects the advisor's agent process too.
+	agents *pidSet
 
 	mu      sync.Mutex // one review at a time
 	client  *acp.Client
@@ -50,6 +52,9 @@ func (a *advisor) start(spec *event.Advisor) error {
 	client, err := acp.Start(a.ctx, agent, a.errw)
 	if err != nil {
 		return err
+	}
+	if a.agents != nil {
+		a.agents.add(client.Pid())
 	}
 	client.OnNotify = func(method string, params json.RawMessage) {
 		if method != "session/update" {

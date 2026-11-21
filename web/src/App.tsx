@@ -14,6 +14,7 @@ import { ProfilePage, ProfilesPage } from "@/components/factory/profiles-page"
 import { DomainsPage } from "@/components/factory/domains-page"
 import { AccountPage, PeoplePage } from "@/components/factory/account-page"
 import { SignIn } from "@/components/factory/sign-in"
+import { WakePage } from "@/components/factory/wake-page"
 import { GitPage } from "@/components/factory/git-page"
 import { ImagePage } from "@/components/factory/image-page"
 import { IntegrationsPage } from "@/components/factory/integrations-page"
@@ -73,6 +74,7 @@ function Shell({ catalog }: { catalog?: Catalog }) {
         <Switch>
           <Route path="/runs/:id">{(p) => <RunPage key={p.id} id={p.id} catalog={catalog} />}</Route>
           <Route path="/runs"><RunsPage /></Route>
+          <Route path="/wake/:key/:port">{(p) => <WakePage previewKey={p.key} port={p.port} />}</Route>
           <Route path="/settings"><SettingsPage /></Route>
           <Route path="/settings/hosts"><HostsPage /></Route>
           <Route path="/settings/hosts/:id">{(p) => <HostPage id={p.id} />}</Route>

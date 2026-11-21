@@ -72,7 +72,13 @@ type Run struct {
 	// said so.
 	Source *Source `json:"source,omitempty"`
 	// Repo is the GitHub repository the work directory is a clone of.
-	Repo           *Repo      `json:"repo,omitempty"`
+	Repo *Repo `json:"repo,omitempty"`
+	// Services are how to start the servers whose ports the run publishes,
+	// so a woken sandbox can serve its preview again.
+	Services []Service `json:"services,omitempty"`
+	// WakeOnVisit overrides the host setting for this run when set: opening
+	// a preview of the sleeping sandbox wakes it and starts its services.
+	WakeOnVisit    *bool      `json:"wakeOnVisit,omitempty"`
 	AdvisorSession string     `json:"advisorSession,omitempty"`
 	Nits           []string   `json:"nits,omitempty"`
 	Created        time.Time  `json:"created"`
@@ -146,6 +152,11 @@ func (r *Run) copy() Run {
 	c.Roles = maps.Clone(r.Roles)
 	c.Kit = maps.Clone(r.Kit)
 	c.Nits = slices.Clone(r.Nits)
+	c.Services = slices.Clone(r.Services)
+	if r.WakeOnVisit != nil {
+		w := *r.WakeOnVisit
+		c.WakeOnVisit = &w
+	}
 	if r.Advisor != nil {
 		a := *r.Advisor
 		a.Config = maps.Clone(r.Advisor.Config)

@@ -19,6 +19,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"os/user"
@@ -425,7 +426,8 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 	// previews, and the public ports, all from the settings.
 	cm := &certs.Manager{Dir: filepath.Join(central.Dir, "certs"), Logf: log.Printf}
 	defer cm.Close()
-	preview := &server.Preview{DomainFunc: func() string { return cfg.Get().PreviewDomain }, Dial: fl.DialPort}
+	preview := &server.Preview{DomainFunc: func() string { return cfg.Get().PreviewDomain }, Dial: fl.DialPort,
+		WakeLink: func(key string, port int) string { return wakeLink(cfg.Get(), key, port) }}
 	web := &server.Web{Ctx: ctx, Config: cfg, Vault: vlt, Certs: cm, PlainPreviews: *previewAddr != ""}
 	var site http.Handler // the interface, made below
 	front := &server.Front{Web: web, Preview: preview, Site: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { site.ServeHTTP(w, r) })}
@@ -525,6 +527,16 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 
 // setupLinks are the addresses a setup token can be used at: through an
 // SSH tunnel at localhost, and at the interface's domain.
+// wakeLink is where a person signed in to the interface wakes the run of a
+// sleeping preview: only on the interface's own HTTPS domain, since the
+// previews' domain is a different site.
+func wakeLink(c server.Config, key string, port int) string {
+	if !c.Web.HTTPS || c.Web.Domain == "" {
+		return ""
+	}
+	return fmt.Sprintf("https://%s/wake/%s/%d", c.Web.Domain, url.PathEscape(key), port)
+}
+
 func setupLinks(addr string, c server.Config, token string) []string {
 	_, port, _ := net.SplitHostPort(addr)
 	links := []string{fmt.Sprintf("http://localhost:%s/setup#%s", port, token)}

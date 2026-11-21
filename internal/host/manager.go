@@ -135,8 +135,11 @@ type sandbox struct {
 	gone       chan struct{}
 	// fwdKey lets the host through the runner to the sandbox's ports; ip is
 	// the sandbox's address, looked up when first needed.
-	fwdKey  string
-	ip      string
+	fwdKey string
+	ip     string
+	// ready: the runner's session started, and with it the listener the
+	// host reaches the sandbox's ports through.
+	ready   bool
 	touched time.Time
 	adv     advising
 	// closed means the sandbox has ended and its log file is closed; gitOp
@@ -788,6 +791,7 @@ func (sb *sandbox) handle(e event.Event) {
 		}
 		_ = json.Unmarshal(e.Data, &d)
 		sb.run.SessionID = d.SessionID
+		sb.ready = true
 		save = true
 		sb.m.updateCatalog(func(c *Catalog) { c.Agent.Name, c.Agent.Version = d.Agent.Name, d.Agent.Version })
 	case event.SessionInfo:
@@ -824,6 +828,9 @@ func (sb *sandbox) handle(e event.Event) {
 		sb.pauseClockLocked()
 		save = true
 	case event.PreviewPorts:
+		if sb.noteServicesLocked(e.Data) {
+			save = true
+		}
 		e.Data = sb.withURLs(e.Data)
 	case event.GitCloned:
 		var d repo.Cloned

@@ -125,6 +125,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/runs/{id}", s.deleteRun)
 	mux.HandleFunc("POST /api/runs/{id}/sandbox", s.wakeSandbox)
 	mux.HandleFunc("DELETE /api/runs/{id}/sandbox", s.stopSandbox)
+	mux.HandleFunc("POST /api/previews/{key}/{port}/wake", s.wakePreview)
 	mux.HandleFunc("GET /api/settings", s.getSettings)
 	mux.HandleFunc("PUT /api/settings", s.putSettings)
 	mux.HandleFunc("GET /api/runs/{id}/events", s.streamEvents)
@@ -574,6 +575,10 @@ func (s *Server) updateRun(w http.ResponseWriter, r *http.Request) {
 		// Roles turns agents beside the worker on (profile id) or off ("");
 		// roles not named stay as they are.
 		Roles map[string]string `json:"roles"`
+		// Services replaces how the run's servers are started again.
+		Services *[]host.Service `json:"services"`
+		// WakeOnVisit is true, false, or "default" for the host setting.
+		WakeOnVisit json.RawMessage `json:"wakeOnVisit"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body); err != nil {
 		fail(w, http.StatusBadRequest, "body must be JSON")
@@ -590,6 +595,26 @@ func (s *Server) updateRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	up := hostapi.UpdateRequest{SetIdle: setIdle, IdleTimeout: idle, Keep: keep}
+	if body.Services != nil {
+		services, err := host.ValidateServices(*body.Services)
+		if err != nil {
+			fail(w, http.StatusBadRequest, "services: "+err.Error())
+			return
+		}
+		up.Services = &services
+	}
+	if len(body.WakeOnVisit) > 0 {
+		switch v := strings.TrimSpace(string(body.WakeOnVisit)); v {
+		case "true", "false":
+			on := v == "true"
+			up.SetWakeOnVisit, up.WakeOnVisit = true, &on
+		case `"default"`, "null":
+			up.SetWakeOnVisit = true
+		default:
+			fail(w, http.StatusBadRequest, `wakeOnVisit must be true, false or "default"`)
+			return
+		}
+	}
 	if body.Roles != nil {
 		if up.Roles, err = s.runRoles(id, body.Roles); err != nil {
 			fail(w, http.StatusBadRequest, err.Error())
@@ -617,18 +642,55 @@ func (s *Server) deleteRun(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, run)
 }
 
-// wakeSandbox starts the run's sandbox without giving it work.
+// wakeSandbox starts the run's sandbox without giving it work. With
+// {"services": true} it also starts the servers the run remembers.
 func (s *Server) wakeSandbox(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.runID(w, r)
 	if !ok {
 		return
 	}
-	run, err := s.Fleet.Wake(r.Context(), id)
+	var body struct {
+		Services bool `json:"services"`
+	}
+	if r.ContentLength != 0 {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<12)).Decode(&body); err != nil {
+			fail(w, http.StatusBadRequest, "body must be JSON")
+			return
+		}
+	}
+	run, err := s.Fleet.Wake(r.Context(), id, body.Services)
 	if err != nil {
 		fail(w, status(err), err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, run)
+}
+
+// wakePreview wakes the run a preview address belongs to and starts its
+// services, for the button on the preview's "asleep" page. It answers with
+// the run and the address to go back to.
+func (s *Server) wakePreview(w http.ResponseWriter, r *http.Request) {
+	key := r.PathValue("key")
+	port, err := strconv.Atoi(r.PathValue("port"))
+	if err != nil || port < 1 || port > 65535 {
+		fail(w, http.StatusBadRequest, "invalid port")
+		return
+	}
+	id, ok := s.Fleet.RunByPreviewKey(key)
+	if !ok {
+		fail(w, http.StatusNotFound, "no run is published at this address")
+		return
+	}
+	run, err := s.Fleet.Wake(r.Context(), id, true)
+	if err != nil {
+		fail(w, status(err), err.Error())
+		return
+	}
+	url := ""
+	if s.Fleet.PreviewURL != nil {
+		url = s.Fleet.PreviewURL(key, port)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"run": run, "url": url})
 }
 
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {

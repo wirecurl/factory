@@ -15,8 +15,9 @@ Requests and answers are JSON. Errors are `{"error": "message"}` with a status: 
 | `POST /api/runs/{id}/cancel` | Stops what the agent is doing; the sandbox stays awake. |
 | `POST /api/runs/{id}/requests/{req}` | Answers a permission request or a question. |
 | `PUT /api/runs/{id}/config` | Sets agent options, such as `{"model": "opus"}`. Kept with the run. |
-| `PATCH /api/runs/{id}` | Changes the run's idle timeout, retention or roles. |
-| `POST /api/runs/{id}/sandbox` | Wakes the run: starts a sandbox without a task. |
+| `PATCH /api/runs/{id}` | Changes the run's idle timeout, retention, roles, services or wake on visit. |
+| `POST /api/runs/{id}/sandbox` | Wakes the run: starts a sandbox without a task. With `{"services": true}` it also starts the servers the run remembers. |
+| `POST /api/previews/{key}/{port}/wake` | Wakes the run a preview address belongs to and starts its services. Answers `{"run", "url"}`, the preview address to return to. |
 | `DELETE /api/runs/{id}/sandbox` | Puts the run to sleep now. |
 | `DELETE /api/runs/{id}` | Removes the run's work state now; record and event log stay. |
 | `GET /api/runs/{id}/events` | The event log as server-sent events, then live. Resume with `?after=<seq>` or `Last-Event-ID`. |
@@ -81,17 +82,19 @@ A question has a form schema; answer with an action and, on accept, the content:
 
 ```json
 PATCH /api/runs/{id}
-{ "idleTimeout": "15m", "keep": "7d", "roles": { "advisor": "" } }
+{ "idleTimeout": "15m", "keep": "7d", "roles": { "advisor": "" },
+  "services": [{ "port": 3000, "command": "npm run dev", "dir": "/work/app" }],
+  "wakeOnVisit": true }
 ```
 
-All fields are optional. `idleTimeout: "default"` goes back to the host setting. In `roles`, a profile id turns a role on, `""` turns it off, and roles not named stay.
+All fields are optional. `idleTimeout: "default"` goes back to the host setting. In `roles`, a profile id turns a role on, `""` turns it off, and roles not named stay. `services` replaces how the run's servers start again after sleep: one per port, the command run with `sh -c`, `dir` absolute or left out for the work directory; services the runner detects later never replace these. `wakeOnVisit` is `true`, `false` or `"default"` for the host setting.
 
 ## Agent and settings
 
 | Request | What it does |
 |---|---|
 | `GET /api/agent` | What the hosts last learned about the agent: its options (models, effort, modes), commands and limits. |
-| `GET /api/settings`, `PUT /api/settings` | Lifetime defaults for all hosts: `idleTimeout`, `maxLifetime`, `maxTurnRuntime`, `keep`. |
+| `GET /api/settings`, `PUT /api/settings` | Lifetime defaults for all hosts: `idleTimeout`, `maxLifetime`, `maxTurnRuntime`, `keep`, `wakeOnVisit`. |
 | `POST /api/gc` | Cleanup on every host; `?dryRun=1` only reports. |
 
 ## Hosts and server

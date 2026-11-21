@@ -324,7 +324,7 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
             }}
             onReset={() => set({ workspace: undefined })}
           />
-          <Workspace run={id} view={view} tabs={tabs} width={wsPx} onCollapse={() => set({ workspaceOpen: false })}
+          <Workspace run={id} record={run} onRunChange={refresh} view={view} tabs={tabs} width={wsPx} onCollapse={() => set({ workspaceOpen: false })}
             repo={run?.repo} title={title} busy={busy} owner={owner} />
         </div>
       </div>

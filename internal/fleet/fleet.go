@@ -92,6 +92,7 @@ type Fleet struct {
 	nextSeq  map[string]int64 // per run, the next event sequence number expected
 	keys     map[string]string
 	keysRead bool
+	visits   visitGate  // wakes started by visits to previews
 	logMu    sync.Mutex // serializes writes to the central event logs
 }
 

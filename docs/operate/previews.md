@@ -23,4 +23,18 @@ Use a domain of its own for previews, not a subdomain of the interface's domain,
 
 So servers that listen only on localhost work. The request arrives with `Host: localhost:<port>` and a matching `Origin`, as on a developer's machine, which dev servers such as Vite and Next.js expect. Redirects to the app's localhost address are rewritten to the preview address. WebSockets pass through.
 
-Using a preview keeps the sandbox awake. When the run sleeps, the preview answers that the sandbox is asleep; wake the run and start the server again.
+Using a preview keeps the sandbox awake.
+
+## When the sandbox sleeps
+
+The runner remembers how the server on each port was started: it finds the process that owns the listening socket and walks up to the command that was typed (below the agent's tool shell, or the topmost process for a server started in the background). People can change or add commands in the preview. Waking a run with its services runs them again with `sh -c` in their directory, in a session of their own; the agent is not involved.
+
+A request to the preview of a sleeping run then gets one of these answers:
+
+| Situation | Answer |
+|---|---|
+| Wake on visit is on for the run (its own choice or **Settings → Lifetime defaults**) and it has services | The server wakes the run and starts its services; the visitor sees "Waking the sandbox", which reloads until the server answers. |
+| A wake for a visit failed in the last minute | Why, for example a missing credential. |
+| Otherwise | "The sandbox is asleep". With the interface on its own HTTPS domain, a button leads there: a signed-in person wakes the run and returns to the preview. |
+
+Wake on visit lets anyone with a preview's address start a sandbox on your host and the servers in it. Factory wakes a run at most once a minute for visits, and the woken sandbox falls asleep again after the idle timeout. It does not start the agent's work: no prompt is sent and no subscription is used. Turn it on for runs whose previews you hand out, not as the default on a server whose previews are widely shared.

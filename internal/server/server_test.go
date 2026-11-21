@@ -366,3 +366,43 @@ func TestHostsAreVisibleAndJoinable(t *testing.T) {
 		}
 	}
 }
+
+func TestRunServicesAndWakeOnVisitAreValidated(t *testing.T) {
+	ts, _ := newTestServer(t)
+	run := ts.URL + "/api/runs/20260101-000000-abcdef"
+	for body, mention := range map[string]string{
+		`{"services":[{"port":0,"command":"x"}]}`:                                "services",
+		`{"services":[{"port":3000,"command":""}]}`:                              "services",
+		`{"services":[{"port":3000,"command":"a"},{"port":3000,"command":"b"}]}`: "services",
+		`{"services":[{"port":3000,"command":"a","dir":"relative"}]}`:            "services",
+		`{"wakeOnVisit":"sometimes"}`:                                            "wakeOnVisit",
+		`{"wakeOnVisit":1}`:                                                      "wakeOnVisit",
+	} {
+		if code, res := do(t, "PATCH", run, body); code != 400 || !strings.Contains(res, mention) {
+			t.Errorf("PATCH %s = %d %s, want 400 mentioning %s", body, code, res, mention)
+		}
+	}
+}
+
+func TestWakingThroughAPreviewAddress(t *testing.T) {
+	ts, _ := newTestServer(t)
+	if code, _ := do(t, "POST", ts.URL+"/api/previews/"+testKey+"/0/wake", ""); code != 400 {
+		t.Errorf("port 0 = %d, want 400", code)
+	}
+	if code, _ := do(t, "POST", ts.URL+"/api/previews/"+testKey+"/3000/wake", ""); code != 404 {
+		t.Errorf("unknown key = %d, want 404", code)
+	}
+	if code, _ := do(t, "POST", ts.URL+"/api/runs/20260101-000000-abcdef/sandbox", "not json"); code != 400 {
+		t.Errorf("wake with a broken body = %d, want 400", code)
+	}
+}
+
+func TestWakeOnVisitIsAHostSetting(t *testing.T) {
+	ts, store := newTestServer(t)
+	if code, body := do(t, "PUT", ts.URL+"/api/settings", `{"wakeOnVisit":true}`); code != 200 || !strings.Contains(body, `"wakeOnVisit":true`) {
+		t.Fatalf("PUT settings = %d %s", code, body)
+	}
+	if !store.LoadSettings().WakeOnVisit {
+		t.Fatal("the setting was not stored")
+	}
+}
