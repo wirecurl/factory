@@ -34,9 +34,9 @@ export function PullRequestChip({ pr, className }: { pr: PullRequest; className?
       rel="noreferrer"
       title={pr.title}
       className={cn(
-        "inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full px-2.5 font-medium text-xs transition-colors duration-(--duration-quick)",
-        pr.state === "merged" ? "bg-[oklch(0.55_0.18_300)]/15 text-[oklch(0.5_0.18_300)]" : pr.state === "closed" ? "bg-muted text-muted-foreground" : "bg-state-running/15 text-state-running",
-        "hover:brightness-95",
+        "inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full bg-muted px-2.5 font-medium text-xs transition-colors duration-(--duration-quick)",
+        pr.state === "open" ? "text-foreground" : "text-muted-foreground",
+        "hover:text-foreground",
         className,
       )}
     >
@@ -157,7 +157,7 @@ export function Branch({ run, title, version, busy, owner }: { run: string; titl
 
   return (
     <div className="flex flex-col gap-4 px-3 pb-4">
-      <div className="flex flex-col gap-3 rounded-lg border bg-background p-3.5">
+      <div className="flex flex-col gap-3 rounded-sm border bg-background p-3.5">
         <div className="flex min-w-0 items-start gap-2.5">
           <GitBranchIcon weight="bold" className="mt-0.5 size-4.5 shrink-0" />
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -174,10 +174,10 @@ export function Branch({ run, title, version, busy, owner }: { run: string; titl
         </div>
         {st && (
           <div className="flex flex-wrap gap-1.5 text-xs">
-            <span className={cn("inline-flex h-6 items-center gap-1 rounded-full px-2.5", dirty ? "bg-signal/15 text-foreground" : "bg-muted text-muted-foreground")}>
+            <span className={cn("inline-flex h-6 items-center gap-1 rounded-full bg-muted px-2.5", dirty ? "font-medium text-foreground" : "text-muted-foreground")}>
               {dirty ? `${dirty} uncommitted ${dirty === 1 ? "file" : "files"}` : "Nothing uncommitted"}
             </span>
-            <span className={cn("inline-flex h-6 items-center gap-1 rounded-full px-2.5", st.unpushed ? "bg-signal/15 text-foreground" : "bg-muted text-muted-foreground")}>
+            <span className={cn("inline-flex h-6 items-center gap-1 rounded-full bg-muted px-2.5", st.unpushed ? "font-medium text-foreground" : "text-muted-foreground")}>
               {!st.pushed ? (st.commits.length ? "Not on GitHub yet" : "No commits yet") : st.unpushed ? `${st.unpushed} not pushed` : <><CheckIcon weight="bold" className="size-3" />On GitHub</>}
             </span>
             {pr && <PullRequestChip pr={pr} />}
@@ -185,7 +185,7 @@ export function Branch({ run, title, version, busy, owner }: { run: string; titl
         )}
         {git.error && <p className="text-muted-foreground text-sm">{git.error}</p>}
         {git.saved && (
-          <div className="flex flex-col gap-2 rounded-md bg-muted p-3 text-sm">
+          <div className="flex flex-col gap-2 rounded-sm bg-muted p-3 text-sm">
             <span className="font-medium">
               Kept before removal: {[git.saved.commits && `${git.saved.commits} unpushed ${git.saved.commits === 1 ? "commit" : "commits"}`, git.saved.files && `${git.saved.files} uncommitted ${git.saved.files === 1 ? "file" : "files"}`].filter(Boolean).join(" and ")}
             </span>
@@ -266,7 +266,7 @@ export function Branch({ run, title, version, busy, owner }: { run: string; titl
                 const online = st.pushed && i >= st.unpushed
                 const row = (
                   <>
-                    <GitCommitIcon weight="bold" className={cn("size-4 shrink-0", online ? "text-muted-foreground" : "text-signal")} />
+                    <GitCommitIcon weight="bold" className={cn("size-4 shrink-0", online ? "text-muted-foreground" : "text-signal-text")} />
                     <span className="min-w-0 flex-1 truncate text-sm">{c.subject}</span>
                     <span className="mono shrink-0 text-muted-foreground text-xs">{c.sha.slice(0, 7)}</span>
                     <span className="shrink-0 text-muted-foreground text-xs">{ago(c.time)}</span>
