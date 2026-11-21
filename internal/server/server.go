@@ -36,6 +36,7 @@ import (
 	"factory/internal/images"
 	"factory/internal/library"
 	"factory/internal/link"
+	"factory/internal/meter"
 	"factory/internal/profile"
 	"factory/internal/vault"
 )
@@ -71,6 +72,9 @@ type Server struct {
 	// Vault keeps the credentials, Egress lends them out.
 	Vault  *vault.Vault
 	Egress *egress.Exit
+	// Meter counts the tokens runs used through the egress, and what they
+	// cost.
+	Meter *meter.Ledger
 	// Profiles are the agent profiles new runs start from.
 	Profiles *profile.Store
 	// Library holds skills, helpers and the roles' standing instructions.
@@ -118,6 +122,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/runs/{id}/files", s.listFiles)
 	mux.HandleFunc("GET /api/runs/{id}/files/{path...}", s.readFile)
 	mux.HandleFunc("GET /api/runs/{id}/diff", s.diff)
+	mux.HandleFunc("GET /api/runs/{id}/usage", s.runUsage)
 	mux.HandleFunc("GET /api/runs/{id}/attachments/{name}", s.getAttachment)
 	mux.HandleFunc("POST /api/runs", s.startTurn)
 	mux.HandleFunc("POST /api/runs/{id}/turns", s.startTurn)

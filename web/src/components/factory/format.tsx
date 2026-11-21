@@ -1,3 +1,5 @@
+import type { MeterUse } from "@/lib/api"
+
 // Time and size in words. The first level says durations in words ("4 min
 // ago"); exact timers only where they tick.
 
@@ -87,6 +89,24 @@ export function tokens(n: number): string {
 
 export function money(amount: number, currency = "USD"): string {
   return new Intl.NumberFormat("en", { style: "currency", currency, maximumFractionDigits: 2 }).format(amount)
+}
+
+// usd shows a cost that may be a fraction of a cent.
+export function usd(amount: number): string {
+  if (amount > 0 && amount < 0.01) return "<$0.01"
+  return money(amount)
+}
+
+// tokenTotal is every token of a use, read and written.
+export function tokenTotal(t: MeterUse["tokens"]): number {
+  return t.input + t.cacheWrite + (t.cacheHour ?? 0) + t.cacheRead + t.output
+}
+
+// spendLine sums up a use: "$1.23 · 2.40M tokens". A use with answers from
+// models without a price says that its cost is a floor.
+export function spendLine(u: MeterUse): string {
+  const cost = u.unpriced ? `at least ${usd(u.cost)}` : usd(u.cost)
+  return `${cost} · ${tokens(tokenTotal(u.tokens))} tokens`
 }
 
 export function runTitle(run: { title?: string; id: string }): string {

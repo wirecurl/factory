@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"factory/internal/link"
+	"factory/internal/meter"
 	"factory/internal/vault"
 )
 
@@ -33,6 +35,7 @@ type chain struct {
 	gateway string // address of the gateway
 	seen    chan *http.Request
 	vault   *vault.Vault
+	meter   *meter.Ledger
 }
 
 func newChain(t *testing.T, policy Policy) *chain {
@@ -60,6 +63,10 @@ func newChain(t *testing.T, policy Policy) *chain {
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		fmt.Fprintf(w, "data: hello %s\n\n", r.URL.Path)
+		if r.URL.Path == "/v1/messages" {
+			io.WriteString(w, `data: {"type":"message_start","message":{"model":"claude-opus-5-5","usage":{"input_tokens":1000,"cache_read_input_tokens":20000,"output_tokens":1}}}`+"\n\n")
+			io.WriteString(w, `data: {"type":"message_delta","usage":{"output_tokens":500}}`+"\n\n")
+		}
 	}))
 	t.Cleanup(provider.Close)
 	// A destination for tunnels and plain HTTP.
@@ -69,6 +76,10 @@ func newChain(t *testing.T, policy Policy) *chain {
 	t.Cleanup(web.Close)
 
 	var err error
+	ch.meter, err = meter.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	ch.vault, err = vault.Open(t.TempDir(), filepath.Join(t.TempDir(), "k"))
 	if err != nil {
 		t.Fatal(err)
@@ -79,6 +90,7 @@ func newChain(t *testing.T, policy Policy) *chain {
 	webAddr := web.Listener.Addr().String()
 	ch.exit = &Exit{
 		Vault:     ch.vault,
+		Meter:     ch.meter,
 		Run:       func(id string) (string, string, bool) { return "h1", "", id == "1234-abcd" },
 		Policy:    func() Policy { return policy },
 		Upstreams: map[string]string{"anthropic": provider.URL},
@@ -154,7 +166,7 @@ func TestModelRequestsGetTheRealCredential(t *testing.T) {
 	}
 	body, _ := io.ReadAll(res.Body)
 	res.Body.Close()
-	if res.StatusCode != 200 || string(body) != "data: hello /v1/messages\n\n" {
+	if res.StatusCode != 200 || !strings.HasPrefix(string(body), "data: hello /v1/messages\n\n") || !strings.Contains(string(body), `"output_tokens":500`) {
 		t.Fatalf("answer %d %q", res.StatusCode, body)
 	}
 	got := <-ch.seen
@@ -164,6 +176,14 @@ func TestModelRequestsGetTheRealCredential(t *testing.T) {
 	c, _ := ch.vault.Resolve("anthropic", "")
 	if c.Requests != 1 || c.Limits["anthropic-ratelimit-unified-5h-utilization"] != "0.25" {
 		t.Fatalf("use of the credential = %+v", c)
+	}
+	// The answer's tokens count for the run and the credential, at Opus 5.5
+	// prices: 1000 × $4 + 20000 × $0.20 + 500 × $20 per million.
+	if u, ok := ch.meter.Run("1234-abcd"); !ok || u.Requests != 1 || u.Tokens.CacheRead != 20000 || u.Tokens.Output != 500 || math.Abs(u.Cost-0.018) > 1e-9 {
+		t.Fatalf("use of the run = %+v", u)
+	}
+	if u := ch.meter.Since(c.ID, time.Now().Add(-time.Hour)); u.Requests != 1 {
+		t.Fatalf("use of the credential's window = %+v", u)
 	}
 
 	// The provider's refusal reaches the agent and is kept with the credential.

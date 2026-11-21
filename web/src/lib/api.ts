@@ -618,6 +618,23 @@ export interface CredentialKindInfo {
   personal?: boolean
 }
 
+// MeterUse is what requests through the server used, counted from the
+// provider's answers. Cost is in US dollars at the list prices: money for an
+// API key, the equivalent value for a subscription. Unpriced counts answers
+// from models without a known price, which add nothing to it.
+export interface MeterUse {
+  requests: number
+  tokens: { input: number; cacheWrite: number; cacheHour?: number; cacheRead: number; output: number }
+  cost: number
+  unpriced?: number
+}
+
+// RunUsage is what a run's agents used, in all and per model.
+export interface RunUsage extends MeterUse {
+  models: Record<string, MeterUse>
+  updated?: string
+}
+
 // CredentialWindow is a subscription's use of one window, in percent, with its
 // reset in seconds since the epoch. Full means the provider refuses requests
 // until then.
@@ -649,6 +666,9 @@ export interface Credential {
   limitsAt?: string
   // The server's reading of the limits, as of the answer.
   usage?: { five?: CredentialWindow; week?: CredentialWindow }
+  // What this server's runs used of it in the last five hours and seven
+  // days. The provider's percentages count every use of the account.
+  factory?: { five: MeterUse; week: MeterUse }
   check?: { at: string; ok: boolean; message: string }
 }
 
@@ -838,6 +858,7 @@ export const api = {
   file: (id: string, path: string) =>
     call<FileContent>("GET", `${run(id)}/files/${path.split("/").map(encodeURIComponent).join("/")}`),
   diff: (id: string) => call<RunDiff>("GET", `${run(id)}/diff`),
+  runUsage: (id: string) => call<RunUsage>("GET", `${run(id)}/usage`),
   settings: () => call<Settings>("GET", "/api/settings"),
   saveSettings: (s: Partial<Settings>) => call<Settings>("PUT", "/api/settings", s),
   gc: (dryRun: boolean) => call<GCAction[]>("POST", `/api/gc${dryRun ? "?dryRun=1" : ""}`),

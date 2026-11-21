@@ -15,7 +15,7 @@ import { usePolled, useRuns } from "@/hooks/use-run"
 import { api, type Catalog, type Credential, type CredentialKind, type CredentialKindInfo, type CredentialWindow, type UserView } from "@/lib/api"
 
 import { Empty, LabeledMeter, ListCard, Page, PageHeader, Segmented } from "./bits"
-import { ago, resetsAt, until } from "./format"
+import { ago, resetsAt, until, spendLine } from "./format"
 import { BackToSettings } from "./settings-page"
 
 // Usage is a subscription's use in its two windows, as the server reads it
@@ -67,6 +67,14 @@ function status(c: Credential, kinds: CredentialKindInfo[]): string {
   const parts = [kind, `ends in …${c.hint}`]
   if (c.expiresAt) parts.push(`valid until about ${new Date(c.expiresAt).toLocaleDateString([], { dateStyle: "medium" })}`)
   return parts.join(" · ")
+}
+
+// shareTitle says what the server's share counts, and what its cost means.
+function shareTitle(c: Credential): string {
+  const what = c.kind === "claude-subscription"
+    ? "Cost is what the tokens would cost with an API key; the subscription is paid flat."
+    : "Cost is at the provider's list prices."
+  return `Counted from the provider's answers to this server's runs. Use of the account elsewhere is not in it. ${what}`
 }
 
 function health(c: Credential): { text: string; bad: boolean } {
@@ -137,6 +145,11 @@ export function CredentialsPage() {
                   <span className={h.bad ? "text-sm font-medium" : "truncate text-muted-foreground text-sm"}>
                     {h.text}{n > 0 && !h.bad ? ` · ${n} ${n === 1 ? "run" : "runs"} use it` : ""}
                   </span>
+                  {c.factory && (
+                    <span className="truncate text-muted-foreground text-sm tnum" title={shareTitle(c)}>
+                      Through this server: {spendLine(c.factory.five)} in 5 hours, {spendLine(c.factory.week)} in 7 days
+                    </span>
+                  )}
                 </span>
                 {u?.five && <LabeledMeter className="w-36" label="5 hours" value={u.five.used} note={windowNote(u.five)} />}
                 {u?.week && <LabeledMeter className="w-36" label="This week" value={u.week.used} note={windowNote(u.week)} />}

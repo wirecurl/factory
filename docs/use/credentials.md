@@ -19,6 +19,10 @@ The first credential for a provider becomes its **default**. Runs and profiles t
 
 For each credential: its kind, the last four characters, about when it ends, when it was last used and how often, the last refusal from the provider with its message, and, for subscriptions, how much of the 5-hour and weekly windows is used and when they reset. These figures come from the provider's answers to the agents' requests, so they are as fresh as the last request; the page updates by itself as agents work. A new subscription shows its windows with the first request an agent makes with it. When the provider refuses requests because a window ran out, that window shows as used up at 100% until it resets, even if the last figure before was a little lower. Home and the sidebar show the same for the default credential.
 
+Below that, each credential shows what this server's runs used of it in the last five hours and seven days: tokens and cost. Factory counts these itself from the provider's answers as they pass the server, for every agent of every run. They are the part of the account's use that went through Factory; use in claude.ai or in Claude Code on someone's laptop appears only in the provider's percentages. Cost is at the provider's list prices. For an API key that is what is billed; for a subscription it is what the same tokens would cost with an API key, a way to compare runs.
+
+A run shows the same for itself under its sandbox menu, as **Model use**, with a breakdown by model and kind of token on hover.
+
 From a credential's menu: **Check now**, **Use for new runs** (make it the default), **Rename**, **Belongs to…** (for a subscription), **Disconnect**.
 
 ## Whose a subscription is

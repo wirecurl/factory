@@ -24,6 +24,7 @@ Requests and answers are JSON. Errors are `{"error": "message"}` with a status: 
 | `GET /api/runs/{id}/files` | The tree of `/work`. Also while the run sleeps. |
 | `GET /api/runs/{id}/files/{path}` | One file. |
 | `GET /api/runs/{id}/diff` | Everything the run changed since its first sandbox started. |
+| `GET /api/runs/{id}/usage` | What the run's agents used, counted from the provider's answers: requests, tokens by kind (`input`, `cacheWrite`, `cacheHour`, `cacheRead`, `output`) and cost in US dollars at list prices, in all and per model. `unpriced` counts answers from models without a known price. |
 | `GET /api/runs/{id}/attachments/{name}` | A picture sent to the run, as named in its `user.message` event. |
 | `GET /api/runs/{id}/git` | The run's repository and where its branch stands: commits ahead of the base, uncommitted files, whether it is on GitHub, the pull request. |
 | `POST /api/runs/{id}/git/commit` | Commits all changes, `{"message": "…"}`. Wakes the sandbox if it sleeps; refused while a turn is in progress. |
@@ -130,7 +131,7 @@ All fields are optional. `idleTimeout: "default"` goes back to the host setting.
 
 | Request | What it does |
 |---|---|
-| `GET /api/credentials` | The kinds of credential and every credential's metadata. Never the secret. |
+| `GET /api/credentials` | The kinds of credential and every credential's metadata. Never the secret. With it: `usage`, the subscription's windows as the provider reports them, and `factory`, what this server's runs used of it in the last five hours and seven days. |
 | `POST /api/credentials` | `{"name", "kind", "secret"}`: stores a credential and checks it. `kind` is `claude-subscription` or `anthropic-api-key`. |
 | `PATCH /api/credentials/{id}` | `{"name"}` renames; `{"default": true}` makes it the provider's default. |
 | `POST /api/credentials/{id}/check` | Checks it with the provider again. |

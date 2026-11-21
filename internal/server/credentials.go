@@ -20,10 +20,12 @@ type credentialView struct {
 	Usage *vault.Usage `json:"usage,omitempty"`
 	// OwnerName is the name of the person a personal credential belongs to.
 	OwnerName string `json:"ownerName,omitempty"`
+	// Factory is what this server's runs used of it lately.
+	Factory *Share `json:"factory,omitempty"`
 }
 
 func (s *Server) viewOf(c vault.Credential) credentialView {
-	v := credentialView{Credential: c, Usage: vault.UsageOf(c.Limits, time.Now())}
+	v := credentialView{Credential: c, Usage: vault.UsageOf(c.Limits, time.Now()), Factory: s.shareOf(c.ID)}
 	if c.Owner != "" && s.Auth != nil {
 		if u, ok := s.Auth.Store.User(c.Owner); ok {
 			v.OwnerName = u.Name
@@ -167,6 +169,9 @@ func (s *Server) removeCredential(w http.ResponseWriter, r *http.Request) {
 	if err := s.Vault.Remove(r.PathValue("id")); err != nil {
 		fail(w, credStatus(err), err.Error())
 		return
+	}
+	if s.Meter != nil {
+		s.Meter.Forget(r.PathValue("id"))
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

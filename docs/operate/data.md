@@ -14,6 +14,7 @@ On the server:
 | `central/profiles.json` | agent profiles and role settings |
 | `central/library.json` | skills, helpers, changed role texts |
 | `central/server.json` | settings changed in the interface: join address, preview domain, network rules |
+| `central/usage.json` | tokens and cost per run and, for the last eight days, per credential and hour |
 | `central/settings.json` | lifetime defaults |
 | `vault.key` | the key for stored credentials; outside `central/` on purpose |
 

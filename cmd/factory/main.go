@@ -41,6 +41,7 @@ import (
 	"factory/internal/inspect"
 	"factory/internal/library"
 	"factory/internal/link"
+	"factory/internal/meter"
 	"factory/internal/profile"
 	"factory/internal/repo"
 	"factory/internal/runner"
@@ -282,6 +283,11 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 		return err
 	}
 	defer vlt.Flush()
+	ledger, err := meter.Open(central.Dir)
+	if err != nil {
+		return err
+	}
+	defer ledger.Flush()
 	profiles, err := profile.Open(filepath.Join(central.Dir, "profiles.json"))
 	if err != nil {
 		return err
@@ -372,6 +378,7 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 	cfg := server.LoadConfig(filepath.Join(central.Dir, "server.json"), initial)
 	exit := &egress.Exit{
 		Vault:  vlt,
+		Meter:  ledger,
 		Policy: func() egress.Policy { return cfg.Get().Egress },
 		Run: func(id string) (string, string, bool) {
 			run, err := central.Load(id)
@@ -510,7 +517,7 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 	}
 	fl.OnEvent = hks.Event
 	srv := &server.Server{Fleet: fl, Store: central, Ctx: ctx, Config: cfg, Info: info, Vault: vlt, Egress: exit, Profiles: profiles, Library: lib,
-		Web: web, Auth: &auth.Passkeys{Store: people}, Images: imgs, Hooks: hks}
+		Meter: ledger, Web: web, Auth: &auth.Passkeys{Store: people}, Images: imgs, Hooks: hks}
 	go srv.RunGCLoop(*gcEvery)
 	site = srv.Handler()
 	httpSrv := &http.Server{Addr: *addr, Handler: site}

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"factory/internal/link"
+	"factory/internal/meter"
 	"factory/internal/vault"
 )
 
@@ -62,6 +63,9 @@ type Exit struct {
 	// OnPush, when set, is told of every push to a run's own repository
 	// that GitHub accepted, with the branches it updated.
 	OnPush func(runID string, branches []string)
+	// Meter, when set, gets the tokens of every model answer, by run and
+	// credential.
+	Meter *meter.Ledger
 
 	once sync.Once
 	tr   *http.Transport
@@ -252,6 +256,11 @@ func (e *Exit) api(w http.ResponseWriter, r *http.Request, hostID, runID, credID
 			limits := limitHeaders(res.Header)
 			if res.StatusCode < 400 {
 				e.Vault.Used(cred.ID, res.StatusCode, "", limits)
+				if e.Meter != nil && path == "v1/messages" {
+					res.Body = meter.Body(res.Body, res.Header.Get("Content-Type"), func(a meter.Answer) {
+						e.Meter.Record(runID, cred.ID, a)
+					})
+				}
 				return nil
 			}
 			// Keep the provider's error message, which says nothing secret

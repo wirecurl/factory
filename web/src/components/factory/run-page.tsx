@@ -13,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useHosts } from "@/hooks/use-hosts"
 import { columns, useLayout, workspaceBounds } from "@/hooks/use-layout"
 import { useNow, useOwner, usePolled, useRun, useRunView } from "@/hooks/use-run"
-import { api, type Catalog, type ConfigOption, type HostView, type Run, type RunSource } from "@/lib/api"
+import { api, type Catalog, type ConfigOption, type CredentialKind, type HostView, type Run, type RunSource, type RunUsage } from "@/lib/api"
 import { agentShortName, isolationLabel, viewState, type ViewState } from "@/lib/states"
 import { cn } from "@/lib/utils"
 
@@ -22,7 +22,7 @@ import { Facts } from "./bits"
 import { PullRequestChip, RepoChip } from "./branch"
 import { Chat } from "./chat"
 import { Composer } from "./composer"
-import { countdown, parseDuration, runTitle, until } from "./format"
+import { countdown, parseDuration, runTitle, tokens, until, spendLine } from "./format"
 import { StateGlyph } from "./glyph"
 import { ResizeHandle } from "./resize-handle"
 import { openRequest, RequestDock } from "./requests"
@@ -68,6 +68,19 @@ function SourceChip({ source }: { source: RunSource }) {
   )
 }
 
+// spendTitle breaks a run's use down by model and kind of token.
+function spendTitle(use: RunUsage, kind?: CredentialKind): string {
+  const lines = Object.entries(use.models)
+    .sort(([, a], [, b]) => b.cost - a.cost)
+    .map(([model, u]) => `${model}: ${spendLine(u)}, ${u.requests} requests`)
+  const t = use.tokens
+  lines.push(`Read ${tokens(t.input)} new, ${tokens(t.cacheRead)} from cache, ${tokens(t.cacheWrite + (t.cacheHour ?? 0))} into cache; wrote ${tokens(t.output)}`)
+  lines.push(kind === "claude-subscription"
+    ? "Cost is what the tokens would cost with an API key; the subscription is paid flat."
+    : "Cost is at the provider's list prices.")
+  return lines.join("\n")
+}
+
 // sleepsAt is when an idle sandbox goes to sleep, if it will.
 function sleepsAt(run: Run, defaultIdle?: string): number | undefined {
   if (!run.container || run.state !== "idle") return undefined
@@ -81,6 +94,7 @@ function SandboxButton({ run, host, onChange }: { run: Run; host?: HostView; onC
   const { data: settings } = usePolled(api.settings, 60000)
   const { data: creds } = usePolled(api.credentials, 60000)
   const { data: profiles } = usePolled(api.profiles, 60000)
+  const { data: use } = usePolled(() => api.runUsage(run.id), 15000, [run.id])
   const prof = profiles?.profiles.find((p) => p.id === run.profile)
   const cred = creds?.credentials.find((c) => c.id === run.credential) ?? creds?.credentials.find((c) => c.default)
   const [confirm, setConfirm] = useState(false)
@@ -124,6 +138,9 @@ function SandboxButton({ run, host, onChange }: { run: Run; host?: HostView; onC
               ["Isolation", <>{iso.name} <span className="text-muted-foreground">· {iso.detail}</span></>],
               ["Profile", prof ? <Link href={`/settings/profiles/${prof.id}`} className="underline-offset-2 hover:underline">{prof.name}</Link> : run.profile ? "a deleted profile" : "–"],
               ["Credential", cred ? <>{cred.name}{cred.id !== run.credential && <span className="text-muted-foreground"> · default</span>}</> : "none connected"],
+              ["Model use", use && use.requests > 0
+                ? <span className="tnum" title={spendTitle(use, cred?.kind)}>{spendLine(use)}</span>
+                : <span className="text-muted-foreground">nothing yet</span>],
               ["Started", <span className="tnum">{new Date(run.created).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span>],
               ...(at ? [["Sleeps in", <span className="tnum">{countdown(at - now)}</span>] as [string, React.ReactNode]] : []),
               ["Work kept", expired ? "–" : run.expiresAt ? `until removed ${until(run.expiresAt)}` : `${run.keep} after the last turn`],
