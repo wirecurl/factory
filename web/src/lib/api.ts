@@ -1,5 +1,7 @@
 // Client for the Factory HTTP API. The web interface uses nothing else.
 
+import { buildHeader, noteBuild } from "./build"
+
 export type RunState = "running" | "waiting" | "idle" | "failed" | "interrupted" | "expired"
 
 export interface Run {
@@ -797,6 +799,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
+  noteBuild(res.headers.get(buildHeader))
   const text = await res.text()
   let data: any = undefined
   if (text) {
@@ -859,6 +862,7 @@ export const api = {
     call<FileContent>("GET", `${run(id)}/files/${path.split("/").map(encodeURIComponent).join("/")}`),
   diff: (id: string) => call<RunDiff>("GET", `${run(id)}/diff`),
   runUsage: (id: string) => call<RunUsage>("GET", `${run(id)}/usage`),
+  version: () => call<{ version: string; build: string }>("GET", "/api/version"),
   settings: () => call<Settings>("GET", "/api/settings"),
   saveSettings: (s: Partial<Settings>) => call<Settings>("PUT", "/api/settings", s),
   gc: (dryRun: boolean) => call<GCAction[]>("POST", `/api/gc${dryRun ? "?dryRun=1" : ""}`),

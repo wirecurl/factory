@@ -2,6 +2,8 @@
 
 The web interface uses only this API. It is served by `factory serve` on `--addr` (default `127.0.0.1:8080`). Every request under `/api/` needs a signed-in session or an API key (`Authorization: Bearer fx_…`), except `/api/auth/…`; see [Sign-in and access](../operate/access.md).
 
+Every answer under `/api/`, refused ones included, carries `X-Factory-Build`: a short hash of the web interface the server embeds. It changes exactly when the interface does, so a page can tell that it runs an older one.
+
 Requests and answers are JSON. Errors are `{"error": "message"}` with a status: 400 for a bad request, 404 for something that does not exist, 409 when the action does not fit the current state, 503 when the run's host is not connected.
 
 ## Runs
@@ -110,6 +112,7 @@ All fields are optional. `idleTimeout: "default"` goes back to the host setting.
 | `DELETE /api/hosts/tokens/{hash}` | Revokes a join token. |
 | `DELETE /api/hosts/{id}` | Revokes a host. |
 | `GET /api/server` | The server's setup: version, addresses, fingerprint, and what can be changed. |
+| `GET /api/version` | `{"version", "build"}`: the server's version and the build of its interface. Open to everyone signed in. |
 | `PUT /api/server/config` | `{"linkPublic", "previewDomain", "previewScheme"}`: changes take effect at once. |
 | `POST /mcp` | The MCP server; see [Integrations](../use/integrations.md). |
 | `GET /api/git` | The Git settings and the connected GitHub token, without its secret. |

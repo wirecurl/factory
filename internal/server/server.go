@@ -193,9 +193,10 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("DELETE /api/webhooks/{id}", s.removeHook)
 		mux.HandleFunc("POST /api/webhooks/{id}/test", s.testHook)
 	}
+	mux.HandleFunc("GET /api/version", s.getVersion)
 	s.authRoutes(mux)
 	s.mux = mux
-	return s.guard(mux)
+	return withBuild(uiBuild(), s.guard(mux))
 }
 
 // status maps an error from the fleet or a host to an HTTP status.

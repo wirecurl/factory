@@ -43,4 +43,6 @@ Work in progress lives in the hosts' volumes and is not part of that backup. Pus
 
 Hosts and server should run the same version. The host page shows each host's version.
 
+Pages of the interface that were open during the upgrade still run the previous interface. They notice on their next request: the icon at the bottom of the sidebar turns into a reload mark, and its popup offers **Reload**. The same popup shows which version runs.
+
 Shipped profiles, skills, helpers and role texts that nobody changed take the new version's texts on the server's next start.

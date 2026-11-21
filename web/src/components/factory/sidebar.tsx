@@ -17,6 +17,7 @@ import { Avatar, Count, Kbd, Ring, Segmented } from "./bits"
 import { useUsage, type UsageWindow } from "./credentials-page"
 import { resetsAt, runTitle } from "./format"
 import { Mark, StateGlyph } from "./glyph"
+import { VersionButton } from "./version"
 
 const navRow =
   "flex h-(--row-h-compact) w-full cursor-pointer items-center gap-2.5 rounded-full px-3 font-medium text-muted-foreground transition-colors duration-(--duration-quick) hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
@@ -252,7 +253,12 @@ export function Sidebar({ catalog, width }: { catalog?: Catalog; width: number }
 
       <span className="flex-1" />
       <Usage catalog={catalog} />
-      <UserMenu />
+      <div className="flex items-center gap-1">
+        <div className="min-w-0 flex-1">
+          <UserMenu />
+        </div>
+        <VersionButton />
+      </div>
       <Search open={searching} onOpenChange={setSearching} runs={sorted} />
     </aside>
   )
