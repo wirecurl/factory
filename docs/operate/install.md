@@ -15,14 +15,38 @@ A server is a host of its own unless started with `--local-host=false`. Two CPUs
 
 Factory runs as root, because it manages Docker, network and firewall.
 
+## Quick install
+
+On a Linux machine with Docker, as root:
+
+```sh
+make dist                                   # or build elsewhere and copy bin/factory over
+sudo bin/factory install --domain factory.example.com
+```
+
+`factory install`:
+
+- copies the binary to `/usr/local/bin/factory`,
+- writes the systemd service `factory` and starts it,
+- prints a link to set up the first account.
+
+With `--domain`, Factory serves the interface over HTTPS on ports 443 and 80, with a certificate from Let's Encrypt. Point the domain's A record at the machine first. Without a domain, use the localhost link through an SSH tunnel, or set a domain later in **Settings → Domains and HTTPS**. A machine without a domain of its own can use `<its IPv4>.sslip.io`, for example `203.0.113.7.sslip.io`.
+
+On its first start the server builds the sandbox image by itself, which takes a few minutes; **Settings → Sandbox image** shows the build's log.
+
+Run `factory install` again with a new binary to update: it replaces the binary and restarts the service, and everything else stays.
+
+Other flags: `--email` (for Let's Encrypt), `--addr` (the interface without HTTPS, default `127.0.0.1:8080`), `--link-addr` (where hosts connect, default `:7443`), `--preview-addr` (default `:80`, `""` for no previews).
+
 ## Build
 
 ```sh
-make                 # needs Go 1.26+ and Node 24; writes bin/factory
+make dist            # needs only Docker; writes bin/factory
+make                 # the same with Go 1.26+ and Node 24 installed
 make test            # optional: go vet and the tests
 ```
 
-The web interface is built into the binary. Without Node the binary still serves the API.
+The web interface and this documentation are built into the binary. Without Node, `make factory` still makes a binary that serves the API.
 
 ## Sandbox image
 
@@ -40,7 +64,9 @@ Use another image with `--image` or `FACTORY_IMAGE`. It must have an ACP agent o
 
 Follow [gVisor's installation guide](https://gvisor.dev/docs/user_guide/install/) and register `runsc` as a Docker runtime. Factory uses `runsc` when Docker knows it and `runc` otherwise; `--runtime` chooses explicitly. Each sandbox shows its isolation level in the interface.
 
-## Run the server as a service
+## Run the server as a service by hand
+
+`factory install` does this for you. To set it up yourself:
 
 ```ini
 # /etc/systemd/system/factory.service

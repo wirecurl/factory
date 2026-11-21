@@ -57,7 +57,7 @@ func env(key, fallback string) string {
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: factory <run|serve|host|ps|gc|auth|runner|inspect> [flags]")
+		fmt.Fprintln(os.Stderr, "usage: factory <install|serve|host|run|ps|gc|auth|runner|inspect|git> [flags]")
 		os.Exit(2)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -84,6 +84,8 @@ func main() {
 		err = cmdGC(ctx, store, os.Args[2:])
 	case "auth":
 		err = cmdAuth(store, os.Args[2:])
+	case "install":
+		err = cmdInstall(ctx, store, os.Args[2:])
 	default:
 		err = fmt.Errorf("unknown command %q", os.Args[1])
 	}
@@ -259,6 +261,8 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 	previewAddr := fs.String("preview-addr", "", "publish the sandboxes' ports on this address, e.g. :80; it may be public (default: off)")
 	previewDomain := fs.String("preview-domain", "", "domain whose subdomains point at this machine (default: <public IPv4>.sslip.io)")
 	previewScheme := fs.String("preview-scheme", "http", "scheme of the published addresses; https when a TLS proxy is in front")
+	domain := fs.String("domain", "", "domain of the interface; Factory serves HTTPS for it on ports 443 and 80 until changed in Settings, Domains and HTTPS")
+	email := fs.String("email", "", "address for Let's Encrypt, with --domain")
 	vaultKey := fs.String("vault-key", env("FACTORY_VAULT_KEY", filepath.Join(store.Dir, "vault.key")), "file with the key the stored credentials are encrypted with; keep it apart from backups of the data")
 	_ = fs.Parse(args)
 
@@ -356,6 +360,9 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 	info := server.ServerInfo{Version: version(), APIAddr: *addr, LinkListen: ln.Addr().String(),
 		CAFingerprint: link.Fingerprint(fl.Hub.CA.Cert), DataDir: central.Dir, BinarySum: fleet.BinarySum()}
 	initial := server.Config{LinkPublic: public, PreviewScheme: *previewScheme}
+	if *domain != "" {
+		initial.Web = server.WebConfig{HTTPS: true, Domain: strings.ToLower(*domain), Email: *email}
+	}
 	if *previewAddr != "" {
 		if initial.PreviewDomain, err = previewHost(*previewAddr, *previewDomain, *previewScheme); err != nil {
 			return err
@@ -387,6 +394,14 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 	// Hosts fetch the sandbox image on their egress connection; requests
 	// from sandboxes carry their run and go to the exit.
 	imgs := &images.Server{Name: d.Image, Dockerfile: sandbox.Dockerfile}
+	// A new server builds its sandbox image by itself, so the first run
+	// does not wait for someone to find the button.
+	if _, err := images.Inspect(ctx, d.Image); err != nil {
+		log.Printf("the sandbox image %s is missing; building it", d.Image)
+		if err := imgs.StartBuild(); err != nil {
+			log.Printf("sandbox image: %v", err)
+		}
+	}
 	fl.Hub.Egress = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, images.Path) && r.Header.Get(egress.HeaderRun) == "" {
 			imgs.ServeHTTP(w, r)

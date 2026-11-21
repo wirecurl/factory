@@ -1,7 +1,7 @@
 # Build the web interface, then the binary that embeds it. The web build
 # needs Node; without it, the binary serves only the API.
 
-.PHONY: all ui factory test docs clean
+.PHONY: all ui factory dist test docs clean
 
 all: ui factory
 
@@ -13,6 +13,12 @@ VERSION ?= $(shell git describe --always --dirty 2>/dev/null || echo dev)
 
 factory:
 	CGO_ENABLED=0 go build -ldflags "-X main.buildVersion=$(VERSION)" -o bin/factory ./cmd/factory
+
+# The same binary, built in Docker: no Go or Node needed here.
+dist:
+	docker build -f build/Dockerfile --build-arg VERSION=$(VERSION) --target go -t factory-build .
+	mkdir -p bin
+	id=$$(docker create factory-build) && docker cp $$id:/out/factory bin/factory && docker rm $$id >/dev/null
 
 test:
 	go vet ./...

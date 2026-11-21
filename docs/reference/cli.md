@@ -2,6 +2,18 @@
 
 One binary, `factory`, with several commands. All of them keep their data under `FACTORY_STATE` (default `/var/lib/factory`).
 
+## factory install
+
+Sets this machine up as a server: copies the binary to `/usr/local/bin/factory`, writes and starts the systemd service `factory`, and prints a link to set up the first account. Run again with a new binary to update. See [Installation](../operate/install.md).
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--domain` | none | Domain of the interface; Factory serves HTTPS for it on ports 443 and 80. |
+| `--email` | none | Address for Let's Encrypt. |
+| `--addr` | `127.0.0.1:8080` | Passed on to `serve`. |
+| `--link-addr` | `:7443` | Passed on to `serve`. |
+| `--preview-addr` | `:80` | Passed on to `serve`; `""` for no previews. |
+
 ## factory serve
 
 The central server: web interface and API, event logs, credentials, network exit, profiles, periodic cleanup, the port hosts connect to, and by default a host for this machine.
@@ -16,6 +28,7 @@ The central server: web interface and API, event logs, credentials, network exit
 | `--preview-addr` | off | Publish sandbox ports on this address, for example `:80`. May be public. |
 | `--preview-domain` | `<public IPv4>.sslip.io` | Domain whose subdomains point at this machine. Can be changed later. |
 | `--preview-scheme` | `http` | Scheme of plain preview addresses; `https` with a TLS proxy of your own in front. With HTTPS from Factory it is not needed. Can be changed later. |
+| `--domain`, `--email` | none | Serve HTTPS for this domain from the first start, as if set in Settings → Domains and HTTPS. Once changed there, the settings win. |
 | `--vault-key` | `$FACTORY_STATE/vault.key` | Key file for stored credentials. Env: `FACTORY_VAULT_KEY`. |
 | `--image` | `factory-sandbox` | Sandbox image for the local host. Env: `FACTORY_IMAGE`. |
 | `--runtime` | `runsc` if installed, else `runc` | Container runtime for the local host. |
@@ -80,6 +93,6 @@ Cleans up this machine: removes leftover sandboxes and volumes and expires runs 
 | `--min-free-gb` | `0` | Expire idle runs, oldest first, until this much disk is free. |
 | `--docker-root` | `/var/lib/docker` | Where Docker keeps its data, to measure free disk. |
 
-## factory runner, factory inspect
+## factory runner, factory inspect, factory git
 
-The in-sandbox side, started by the host: `runner` starts the agent and translates its protocol into events; `inspect` serves the file tree, files and diff. Not for people.
+The in-sandbox side, started by the host: `runner` clones the run's repository, starts the agent and translates its protocol into events; `inspect` serves the file tree, files, diff and the branch's state; `git` commits and pushes for a person. Not for people.

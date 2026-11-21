@@ -1,0 +1,9 @@
+.git
+bin
+spike
+web/node_modules
+docs/node_modules
+docs/.vitepress/dist
+docs/.vitepress/cache
+internal/server/ui/dist
+internal/server/docs/dist
