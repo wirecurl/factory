@@ -1,0 +1,31 @@
+# A tag like v0.1.0 makes a release: the binary, built the same way as
+# "make dist", its checksum, and the install script.
+#   git tag v0.1.0 && git push origin v0.1.0
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Test
+        run: go vet ./... && go test ./...
+      - name: Build
+        run: |
+          docker build -f build/Dockerfile --build-arg VERSION="$GITHUB_REF_NAME" --output type=local,dest=out .
+          mkdir dist
+          mv out/factory dist/factory-linux-amd64
+          cp build/install.sh dist/install.sh
+          test "$(dist/factory-linux-amd64 version)" = "$GITHUB_REF_NAME"
+          (cd dist && sha256sum factory-linux-amd64 install.sh > SHA256SUMS)
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --generate-notes --verify-tag

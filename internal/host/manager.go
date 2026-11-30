@@ -1138,6 +1138,26 @@ func (m *Manager) Inspect(ctx context.Context, runID string, args ...string) ([]
 	return []byte(out), nil
 }
 
+// Busy is how many sandboxes are in a turn or advising; restarting the
+// host now would end their work.
+func (m *Manager) Busy() int {
+	m.mu.Lock()
+	live := make([]*sandbox, 0, len(m.live))
+	for _, sb := range m.live {
+		live = append(live, sb)
+	}
+	m.mu.Unlock()
+	n := 0
+	for _, sb := range live {
+		sb.mu.Lock()
+		if sb.busy() || sb.adv.busy {
+			n++
+		}
+		sb.mu.Unlock()
+	}
+	return n
+}
+
 // LiveCount is how many sandboxes are awake.
 func (m *Manager) LiveCount() int {
 	m.mu.Lock()

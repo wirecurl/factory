@@ -2,7 +2,6 @@ package fleet
 
 import (
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -12,10 +11,10 @@ import (
 	"net/http"
 	"os"
 	"strings"
-	"sync"
 	"time"
 
 	"factory/internal/link"
+	"factory/internal/update"
 )
 
 // Token lets one host join. Only its hash is stored.
@@ -172,29 +171,10 @@ func (f *Fleet) JoinHandler() http.Handler {
 	return mux
 }
 
-var (
-	binOnce sync.Once
-	binSum  string
-)
-
 // BinarySum is the SHA-256 of the running binary, for join commands.
 func BinarySum() string {
-	binOnce.Do(func() {
-		self, err := os.Executable()
-		if err != nil {
-			return
-		}
-		fh, err := os.Open(self)
-		if err != nil {
-			return
-		}
-		defer fh.Close()
-		h := sha256.New()
-		if _, err := io.Copy(h, fh); err == nil {
-			binSum = hex.EncodeToString(h.Sum(nil))
-		}
-	})
-	return binSum
+	_, b := update.Self()
+	return b.Sum
 }
 
 // JoinCommand is the one command that makes a fresh Linux machine with

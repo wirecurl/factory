@@ -4,7 +4,7 @@ One binary, `factory`, with several commands. All of them keep their data under 
 
 ## factory install
 
-Sets this machine up as a server: copies the binary to `/usr/local/bin/factory`, writes and starts the systemd service `factory`, and prints a link to set up the first account. Run again with a new binary to update. See [Installation](../operate/install.md).
+Sets this machine up as a server: copies the binary to `/usr/local/bin/factory`, writes and starts the systemd service `factory`, and prints a link to set up the first account. Run again with a new binary to update; flags not given keep the values of the last install. See [Installation](../operate/install.md).
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -13,6 +13,10 @@ Sets this machine up as a server: copies the binary to `/usr/local/bin/factory`,
 | `--addr` | `127.0.0.1:8080` | Passed on to `serve`. |
 | `--link-addr` | `:7443` | Passed on to `serve`. |
 | `--preview-addr` | `:80` | Passed on to `serve`; `""` for no previews. |
+
+## factory version
+
+Prints the version.
 
 ## factory serve
 

@@ -34,6 +34,16 @@ func cmdInstall(ctx context.Context, store host.Store, args []string) error {
 	addr := fs.String("addr", "127.0.0.1:8080", "listen address of the interface without HTTPS, for an SSH tunnel")
 	linkAddr := fs.String("link-addr", ":7443", "where hosts connect")
 	previewAddr := fs.String("preview-addr", ":80", "where previews are published; \"\" for none")
+	// An update keeps what the last install chose; flags given now win.
+	old, _ := os.ReadFile(serverUnitPath)
+	if prev, ok := serveArgs(string(old)); ok {
+		*previewAddr = "" // absent from the unit: none
+		for k, v := range prev {
+			if f := fs.Lookup(k); f != nil {
+				_ = f.Value.Set(v)
+			}
+		}
+	}
 	_ = fs.Parse(args)
 
 	if os.Geteuid() != 0 {
@@ -92,7 +102,6 @@ Environment=FACTORY_STATE=%s
 [Install]
 WantedBy=multi-user.target
 `, installedPath, strings.Join(flags, " "), store.Dir)
-	old, _ := os.ReadFile(serverUnitPath)
 	if string(old) != unit {
 		if err := os.WriteFile(serverUnitPath, []byte(unit), 0o644); err != nil {
 			return fmt.Errorf("install: %w", err)
@@ -103,7 +112,7 @@ WantedBy=multi-user.target
 			return fmt.Errorf("systemctl %s: %v: %s", strings.Join(c, " "), err, strings.TrimSpace(string(out)))
 		}
 	}
-	fmt.Println("the server runs as the systemd service factory (journalctl -u factory -f)")
+	fmt.Printf("Factory %s runs as the systemd service factory (journalctl -u factory -f)\n", version())
 
 	// Wait until it answers, so the link below works at once.
 	_, port, _ := net.SplitHostPort(*addr)
@@ -150,6 +159,36 @@ WantedBy=multi-user.target
 	}
 	fmt.Println("The sandbox image is built in the background; Settings, Sandbox image shows how far it is.")
 	return nil
+}
+
+// serveArgs reads the flags of "factory serve" from a unit that install
+// wrote, as name and value.
+func serveArgs(unit string) (map[string]string, bool) {
+	for _, line := range strings.Split(unit, "\n") {
+		cmd, ok := strings.CutPrefix(strings.TrimSpace(line), "ExecStart=")
+		if !ok {
+			continue
+		}
+		f := strings.Fields(cmd)
+		if len(f) < 2 || f[1] != "serve" {
+			return nil, false
+		}
+		args := map[string]string{}
+		for i := 2; i < len(f); i++ {
+			k, ok := strings.CutPrefix(f[i], "--")
+			if !ok {
+				continue
+			}
+			if name, v, ok := strings.Cut(k, "="); ok {
+				args[name] = v
+			} else if i+1 < len(f) && !strings.HasPrefix(f[i+1], "--") {
+				args[k] = f[i+1]
+				i++
+			}
+		}
+		return args, true
+	}
+	return nil, false
 }
 
 // copyFile replaces dst with src, atomically.

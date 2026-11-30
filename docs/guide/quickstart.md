@@ -4,63 +4,32 @@ This sets up Factory on one Linux machine, connects a credential and starts a fi
 
 ## What you need
 
-- A Linux machine (x86-64) with Docker. Two CPUs and 4 GB of memory are enough to start.
-- Optional but recommended: [gVisor](https://gvisor.dev/docs/user_guide/install/) installed as a Docker runtime (`runsc`). Factory uses it automatically when it is there.
+- A Linux machine (x86-64) with systemd, for example a fresh Debian or Ubuntu VM. Two CPUs and 4 GB of memory are enough to start. The installer adds Docker and gVisor if they are missing.
 - A Claude subscription (Pro or Max) or an Anthropic API key.
-- To build Factory: Go 1.26 or newer, and Node 24 for the web interface. Building can happen on another machine.
 
-## 1. Build and install
+## 1. Install
 
-```sh
-git clone <repository> factory && cd factory
-make                                   # web interface, then bin/factory
-sudo install bin/factory /usr/local/bin/
-docker build -t factory-sandbox sandbox/   # or later in Settings → Sandbox image
-```
-
-`sandbox/Dockerfile` is the default sandbox image: Node.js, Git, ripgrep, the Claude Code agent adapter and a headless Chromium for checking web interfaces. Any image works if it has an ACP agent on its path and a non-root user whose home is `/home/node` and who owns `/work`.
-
-## 2. Run the server
-
-For a first try, in a terminal:
+On the machine, as root:
 
 ```sh
-sudo factory serve --preview-addr :80
+curl -fsSL https://github.com/wirecurl/factory/releases/latest/download/install.sh | sudo sh
 ```
 
-To keep it running, use a systemd service:
+The installer downloads the latest release, checks its checksum, installs Docker and gVisor where they are missing, and sets Factory up as the systemd service `factory`. With a domain whose A record points at the machine, add `-s -- --domain factory.example.com`: Factory then serves HTTPS with its own Let's Encrypt certificate. See [Installation](../operate/install.md) for the options, building it yourself, and a private repository.
 
-```ini
-# /etc/systemd/system/factory.service
-[Unit]
-Description=Factory
-After=docker.service
-Requires=docker.service
+On its first start the server builds the sandbox image, which takes a few minutes, becomes a host of its own, so this machine runs sandboxes right away, and creates the profiles, skills and helpers Factory ships with.
 
-[Service]
-ExecStart=/usr/local/bin/factory serve --addr 127.0.0.1:8080 --link-addr :7443 --preview-addr :80
-Restart=on-failure
+## 2. Open the interface
 
-[Install]
-WantedBy=multi-user.target
-```
+The installer ends with a link to set up the first account. With a domain, open the `https://` link. Without one, open a tunnel from your own computer and use the `localhost` link:
 
 ```sh
-sudo systemctl daemon-reload && sudo systemctl enable --now factory
+ssh -L 8080:localhost:8080 root@your-machine
 ```
 
-The server listens on `127.0.0.1:8080`. From your own computer, open a tunnel and use the interface in your browser:
+## 3. Make your account
 
-```sh
-ssh -L 8080:localhost:8080 you@your-machine
-# then open http://localhost:8080
-```
-
-On its first start the server also becomes a host of its own, so this machine runs sandboxes right away. It creates the profiles, skills and helpers Factory ships with.
-
-## 3. Tell Factory who you are
-
-At the bottom left of the interface, enter your name. Runs record who started them and who answered what.
+The link asks for your name and makes a passkey. Runs record who started them and who answered what. `sudo factory auth link` makes a new link if this one has expired.
 
 ## 4. Connect a credential
 

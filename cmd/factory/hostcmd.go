@@ -20,6 +20,7 @@ import (
 	"factory/internal/hostapi"
 	"factory/internal/images"
 	"factory/internal/link"
+	"factory/internal/update"
 )
 
 // buildVersion is set at build time with -ldflags "-X main.buildVersion=...".
@@ -54,7 +55,7 @@ func version() string {
 
 // hostFlags are the sandbox defaults of a host.
 func hostFlags(fs *flag.FlagSet, d *host.TurnOptions) {
-	fs.StringVar(&d.Image, "image", env("FACTORY_IMAGE", "factory-sandbox"), "sandbox image")
+	fs.StringVar(&d.Image, "image", env("FACTORY_IMAGE", defaultImage), "sandbox image")
 	fs.StringVar(&d.Runtime, "runtime", "", "container runtime (default: runsc if installed, else runc)")
 	fs.StringVar(&d.Credentials, "credentials", env("FACTORY_CREDENTIALS", ""), "env file with agent credentials; ignored once the host is joined, the server lends credentials then")
 	fs.StringVar(&d.Memory, "memory", "2g", "memory limit per sandbox")
@@ -111,8 +112,9 @@ func newHost(ctx context.Context, store host.Store, d host.TurnOptions, name str
 }
 
 // dial keeps the host's connections to the server, and gives its sandboxes
-// their way out through the server.
-func (h *localHost) dial(ctx context.Context, id *link.Identity) {
+// their way out through the server. With u, the host also follows the
+// server's binary.
+func (h *localHost) dial(ctx context.Context, id *link.Identity, u *update.Updater) {
 	h.dialer = &link.Dialer{ID: id, Version: version(), Handler: h.Handler(), Logf: log.Printf}
 	if err := h.startEgress(ctx); err != nil {
 		log.Printf("egress: %v; sandboxes cannot start until this is fixed", err)
@@ -121,6 +123,12 @@ func (h *localHost) dial(ctx context.Context, id *link.Identity) {
 	y := &images.Syncer{Name: h.Defaults.Image, Fetch: h.dialer.Egress()}
 	h.Host.Image, h.Host.ImageKick, h.Manager.ImageProblem = y.State, y.Kick, y.Problem
 	go y.Run(ctx, 10*time.Minute)
+	// So is the server's binary, for hosts on machines of their own.
+	if u != nil {
+		u.Fetch, u.Busy = h.dialer.Egress(), h.Manager.Busy
+		h.Host.Update = u.State
+		go u.Run(ctx, 5*time.Minute)
+	}
 	h.dialer.Run(ctx)
 }
 
@@ -155,6 +163,9 @@ func (h *localHost) startEgress(ctx context.Context) error {
 	return nil
 }
 
+// errUpdated ends a host whose binary was replaced with the server's.
+var errUpdated = errors.New("restarting with the server's version")
+
 func cmdHost(ctx context.Context, store host.Store, args []string) error {
 	if len(args) > 0 {
 		switch args[0] {
@@ -174,10 +185,23 @@ func cmdHost(ctx context.Context, store host.Store, args []string) error {
 	if err != nil {
 		return fmt.Errorf("this machine has not joined a server yet (factory host join): %w", err)
 	}
+	// The host follows the server's version. Only under systemd does it
+	// come back after ending for an update; by hand, it only says so.
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	u := &update.Updater{Version: version()}
+	if os.Getenv("INVOCATION_ID") != "" {
+		u.Restart = func() { cancel(errUpdated) }
+	}
 	h := newHost(ctx, store, d, id.Name)
 	defer h.Manager.Shutdown("factory host stopped")
-	log.Printf("factory host %s (%s) connecting to %s", id.Name, id.HostID, id.Server)
-	h.dial(ctx, id)
+	log.Printf("factory host %s %s (%s) connecting to %s", id.Name, version(), id.HostID, id.Server)
+	h.dial(ctx, id, u)
+	if errors.Is(context.Cause(ctx), errUpdated) {
+		// Not zero, so that systemd starts it again also with
+		// Restart=on-failure.
+		return errUpdated
+	}
 	return nil
 }
 

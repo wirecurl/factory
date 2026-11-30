@@ -22,6 +22,7 @@ import (
 	"factory/internal/host"
 	"factory/internal/images"
 	"factory/internal/repo"
+	"factory/internal/update"
 )
 
 var runIDPattern = regexp.MustCompile(`^[0-9a-f-]{1,64}$`)
@@ -48,6 +49,7 @@ type Info struct {
 	Time       time.Time      `json:"time"`
 	Egress     *EgressInfo    `json:"egress,omitempty"`
 	ImageSync  *images.Sync   `json:"imageSync,omitempty"`
+	Update     *update.State  `json:"update,omitempty"`
 	Errors     []string       `json:"errors,omitempty"`
 	Extra      map[string]any `json:"extra,omitempty"`
 }
@@ -81,6 +83,8 @@ type Host struct {
 	// Image reports on the sandbox image; ImageKick checks it now.
 	Image     func() images.Sync
 	ImageKick func()
+	// Update reports whether the host runs the server's binary.
+	Update func() update.State
 
 	started time.Time
 	once    sync.Once
@@ -777,6 +781,14 @@ func (h *Host) collectInfo(ctx context.Context) Info {
 	if h.Image != nil {
 		st := h.Image()
 		in.ImageSync = &st
+	}
+	if h.Update != nil {
+		st := h.Update()
+		in.Update = &st
+		switch st.State {
+		case "failed", "manual":
+			in.Errors = append(in.Errors, "update: "+st.Error)
+		}
 	}
 	readSystem(&in, h.Store.Dir)
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)

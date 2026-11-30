@@ -36,19 +36,15 @@ Everything is set up and watched in the interface: hosts with live connection st
 
 ## Quick start
 
-Needs Linux, Docker, Go 1.26+ and Node 24 to build; gVisor is used when installed.
+On a Linux machine (x86-64) with systemd, as root:
 
 ```sh
-make                                  # bin/factory with the web interface
-sudo install bin/factory /usr/local/bin/
-docker build -t factory-sandbox sandbox/   # or later in Settings → Sandbox image; other hosts load it from the server
-sudo factory serve --preview-addr :80
-ssh -L 8080:localhost:8080 you@machine   # from your computer, then open http://localhost:8080
+curl -fsSL https://github.com/wirecurl/factory/releases/latest/download/install.sh | sudo sh -s -- --domain factory.example.com
 ```
 
-Then connect a credential in Settings → Credentials and start a run on Home. The [quick start](docs/guide/quickstart.md) has the details, including running it as a service.
+It installs Docker and gVisor where missing, then Factory as the systemd service `factory`, and ends with a link to set up the first account. Without `--domain`, use the localhost link through `ssh -L 8080:localhost:8080 root@machine`. Running the same command again updates the server; hosts follow by themselves. Then connect a credential in Settings → Credentials and start a run on Home. The [quick start](docs/guide/quickstart.md) and [installation](docs/operate/install.md) have the details, including building it yourself (`make dist`, needs only Docker).
 
-On the first start the server logs a one-time setup link (`sudo factory auth link` makes a new one): open it, enter your name and make a passkey. People sign in with passkeys, programs with API keys ([details](docs/operate/access.md)). For access without the tunnel, set a domain in Settings → Domains and HTTPS; Factory then serves HTTPS with its own Let's Encrypt certificates ([details](docs/operate/domains.md)).
+The setup link is valid for a day (`sudo factory auth link` makes a new one): open it, enter your name and make a passkey. People sign in with passkeys, programs with API keys ([details](docs/operate/access.md)). For access without the tunnel, set a domain in Settings → Domains and HTTPS; Factory then serves HTTPS with its own Let's Encrypt certificates ([details](docs/operate/domains.md)).
 
 ## Development
 

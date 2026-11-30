@@ -22,6 +22,8 @@ The command:
 - joins with the one-time token; the host trusts the server only if its certificate authority has the fingerprint in the command,
 - installs and starts the systemd service `factory-host`.
 
+A host keeps itself on the server's version: when the server is updated, the host loads the new binary over its connection and restarts once its sandboxes are between turns.
+
 The dialog shows when the new host has joined and connected. The token is valid for one hour and only once; open commands are listed under the hosts and can be revoked.
 
 The address in the command is the server's **join address** (Settings → Server). It defaults to the server's public IPv4 and port 7443; change it if hosts reach the server under another name.

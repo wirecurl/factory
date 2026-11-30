@@ -9,6 +9,8 @@
 //	factory runner  the in-sandbox side; started by the host, not by people
 //	factory inspect the in-sandbox side of the file tree, file and diff views
 //	factory auth    make a setup link, to sign in for the first time or again
+//	factory install set this machine up as a server, or update it
+//	factory version print the version
 package main
 
 import (
@@ -46,9 +48,13 @@ import (
 	"factory/internal/repo"
 	"factory/internal/runner"
 	"factory/internal/server"
+	"factory/internal/update"
 	"factory/internal/vault"
 	"factory/sandbox"
 )
+
+// defaultImage is the sandbox image built from the shipped Dockerfile.
+const defaultImage = "factory-sandbox"
 
 func env(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
@@ -59,7 +65,7 @@ func env(key, fallback string) string {
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: factory <install|serve|host|run|ps|gc|auth|runner|inspect|git> [flags]")
+		fmt.Fprintln(os.Stderr, "usage: factory <install|serve|host|run|ps|gc|auth|version|runner|inspect|git> [flags]")
 		os.Exit(2)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -88,6 +94,8 @@ func main() {
 		err = cmdAuth(store, os.Args[2:])
 	case "install":
 		err = cmdInstall(ctx, store, os.Args[2:])
+	case "version", "--version", "-v":
+		fmt.Println(version())
 	default:
 		err = fmt.Errorf("unknown command %q", os.Args[1])
 	}
@@ -107,7 +115,7 @@ func cmdRun(ctx context.Context, store host.Store, args []string) error {
 	fs.StringVar(&o.RunID, "run", "", "continue this run instead of starting a new one")
 	fs.StringVar(&o.Prompt, "prompt", "", "what the agent should do")
 	fs.StringVar(&o.Owner, "owner", who, "person who triggers the run")
-	fs.StringVar(&o.Image, "image", env("FACTORY_IMAGE", "factory-sandbox"), "sandbox image")
+	fs.StringVar(&o.Image, "image", env("FACTORY_IMAGE", defaultImage), "sandbox image")
 	fs.StringVar(&o.Runtime, "runtime", "", "container runtime (default: runsc if installed, else runc)")
 	fs.StringVar(&o.Credentials, "credentials", env("FACTORY_CREDENTIALS", ""), "env file with the owner's agent credentials")
 	keep := fs.String("keep", "", "keep work state this long after the last turn, e.g. 7d (default: host setting)")
@@ -413,16 +421,26 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 	// from sandboxes carry their run and go to the exit.
 	imgs := &images.Server{Name: d.Image, Dockerfile: sandbox.Dockerfile}
 	// A new server builds its sandbox image by itself, so the first run
-	// does not wait for someone to find the button.
-	if _, err := images.Inspect(ctx, d.Image); err != nil {
-		log.Printf("the sandbox image %s is missing; building it", d.Image)
+	// does not wait for someone to find the button; an upgraded one builds
+	// it again when the shipped Dockerfile changed. Until the build is
+	// done, the old image serves. An image of another name is someone's
+	// own and only built when missing.
+	if why := imgs.Stale(ctx, d.Image == defaultImage); why != "" {
+		log.Printf("building the sandbox image %s: %s", d.Image, why)
 		if err := imgs.StartBuild(); err != nil {
 			log.Printf("sandbox image: %v", err)
 		}
 	}
+	// So do they fetch the server's binary, to follow its version.
+	bin := &update.Server{Version: version()}
 	fl.Hub.Egress = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, images.Path) && r.Header.Get(egress.HeaderRun) == "" {
+		switch {
+		case r.Header.Get(egress.HeaderRun) != "":
+		case strings.HasPrefix(r.URL.Path, images.Path):
 			imgs.ServeHTTP(w, r)
+			return
+		case strings.HasPrefix(r.URL.Path, update.Path):
+			bin.ServeHTTP(w, r)
 			return
 		}
 		exit.ServeHTTP(w, r)
@@ -474,7 +492,7 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 		}
 		h := newHost(ctx, store, d, name)
 		defer h.Manager.Shutdown("factory service stopped")
-		go h.dial(ctx, id)
+		go h.dial(ctx, id, nil)
 	}
 
 	people, err := auth.Open(filepath.Join(central.Dir, "auth"))

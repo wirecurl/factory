@@ -36,10 +36,12 @@ Work in progress lives in the hosts' volumes and is not part of that backup. Pus
 
 ## Upgrades
 
-1. Build or download the new binary.
-2. On the server: replace `/usr/local/bin/factory` and restart the service. Sandboxes on the server's own host stop; their runs continue with the next message.
-3. On each host: replace the binary and restart `factory-host`.
-4. If `sandbox/Dockerfile` changed, rebuild the image in Settings → Sandbox image; hosts load the new one by themselves.
+Run the install command again, or install a new binary with `factory install` (see [Installation](install.md#update)). The server restarts with it; sandboxes on its own host stop, and their runs continue with the next message.
+
+The rest follows by itself:
+
+- Each host checks every five minutes that it runs the server's binary. When not, it loads the server's over its own connection, checks its SHA-256, puts it in place of its own and restarts once none of its sandboxes is in a turn. Only a host that runs as the systemd service `factory-host` does so; one started by hand says on its page that it needs the new binary.
+- If the new version ships another `sandbox/Dockerfile`, the server builds the image again on its first start, and the hosts load the new one.
 
 Hosts and server should run the same version. The host page shows each host's version.
 

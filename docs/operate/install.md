@@ -17,12 +17,19 @@ Factory runs as root, because it manages Docker, network and firewall.
 
 ## Quick install
 
-On a Linux machine with Docker, as root:
+On a Linux machine with systemd, as root:
 
 ```sh
-make dist                                   # or build elsewhere and copy bin/factory over
-sudo bin/factory install --domain factory.example.com
+curl -fsSL https://github.com/wirecurl/factory/releases/latest/download/install.sh \
+  | sudo sh -s -- --domain factory.example.com
 ```
+
+The script:
+
+- installs Docker with Docker's own script if it is missing,
+- installs gVisor on a fresh Debian or Ubuntu machine and registers `runsc` with Docker,
+- downloads the latest release and checks it against the release's `SHA256SUMS`,
+- runs `factory install` with everything after `--`.
 
 `factory install`:
 
@@ -34,9 +41,49 @@ With `--domain`, Factory serves the interface over HTTPS on ports 443 and 80, wi
 
 On its first start the server builds the sandbox image by itself, which takes a few minutes; **Settings → Sandbox image** shows the build's log.
 
-Run `factory install` again with a new binary to update: it replaces the binary and restarts the service, and everything else stays.
+Other flags of `factory install`: `--email` (for Let's Encrypt), `--addr` (the interface without HTTPS, default `127.0.0.1:8080`), `--link-addr` (where hosts connect, default `:7443`), `--preview-addr` (default `:80`, `""` for no previews).
 
-Other flags: `--email` (for Let's Encrypt), `--addr` (the interface without HTTPS, default `127.0.0.1:8080`), `--link-addr` (where hosts connect, default `:7443`), `--preview-addr` (default `:80`, `""` for no previews).
+The script reads these environment variables, set them after `sudo`, for example `curl … | sudo FACTORY_VERSION=v0.2.0 sh`:
+
+| Variable | Meaning |
+|---|---|
+| `FACTORY_VERSION` | Release to install, for example `v0.2.0`. Default: the latest. |
+| `FACTORY_BINARY` | Install this binary instead of downloading one, for example one from `make dist`. |
+| `FACTORY_REPO` | GitHub repository of the releases. Default: `wirecurl/factory`. |
+| `GITHUB_TOKEN` | A token that may read the repository, while it is private. |
+| `FACTORY_GVISOR` | `no` to skip gVisor; `yes` to install it on a server that runs already. That restarts Docker, so the server's sandboxes stop. |
+
+### From a private repository
+
+While the repository is private, the release URLs need a token. Make a fine-grained token with read access to the repository's contents, then:
+
+```sh
+export GITHUB_TOKEN=github_pat_…
+curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" \
+  https://raw.githubusercontent.com/wirecurl/factory/main/build/install.sh \
+  | sudo -E sh -s -- --domain factory.example.com
+```
+
+### With a binary of your own
+
+Build it anywhere with Docker (see [Build](#build)), copy it over and install it:
+
+```sh
+make dist
+scp bin/factory build/install.sh root@server:/tmp/
+ssh root@server 'FACTORY_BINARY=/tmp/factory sh /tmp/install.sh --domain factory.example.com'
+```
+
+`/tmp/factory install --domain …` alone does the same without setting up Docker and gVisor.
+
+## Update
+
+Run the same command again. The script installs the new release; `factory install` replaces the binary, keeps the flags of the last install, and restarts the service. Sandboxes on the server's own host stop; their runs continue with the next message. Everything else follows by itself:
+
+- **Hosts** fetch the server's binary over their own connection, put it in place and restart once none of their sandboxes is in a turn. Their page shows the version they run.
+- **The sandbox image** is built again on the server's first start when the new version ships another `sandbox/Dockerfile`. The old image serves until the new one is ready, and hosts load it as they load any new image.
+
+See [Data, backups, upgrades](data.md#upgrades) for what else to know.
 
 ## Build
 
@@ -48,17 +95,23 @@ make test            # optional: go vet and the tests
 
 The web interface and this documentation are built into the binary. Without Node, `make factory` still makes a binary that serves the API.
 
-## Sandbox image
+## Release
 
-The server builds the sandbox image from the Dockerfile in the binary: **Settings → Sandbox image → Build**, with the build's log on the page. Or build it by hand from the repository:
+A tag that starts with `v` makes a GitHub release:
 
 ```sh
-docker build -t factory-sandbox sandbox/
+git tag v0.1.0 && git push origin v0.1.0
 ```
+
+The workflow `.github/workflows/release.yml` runs the tests, builds the binary as `make dist` does, with the tag as its version, and publishes `factory-linux-amd64`, `install.sh` and `SHA256SUMS`. The install command above then finds it as the latest release.
+
+## Sandbox image
+
+The server builds the sandbox image from the Dockerfile in the binary: by itself on its first start and after an update that changes the Dockerfile, or on request in **Settings → Sandbox image → Build**, with the build's log on the page.
 
 Other hosts need nothing: each checks every ten minutes that it has the same image as the server and loads the server's over its own connection when not, about 1 GB the first time. Until then its sandboxes do not start and say why. The page shows every host's state and checks one at once on request.
 
-Use another image with `--image` or `FACTORY_IMAGE`. It must have an ACP agent on its path (by default `claude-agent-acp`), a non-root user with home `/home/node` who owns `/work`. The host page warns when the image is missing.
+Use another image with `--image` or `FACTORY_IMAGE`. It must have an ACP agent on its path (by default `claude-agent-acp`), a non-root user with home `/home/node` who owns `/work`. The host page warns when the image is missing. The server builds an image of another name only when it is missing, and never replaces it on an update. An image built by hand under the default name `factory-sandbox` is replaced on the next start.
 
 ## Install gVisor
 

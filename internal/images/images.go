@@ -10,6 +10,8 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -48,6 +50,21 @@ func Inspect(ctx context.Context, name string) (Image, error) {
 	return img, nil
 }
 
+// LabelDockerfile marks an image Factory built with the SHA-256 of the
+// Dockerfile it came from, so that a newer Factory knows to build again.
+const LabelDockerfile = "factory.dockerfile"
+
+// Label is one label of an image in the local Docker, or "".
+func Label(ctx context.Context, name, key string) string {
+	out, err := exec.CommandContext(ctx, "docker", "image", "inspect", "--format", "{{json .Config.Labels}}", name).Output()
+	if err != nil {
+		return ""
+	}
+	var labels map[string]string
+	_ = json.Unmarshal(out, &labels)
+	return labels[key]
+}
+
 // Server builds the image and hands it out.
 type Server struct {
 	Name       string
@@ -76,6 +93,31 @@ type State struct {
 	Present    bool   `json:"present"`
 	Build      Build  `json:"build"`
 	Dockerfile string `json:"dockerfile"`
+}
+
+// DockerfileSum is the SHA-256 of the shipped Dockerfile.
+func (s *Server) DockerfileSum() string {
+	sum := sha256.Sum256(s.Dockerfile)
+	return hex.EncodeToString(sum[:])
+}
+
+// Stale says why the image should be built again, or "" when it need not:
+// it is missing, or Factory built it from another Dockerfile. An image
+// without the label was built by hand or by an older Factory; with
+// unlabeled, it counts as stale too.
+func (s *Server) Stale(ctx context.Context, unlabeled bool) string {
+	if _, err := Inspect(ctx, s.Name); err != nil {
+		return "it is missing"
+	}
+	switch l := Label(ctx, s.Name, LabelDockerfile); {
+	case l == s.DockerfileSum():
+		return ""
+	case l != "":
+		return "this version of Factory ships another Dockerfile"
+	case unlabeled:
+		return "it was not built from this version's Dockerfile"
+	}
+	return ""
 }
 
 func (s *Server) State(ctx context.Context) State {
@@ -114,7 +156,8 @@ func (s *Server) line(l string) {
 func (s *Server) build() {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "docker", "build", "--progress", "plain", "--pull", "-t", s.Name, "-")
+	cmd := exec.CommandContext(ctx, "docker", "build", "--progress", "plain", "--pull",
+		"--label", LabelDockerfile+"="+s.DockerfileSum(), "-t", s.Name, "-")
 	cmd.Stdin = bytes.NewReader(s.Dockerfile)
 	pr, pw := io.Pipe()
 	cmd.Stdout, cmd.Stderr = pw, pw
