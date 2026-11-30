@@ -103,3 +103,28 @@ func TestPromptPutsPicturesBeforeTheText(t *testing.T) {
 		t.Fatalf("a picture alone gave %v", got)
 	}
 }
+
+func TestReachableKeepsPortsThatAnswerOnLocalhost(t *testing.T) {
+	answers := map[int]bool{3000: true, 7777: false}
+	dials := map[int]int{}
+	r := reachable{dial: func(p int) bool { dials[p]++; return answers[p] }}
+
+	if got := r.filter([]int{3000, 7777}); !slices.Equal(got, []int{3000}) {
+		t.Fatalf("first = %v, want [3000]", got)
+	}
+	// A port that answered is not tried again while it shows; one that did
+	// not is, and counts once it answers.
+	answers[7777] = true
+	if got := r.filter([]int{3000, 7777}); !slices.Equal(got, []int{3000, 7777}) {
+		t.Fatalf("second = %v, want both", got)
+	}
+	if dials[3000] != 1 || dials[7777] != 2 {
+		t.Fatalf("dials = %v, want 3000 once and 7777 twice", dials)
+	}
+	// A port that went away is tried again when it shows again.
+	r.filter([]int{7777})
+	answers[3000] = false
+	if got := r.filter([]int{3000, 7777}); !slices.Equal(got, []int{7777}) {
+		t.Fatalf("third = %v, want [7777]", got)
+	}
+}

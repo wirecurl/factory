@@ -141,6 +141,10 @@ func repoInstructions(r *host.Repo) string {
 - "git push" publishes the branch on GitHub. Only this branch can be pushed; other branches, tags and other repositories are refused.
 - You cannot reach the GitHub API, and you need no token: Factory takes care of access. A person opens the pull request from Factory.
 - When you are done, end with a short summary of what changed and how you checked it. It becomes the pull request's description.
+
+# Running the project
+
+When the sandbox has Docker ("docker info" answers), Factory starts the repository's Compose file with "docker compose up --detach --wait" whenever the sandbox starts; "docker compose ps" shows its services, /tmp/factory-services/compose.log what Compose printed. Their published ports are on localhost, as on a developer's machine. Start the application itself as the project's README describes; a server listening on a port shows in the preview and starts again after the sandbox slept.
 `, r.Name, r.Branch, base)
 }
 

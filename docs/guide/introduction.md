@@ -6,7 +6,7 @@ Factory runs coding agents, such as Claude Code, in sandboxes on Linux machines 
 
 Coding agents are most useful when they can work on their own: install packages, run tests, start servers, take their time. That is also when they are risky to run on a laptop or a shared server. Factory gives each run a place of its own, with:
 
-- **isolation**: a container per run, with gVisor where it is installed, no access to the host, no Docker socket, CPU and memory limits;
+- **isolation**: a container per run, with gVisor where it is installed, no access to the host or its Docker (with gVisor, a Docker of its own for Compose services), CPU and memory limits;
 - **no secrets inside**: credentials stay on the server; the sandbox holds a placeholder, and the server puts the real secret into requests as they leave;
 - **controlled network**: sandboxes reach the internet only through the server, which allows model APIs, code hosts and package registries and refuses the rest unless you allow it;
 - **a complete record**: every message, tool call, file change and decision is in an event log you can read later, stream live or build on.

@@ -136,6 +136,13 @@ func (p procFS) startCommand(port int, agents map[int]bool, self int) (command, 
 		chain = append(chain, ppid)
 	}
 
+	// Ports the sandbox's Docker publishes come back with the Compose
+	// services, not by starting its proxy or a container's process again.
+	for _, pid := range chain {
+		if fromDocker(p.argv(pid)) {
+			return "", ""
+		}
+	}
 	pick := p.pickStarter(chain, agents)
 	if pick == 0 {
 		return "", ""
@@ -175,6 +182,17 @@ func (p procFS) pickStarter(chain []int, agents map[int]bool) int {
 		return chain[max(j, 0)]
 	}
 	return chain[0]
+}
+
+// dockerParts are the programs of a Docker engine that own or start the
+// processes behind its containers' ports.
+var dockerParts = map[string]bool{
+	"dockerd": true, "docker-proxy": true, "containerd": true,
+	"containerd-shim": true, "containerd-shim-runc-v2": true, "runc": true, "docker-init": true,
+}
+
+func fromDocker(argv []string) bool {
+	return len(argv) > 0 && dockerParts[filepath.Base(argv[0])]
 }
 
 var shells = map[string]bool{"sh": true, "bash": true, "dash": true, "zsh": true, "ash": true, "fish": true}

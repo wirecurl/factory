@@ -1,0 +1,133 @@
+package runner
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"factory/internal/event"
+)
+
+func TestAwaitNetworkKeepsWhatCameBefore(t *testing.T) {
+	cmds := make(chan event.Command, 4)
+	cmds <- event.Command{Type: "prompt", Text: "hi"}
+	cmds <- event.Command{Type: "network"}
+	cmds <- event.Command{Type: "close"}
+	close(cmds)
+
+	early, err := awaitNetwork(cmds, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for c := range prepend(early, cmds) {
+		got = append(got, c.Type)
+	}
+	if !slices.Equal(got, []string{"prompt", "close"}) {
+		t.Fatalf("commands after the network = %v", got)
+	}
+}
+
+func TestAwaitNetworkGivesUp(t *testing.T) {
+	cmds := make(chan event.Command)
+	if _, err := awaitNetwork(cmds, 10*time.Millisecond); err == nil {
+		t.Fatal("no error without the host's word")
+	}
+	close(cmds)
+	if _, err := awaitNetwork(cmds, time.Second); err == nil {
+		t.Fatal("no error when the host went away")
+	}
+}
+
+func TestComposeFileInDockersOrder(t *testing.T) {
+	dir := t.TempDir()
+	if got := composeFile(dir); got != "" {
+		t.Fatalf("empty directory: %q", got)
+	}
+	must(t, os.WriteFile(filepath.Join(dir, "docker-compose.yml"), nil, 0o644))
+	if got := composeFile(dir); got != "docker-compose.yml" {
+		t.Fatalf("got %q", got)
+	}
+	must(t, os.WriteFile(filepath.Join(dir, "compose.yaml"), nil, 0o644))
+	if got := composeFile(dir); got != "compose.yaml" {
+		t.Fatalf("compose.yaml should come first, got %q", got)
+	}
+	// A directory of that name is no Compose file.
+	other := t.TempDir()
+	must(t, os.Mkdir(filepath.Join(other, "compose.yml"), 0o755))
+	if got := composeFile(other); got != "" {
+		t.Fatalf("directory taken as Compose file: %q", got)
+	}
+}
+
+func TestWriteDockerProxiesKeepsOtherSettings(t *testing.T) {
+	home := t.TempDir()
+	env := map[string]string{"HTTP_PROXY": "http://10.0.0.1:47200", "HTTPS_PROXY": "http://10.0.0.1:47200", "NO_PROXY": "localhost,10.0.0.1"}
+	must(t, os.MkdirAll(filepath.Join(home, ".docker"), 0o700))
+	must(t, os.WriteFile(filepath.Join(home, ".docker", "config.json"), []byte(`{"auths":{"ghcr.io":{}},"proxies":{"other":{"httpProxy":"x"}}}`), 0o600))
+
+	if err := writeDockerProxies(home, func(k string) string { return env[k] }); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(home, ".docker", "config.json"))
+	must(t, err)
+	var conf struct {
+		Auths   map[string]any               `json:"auths"`
+		Proxies map[string]map[string]string `json:"proxies"`
+	}
+	must(t, json.Unmarshal(b, &conf))
+	if _, ok := conf.Auths["ghcr.io"]; !ok {
+		t.Fatalf("auths lost: %s", b)
+	}
+	if conf.Proxies["other"]["httpProxy"] != "x" {
+		t.Fatalf("other proxies lost: %s", b)
+	}
+	if d := conf.Proxies["default"]; d["httpsProxy"] != env["HTTPS_PROXY"] || d["noProxy"] != env["NO_PROXY"] {
+		t.Fatalf("default proxy = %v", d)
+	}
+}
+
+func TestWriteDockerProxiesWithoutProxyLeavesAll(t *testing.T) {
+	home := t.TempDir()
+	if err := writeDockerProxies(home, func(string) string { return "" }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".docker")); !os.IsNotExist(err) {
+		t.Fatalf("wrote a configuration without a proxy: %v", err)
+	}
+}
+
+func TestRuncArgsAfterTheGlobalFlags(t *testing.T) {
+	for _, tc := range []struct{ in, want []string }{
+		{
+			[]string{"--root", "/run/containerd/runc/moby", "--log", "/x/log.json", "--log-format", "json", "create", "--bundle", "/b", "id"},
+			[]string{"--root", "/run/containerd/runc/moby", "--log", "/x/log.json", "--log-format", "json", "create", "--no-new-keyring", "--no-pivot", "--bundle", "/b", "id"},
+		},
+		{[]string{"run", "--bundle", "/b", "run"}, []string{"run", "--no-new-keyring", "--no-pivot", "--bundle", "/b", "run"}},
+		{[]string{"--root", "/r", "start", "id"}, []string{"--root", "/r", "start", "id"}},
+		{[]string{"--version"}, []string{"--version"}},
+	} {
+		if got := runcArgs(tc.in); !slices.Equal(got, tc.want) {
+			t.Errorf("runcArgs(%v) = %v, want %v", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestServicesWaitForCompose(t *testing.T) {
+	after := make(chan struct{})
+	rec := &recorder{}
+	em := &emitter{enc: json.NewEncoder(rec)}
+	s := &serviceSet{ctx: t.Context(), em: em, cwd: t.TempDir(), logDir: t.TempDir(), after: after}
+	// An invalid service ends at once with an event, which shows when it
+	// was handled.
+	s.start(event.Command{Type: "service", Port: 0, Text: "true"})
+	time.Sleep(50 * time.Millisecond)
+	if evs := rec.events(t); len(evs) != 0 {
+		t.Fatalf("service handled before Compose was up: %v", evs)
+	}
+	close(after)
+	rec.waitFor(t, event.ServiceExited)
+}

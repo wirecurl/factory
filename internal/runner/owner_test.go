@@ -159,3 +159,25 @@ func TestCommandLine(t *testing.T) {
 		}
 	}
 }
+
+func TestNoStartCommandForPortsOfTheSandboxesDocker(t *testing.T) {
+	p := newFakeProc(t)
+	agents := p.agentTree()
+	// A port Compose published: Docker's proxy holds it.
+	p.proc(40, runnerPid, "/", "dockerd")
+	p.proc(41, 40, "/", "/usr/bin/docker-proxy", "-proto", "tcp", "-host-port", "5432")
+	p.listen(41, 5432, 501)
+	if cmd, _ := (procFS{p.root}).startCommand(5432, agents, runnerPid); cmd != "" {
+		t.Fatalf("docker-proxy's port got the start command %q", cmd)
+	}
+
+	// A container's own process, adopted by the runner from its shim.
+	q := newFakeProc(t)
+	agents = q.agentTree()
+	q.proc(50, runnerPid, "/", "/usr/bin/containerd-shim-runc-v2", "-namespace", "moby", "-id", "abc")
+	q.proc(51, 50, "/", "postgres")
+	q.listen(51, 5432, 502)
+	if cmd, _ := (procFS{q.root}).startCommand(5432, agents, runnerPid); cmd != "" {
+		t.Fatalf("a container's port got the start command %q", cmd)
+	}
+}

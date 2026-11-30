@@ -122,7 +122,7 @@ func GC(ctx context.Context, s Store, o GCOptions) ([]Action, error) {
 				return
 			}
 		}
-		for _, v := range []string{r.WorkVolume, r.HomeVolume} {
+		for _, v := range r.volumes() {
 			name := v
 			act(Action{Kind: "volume", Name: name, Run: r.ID, Do: "remove", Reason: reason}, func() error {
 				_, err := docker(ctx, "volume", "rm", "-f", name)
@@ -189,7 +189,7 @@ func GC(ctx context.Context, s Store, o GCOptions) ([]Action, error) {
 func Expire(ctx context.Context, s Store, r *Run, reason string) error {
 	// Removing it by hand still keeps what GitHub lacks, if it can.
 	_ = saveWork(ctx, s, r, "")
-	for _, v := range []string{r.WorkVolume, r.HomeVolume} {
+	for _, v := range r.volumes() {
 		if _, err := docker(ctx, "volume", "rm", "-f", v); err != nil {
 			return err
 		}

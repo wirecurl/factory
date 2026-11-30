@@ -65,6 +65,12 @@ func env(key, fallback string) string {
 }
 
 func main() {
+	// In a sandbox with Docker inside, runc is a link to this binary.
+	if filepath.Base(os.Args[0]) == "runc" {
+		err := runner.Runc(os.Args[1:])
+		fmt.Fprintln(os.Stderr, "factory runc:", err)
+		os.Exit(1)
+	}
 	if len(os.Args) < 2 {
 		fmt.Fprintln(os.Stderr, "usage: factory <install|serve|host|run|ps|gc|auth|version|runner|inspect|git> [flags]")
 		os.Exit(2)

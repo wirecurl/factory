@@ -121,11 +121,12 @@ func splice(a, b net.Conn) {
 func watchPorts(ctx context.Context, em *emitter, every time.Duration, proc procFS, agents *pidSet) {
 	var last []int
 	commands := map[int][2]string{} // port to command and directory, while it listens
+	reach := reachable{dial: listening}
 	self := os.Getpid()
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {
-		now := listeningPorts()
+		now := reach.filter(listeningPorts())
 		if !slices.Equal(now, last) {
 			ports := make([]event.Port, 0, len(now))
 			seen := map[int][2]string{}
@@ -187,4 +188,37 @@ func parseListening(r io.Reader) []int {
 		}
 	}
 	return ports
+}
+
+// reachable keeps the listening ports that answer on localhost. Under
+// gVisor the sandbox's socket tables also hold the sockets of containers
+// its own Docker runs, which listen in their own network: only the ports
+// Docker publishes reach them from here. A port is tried when it first
+// shows, and again while it does not answer.
+type reachable struct {
+	dial func(port int) bool
+	ok   map[int]bool
+}
+
+func (r *reachable) filter(ports []int) []int {
+	if r.ok == nil {
+		r.ok = map[int]bool{}
+	}
+	seen := make(map[int]bool, len(ports))
+	out := ports[:0:0]
+	for _, p := range ports {
+		seen[p] = true
+		if !r.ok[p] && r.dial(p) {
+			r.ok[p] = true
+		}
+		if r.ok[p] {
+			out = append(out, p)
+		}
+	}
+	for p := range r.ok {
+		if !seen[p] {
+			delete(r.ok, p)
+		}
+	}
+	return out
 }

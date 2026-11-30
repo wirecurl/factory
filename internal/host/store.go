@@ -41,6 +41,10 @@ type Run struct {
 	Container  string `json:"container,omitempty"`
 	WorkVolume string `json:"workVolume"`
 	HomeVolume string `json:"homeVolume"`
+	// DockerVolume holds the images, containers and their data of the
+	// sandbox's own Docker, for runs on DockerRuntime. It is made with the
+	// first such sandbox.
+	DockerVolume string `json:"dockerVolume,omitempty"`
 	// Keep is how long the work state stays after the last turn.
 	Keep Duration `json:"keep"`
 	// IdleTimeout overrides the host setting for this run when set.
@@ -148,6 +152,15 @@ func (r *Repo) clone() *Repo {
 		c.PullRequest = &p
 	}
 	return &c
+}
+
+// volumes are the run's work state on Docker volumes.
+func (r *Run) volumes() []string {
+	vs := []string{r.WorkVolume, r.HomeVolume}
+	if r.DockerVolume != "" {
+		vs = append(vs, r.DockerVolume)
+	}
+	return vs
 }
 
 func (r *Run) copy() Run {

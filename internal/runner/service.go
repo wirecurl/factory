@@ -22,6 +22,9 @@ type serviceSet struct {
 	em     *emitter
 	cwd    string // the work directory, for services without a directory
 	logDir string // where each service's output goes
+	// after, when set, is closed once what the services may depend on is
+	// up, such as the repository's Compose services; they start after it.
+	after <-chan struct{}
 
 	mu      sync.Mutex
 	running map[int]bool // ports whose service this runner started and that still runs
@@ -33,6 +36,24 @@ const outputTail = 4000
 // start runs the service for c.Port in the background, unless something
 // already listens there or this runner started it before and it still runs.
 func (s *serviceSet) start(c event.Command) {
+	if s.after != nil {
+		select {
+		case <-s.after:
+		default:
+			go func() {
+				select {
+				case <-s.after:
+					s.startNow(c)
+				case <-s.ctx.Done():
+				}
+			}()
+			return
+		}
+	}
+	s.startNow(c)
+}
+
+func (s *serviceSet) startNow(c event.Command) {
 	svc := event.Service{Port: c.Port, Command: c.Text, Dir: c.Cwd}
 	if svc.Dir == "" {
 		svc.Dir = s.cwd

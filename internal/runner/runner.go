@@ -96,6 +96,20 @@ func Run(ctx context.Context, in io.Reader, out, errw io.Writer) error {
 	if start.Cwd == "" {
 		start.Cwd = "/work"
 	}
+	// With Docker inside, nothing starts before the host has locked the
+	// sandbox's network; then the engine starts and root is given up.
+	var incoming <-chan event.Command = cmds
+	withDocker := dockerWanted()
+	if withDocker {
+		early, err := awaitNetwork(incoming, time.Minute)
+		if err != nil {
+			return fmt.Errorf("runner: %w", err)
+		}
+		if err := setupDocker(errw); err != nil {
+			return fmt.Errorf("runner: %w", err)
+		}
+		incoming = prepend(early, incoming)
+	}
 	// A run with a repository works in a clone of it, made before the
 	// snapshot so the diff shows only what the run changes. Without the
 	// clone there is nothing to work on.
@@ -123,6 +137,19 @@ func Run(ctx context.Context, in io.Reader, out, errw io.Writer) error {
 		}
 	}
 
+	// The repository's Compose services start beside the agent. Servers the
+	// host starts again for the preview wait for them, as they may need them.
+	composed := make(chan struct{})
+	serviceLogs := filepath.Join(os.TempDir(), "factory-services")
+	if file := composeFile(start.Cwd); withDocker && file != "" {
+		go func() {
+			defer close(composed)
+			startCompose(ctx, em, start.Cwd, file, serviceLogs)
+		}()
+	} else {
+		close(composed)
+	}
+
 	client, err := acp.Start(ctx, start.Agent, errw)
 	if err != nil {
 		return err
@@ -131,7 +158,7 @@ func Run(ctx context.Context, in io.Reader, out, errw io.Writer) error {
 	agents := &pidSet{}
 	agents.add(client.Pid())
 	s := &session{ctx: ctx, em: em, client: client, requests: map[string]*request{}, agents: agents,
-		services: &serviceSet{ctx: ctx, em: em, cwd: start.Cwd, logDir: filepath.Join(os.TempDir(), "factory-services")}}
+		services: &serviceSet{ctx: ctx, em: em, cwd: start.Cwd, logDir: serviceLogs, after: composed}}
 	s.adv = &advisor{ctx: ctx, em: em, errw: errw, cwd: start.Cwd, agents: agents}
 	defer s.adv.close()
 
@@ -230,7 +257,7 @@ func Run(ctx context.Context, in io.Reader, out, errw io.Writer) error {
 		}
 	}
 
-	return s.serve(cmds)
+	return s.serve(incoming)
 }
 
 type outcome struct {

@@ -28,6 +28,7 @@ The script:
 - asks for the interface's domain, suggesting `<public IPv4>.sslip.io`; flags after `sh -s --` or `FACTORY_DOMAIN` answer it beforehand,
 - installs Docker with Docker's own script if it is missing,
 - installs gVisor on a fresh Debian or Ubuntu machine and registers `runsc` with Docker,
+- registers gVisor with raw sockets as `runsc-docker`, so sandboxes get a Docker of their own (see [Docker in sandboxes](#docker-in-sandboxes)),
 - downloads the latest release and checks it against the release's `SHA256SUMS`,
 - runs `factory install` with everything after `--`.
 
@@ -53,6 +54,7 @@ The script reads these environment variables, set them after `sudo`, for example
 | `FACTORY_REPO` | GitHub repository of the releases. Default: `wirecurl/factory`. |
 | `GITHUB_TOKEN` | A token that may read the repository, while it is private. |
 | `FACTORY_GVISOR` | `no` to skip gVisor; `yes` to install it on a server that runs already. That restarts Docker, so the server's sandboxes stop. |
+| `FACTORY_SANDBOX_DOCKER` | `no` to give sandboxes no Docker of their own. Otherwise, where gVisor is installed, the script registers it a second time with raw sockets as the runtime `runsc-docker`, installs nftables if needed, and reloads Docker; running sandboxes go on. |
 
 ### From a private repository
 
@@ -174,3 +176,15 @@ On its first start the server:
 - creates the [starter set](../reference/starter-set.md) of profiles, skills and helpers.
 
 Then [connect a credential](../use/credentials.md) and start a run.
+
+## Docker in sandboxes
+
+On a host where Docker knows the runtime `runsc-docker`, new runs get a Docker engine of their own inside the sandbox, so a repository's Compose services (a database, a cache, a mail catcher) run as on a developer's machine. When the work directory has a `compose.yaml`, `compose.yml`, `docker-compose.yaml` or `docker-compose.yml`, the runner starts it with `docker compose up --detach --wait` whenever the sandbox starts; the ports it publishes are on the sandbox's localhost and show in the preview.
+
+- The engine needs root rights and raw sockets in the sandbox. Only gVisor keeps both away from the host: they are rights against gVisor's kernel. Without gVisor there is no Docker in sandboxes.
+- With raw sockets a sandbox could send packets in another sandbox's name. Before such a sandbox starts anything, the host locks its port on the sandboxes' bridge to its own MAC and IPv4 address with nftables (table `bridge factory`); a sandbox whose port cannot be locked is stopped. The host needs `nft` for that.
+- Images, containers and their data live on a third volume of the run, `factory-<run>-docker`, which goes with the run's other volumes.
+- Images are pulled through the egress gateway, so the registries must be on the allowlist: for Docker Hub `registry-1.docker.io`, `auth.docker.io` and `production.cloudflare.docker.com`, for GitHub's registry `ghcr.io`. New servers allow them; a server whose allowlist was saved before needs them added in Settings, Network.
+- The services count towards the sandbox's memory limit.
+
+To register the runtime by hand: `runsc install --runtime=runsc-docker -- --net-raw && systemctl reload docker`. Runs that exist keep the runtime they started with.

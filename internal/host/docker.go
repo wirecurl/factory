@@ -107,10 +107,21 @@ func hostLabel(hostID string) []string {
 	return []string{"--label", LabelHost + "=" + hostID}
 }
 
-// DefaultRuntime prefers gVisor when the host has it.
+// DockerRuntime is gVisor registered with raw sockets (runsc --net-raw),
+// which a Docker engine inside the sandbox needs for its networks. A run on
+// it gets its own Docker, so a repository's Compose services run beside the
+// agent. Only gVisor keeps that engine's root rights away from the host.
+const DockerRuntime = "runsc-docker"
+
+// DefaultRuntime prefers gVisor with Docker inside, then gVisor, when the
+// host has them.
 func DefaultRuntime(ctx context.Context) string {
 	out, err := docker(ctx, "info", "--format", "{{json .Runtimes}}")
-	if err == nil && strings.Contains(out, `"runsc"`) {
+	switch {
+	case err != nil:
+	case strings.Contains(out, `"`+DockerRuntime+`"`):
+		return DockerRuntime
+	case strings.Contains(out, `"runsc"`):
 		return "runsc"
 	}
 	return "runc"

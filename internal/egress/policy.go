@@ -37,6 +37,9 @@ var DefaultAllow = []string{
 	"rubygems.org", "repo.maven.apache.org", "repo1.maven.org",
 	// Browsers for Playwright, which interface checks use.
 	"cdn.playwright.dev", "playwright.azureedge.net", "playwright.download.prss.microsoft.com",
+	// Container images, for the Compose services of sandboxes with Docker
+	// inside: Docker Hub and GitHub's registry.
+	"registry-1.docker.io", "auth.docker.io", "production.cloudflare.docker.com", "ghcr.io",
 }
 
 // Validate checks the patterns.

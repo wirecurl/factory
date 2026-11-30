@@ -155,6 +155,9 @@ type sandbox struct {
 	// names the commit or push running in it for a person.
 	closed bool
 	gitOp  string
+	// veth is the sandbox's port on the bridge while it is locked to the
+	// sandbox's own addresses; only sandboxes with Docker inside are.
+	veth string
 }
 
 type turn struct {
@@ -693,10 +696,26 @@ func (m *Manager) startSandbox(run *Run, o TurnOptions, created bool) (*sandbox,
 		"--label", LabelDeadline + "=" + strconv.FormatInt(time.Now().Add(lifetime).Unix(), 10),
 	}
 	args = append(args, hostLabel(m.HostID)...)
+	args = append(args, "--runtime", run.Runtime, "--memory", o.Memory, "--cpus", o.CPUs)
+	withDocker := m.withDocker(run)
+	if withDocker {
+		// The runner starts as root to start the sandbox's own Docker, then
+		// goes on as the image's user. The rights are those of gVisor's
+		// kernel, not the host's.
+		if run.DockerVolume == "" {
+			run.DockerVolume = "factory-" + run.ID + "-docker"
+		}
+		if err := createVolume(context.Background(), run.DockerVolume, run.ID, m.HostID); err != nil {
+			events.Close()
+			logf.Close()
+			return nil, fmt.Errorf("the volume for the sandbox's Docker: %w", err)
+		}
+		args = append(args, "--user", "0:0", "--cap-add", "ALL", "--security-opt", "no-new-privileges",
+			"-v", run.DockerVolume+":/var/lib/docker", "-e", "FACTORY_DOCKER=1")
+	} else {
+		args = append(args, "--cap-drop", "ALL", "--security-opt", "no-new-privileges")
+	}
 	args = append(args,
-		"--runtime", run.Runtime,
-		"--memory", o.Memory, "--cpus", o.CPUs,
-		"--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"-v", run.WorkVolume+":/work",
 		"-v", run.HomeVolume+":/home/node",
 		"-v", self+":/factory/factory:ro",
@@ -752,7 +771,41 @@ func (m *Manager) startSandbox(run *Run, o TurnOptions, created bool) (*sandbox,
 	})
 	sb.mu.Unlock()
 	go sb.readLoop(stdout, logf)
+	if withDocker {
+		go sb.lockNetwork()
+	}
 	return sb, nil
+}
+
+// withDocker tells whether the run's sandbox gets Docker inside: it runs on
+// DockerRuntime, and sandboxes reach the outside only through the gateway,
+// whose network the host can lock each sandbox's port on.
+func (m *Manager) withDocker(run *Run) bool {
+	return run.Runtime == DockerRuntime && m.Egress != nil
+}
+
+// lockNetwork locks the sandbox's port on the bridge to its own addresses
+// and then lets the runner go on; the runner waits for that before it starts
+// anything. A sandbox that cannot be locked is stopped.
+func (sb *sandbox) lockNetwork() {
+	sb.mu.Lock()
+	name := sb.run.Container
+	sb.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	veth, err := sb.m.Egress.lockSandbox(ctx, name)
+	if err != nil {
+		sb.kill("could not shield the network of the sandbox's Docker: " + err.Error())
+		return
+	}
+	sb.mu.Lock()
+	defer sb.mu.Unlock()
+	if sb.closed {
+		go unlockSandbox(context.Background(), veth)
+		return
+	}
+	sb.veth = veth
+	sb.send(event.Command{Type: "network"})
 }
 
 func (sb *sandbox) readLoop(stdout io.Reader, logf *os.File) {
@@ -799,6 +852,10 @@ func (sb *sandbox) readLoop(stdout io.Reader, logf *os.File) {
 	}
 	sb.stopping = true
 	sb.run.Container = ""
+	if sb.veth != "" {
+		go unlockSandbox(context.Background(), sb.veth)
+		sb.veth = ""
+	}
 	expires := time.Now().UTC().Add(time.Duration(sb.run.Keep))
 	sb.run.ExpiresAt = &expires
 	sb.record(event.New(event.SandboxStopped, map[string]any{"reason": reason, "state": sb.run.State, "expiresAt": expires}))

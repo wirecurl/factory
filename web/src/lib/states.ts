@@ -104,6 +104,8 @@ export function isolationLabel(runtime?: string): { name: string; detail: string
   switch (runtime) {
     case "runsc":
       return { name: "gVisor", detail: "user-space kernel" }
+    case "runsc-docker":
+      return { name: "gVisor", detail: "user-space kernel, with Docker inside" }
     case "kata":
     case "kata-runtime":
     case "io.containerd.kata.v2":

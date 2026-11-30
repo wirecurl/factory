@@ -337,6 +337,14 @@ function step(prev: RunView, e: FactoryEvent): RunView {
       )
       break
     }
+    case "compose.started":
+      notice(`Started the Compose services of ${d.file}${d.seconds ? ` in ${d.seconds} s` : ""}`, "info", "server")
+      break
+    case "compose.failed": {
+      const last = String(d.output ?? "").trim().split("\n").slice(-1)[0]
+      notice(`The Compose services of ${d.file} did not start${last ? `: ${last}` : ""}`, "warn", "server")
+      break
+    }
     case "git.cloned":
       v.gitChanges++
       notice(`Cloned the repository, on the branch ${d.branch}${d.base ? ` from ${d.base}` : ""}`)

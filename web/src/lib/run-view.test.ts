@@ -41,6 +41,21 @@ test("a tool call stays open while another turn still runs", () => {
   assert.deepEqual(tools(v.items), ["in_progress"])
 })
 
+test("the Compose services' start is a routine server notice, its failure a warning", () => {
+  seq = 0
+  const v = apply(emptyView, [
+    ev("compose.started", { file: "compose.yaml", seconds: 7 }),
+    ev("compose.failed", { file: "compose.yaml", output: "pulling postgres\nnot on the allowlist" }),
+  ])
+  assert.deepEqual(
+    v.items.map((it) => (it.kind === "notice" ? [it.routine, it.tone, it.text] : [])),
+    [
+      ["server", "info", "Started the Compose services of compose.yaml in 7 s"],
+      ["server", "warn", "The Compose services of compose.yaml did not start: not on the allowlist"],
+    ],
+  )
+})
+
 test("sleeping, waking and servers are routine; the first start is not", () => {
   seq = 0
   const v = apply(emptyView, [

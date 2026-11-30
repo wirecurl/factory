@@ -19,6 +19,7 @@
 #   GITHUB_TOKEN     a token that may read the repository, if it is private
 #   FACTORY_GVISOR   "no" to skip gVisor, "yes" to install it also on an
 #                    existing server (restarts Docker, so its sandboxes stop)
+#   FACTORY_SANDBOX_DOCKER  "no" to give sandboxes no Docker of their own
 set -eu
 
 REPO=${FACTORY_REPO:-wirecurl/factory}
@@ -89,6 +90,24 @@ if [ "$gvisor" = yes ] && ! docker info --format '{{json .Runtimes}}' | grep -q 
 		systemctl restart docker
 	else
 		say "note: gVisor is installed only on Debian and Ubuntu here; see https://gvisor.dev/docs/user_guide/install/"
+	fi
+fi
+
+# Docker inside the sandboxes, for a repository's Compose services: gVisor
+# with raw sockets, registered as a runtime of its own. Factory locks each
+# such sandbox's network port with nftables. Docker loads new runtimes on
+# reload, so running sandboxes go on.
+if [ "${FACTORY_SANDBOX_DOCKER:-yes}" = yes ] && command -v runsc >/dev/null &&
+	! docker info --format '{{json .Runtimes}}' | grep -q '"runsc-docker"'; then
+	if ! command -v nft >/dev/null && command -v apt-get >/dev/null; then
+		apt-get install -y -q nftables >/dev/null
+	fi
+	if command -v nft >/dev/null; then
+		say "Registering gVisor with raw sockets, for Docker inside sandboxes"
+		runsc install --runtime=runsc-docker -- --net-raw
+		systemctl reload docker
+	else
+		say "note: nftables (nft) is missing, so sandboxes get no Docker of their own"
 	fi
 fi
 

@@ -38,6 +38,9 @@ const (
 	// Servers the host starts again in a woken sandbox.
 	ServiceStarted = "service.started"
 	ServiceExited  = "service.exited"
+	// The repository's Compose services, in a sandbox with Docker inside.
+	ComposeStarted = "compose.started"
+	ComposeFailed  = "compose.failed"
 	TurnCompleted  = "turn.completed"
 	TurnFailed     = "turn.failed"
 	Unknown        = "agent.unknown"
@@ -223,6 +226,16 @@ type Service struct {
 	// Code and Output, in service.exited: the exit code, -1 when it could
 	// not start, and the end of what it printed.
 	Code   int    `json:"code,omitempty"`
+	Output string `json:"output,omitempty"`
+}
+
+// Compose is the start of a repository's Compose services: in
+// compose.started and compose.failed.
+type Compose struct {
+	File string `json:"file"`
+	// Seconds the start took, in compose.started.
+	Seconds int `json:"seconds,omitempty"`
+	// Output, in compose.failed: the end of what Compose printed.
 	Output string `json:"output,omitempty"`
 }
 
