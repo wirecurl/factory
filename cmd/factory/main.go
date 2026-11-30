@@ -549,7 +549,6 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 		}
 		return out
 	}
-	fl.OnEvent = hks.Event
 	// The server looks for new releases a few times a day; admins update
 	// from the interface. Only under systemd does it come back after
 	// ending for the new binary.
@@ -566,6 +565,12 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 	}
 	srv := &server.Server{Fleet: fl, Store: central, Ctx: ctx, Config: cfg, Info: info, Vault: vlt, Egress: exit, Profiles: profiles, Library: lib,
 		Meter: ledger, Quota: quotas, Web: web, Auth: &auth.Passkeys{Store: people}, Images: imgs, Hooks: hks, Updates: rel}
+	// Every event from a host goes to the webhooks, and what it tells about
+	// a subscription's windows into their history.
+	fl.OnEvent = func(e event.Event) {
+		hks.Event(e)
+		srv.NoteEvent(e)
+	}
 	go srv.RunGCLoop(*gcEvery)
 	site = srv.Handler()
 	httpSrv := &http.Server{Addr: *addr, Handler: site}
