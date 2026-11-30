@@ -1,12 +1,18 @@
 package host
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
+	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"syscall"
 	"time"
+
+	"factory/internal/event"
 )
 
 // Action is one thing cleanup did, or would do in a dry run, and why.
@@ -49,6 +55,9 @@ func (o GCOptions) mine(labels map[string]string) bool {
 //  3. Runs: expire those whose retention ended, removing their volumes.
 //  4. Volumes: remove those without a run record.
 //  5. Disk pressure: expire idle runs early, oldest first.
+//
+// Every change to a run's state goes into its event log first, so a reader
+// of the log alone sees it too.
 func GC(ctx context.Context, s Store, o GCOptions) ([]Action, error) {
 	var actions []Action
 	now := time.Now().UTC()
@@ -130,6 +139,9 @@ func GC(ctx context.Context, s Store, o GCOptions) ([]Action, error) {
 			})
 		}
 		act(Action{Kind: "run", Name: r.ID, Run: r.ID, Do: "mark expired", Reason: reason}, func() error {
+			if err := s.appendEvent(r.ID, expiredEvent(reason)); err != nil {
+				return err
+			}
 			r.State, r.ExpiredWhy, r.ExpiresAt = StateExpired, reason, nil
 			return s.Save(r)
 		})
@@ -138,8 +150,12 @@ func GC(ctx context.Context, s Store, o GCOptions) ([]Action, error) {
 	for _, r := range runs {
 		switch {
 		case (r.State == StateRunning || r.State == StateWaiting) && !live[r.ID] && now.Sub(r.Updated) > o.Grace:
-			act(Action{Kind: "run", Name: r.ID, Run: r.ID, Do: "mark interrupted", Reason: "its sandbox is gone although a turn was in progress"}, func() error {
+			reason := "its sandbox is gone although a turn was in progress"
+			act(Action{Kind: "run", Name: r.ID, Run: r.ID, Do: "mark interrupted", Reason: reason}, func() error {
 				exp := now.Add(time.Duration(r.Keep))
+				if err := s.appendEvent(r.ID, interruptedEvents(s.EventsPath(r.ID), reason, exp)...); err != nil {
+					return err
+				}
 				r.State, r.Container, r.ExpiresAt = StateInterrupted, "", &exp
 				return s.Save(r)
 			})
@@ -194,8 +210,68 @@ func Expire(ctx context.Context, s Store, r *Run, reason string) error {
 			return err
 		}
 	}
+	if err := s.appendEvent(r.ID, expiredEvent(reason)); err != nil {
+		return err
+	}
 	r.State, r.ExpiredWhy, r.ExpiresAt, r.Container = StateExpired, reason, nil, ""
 	return s.Save(r)
+}
+
+func expiredEvent(reason string) event.Event {
+	return event.New(event.RunExpired, map[string]string{"reason": reason})
+}
+
+// interruptedEvents are what a sandbox writes when it ends in the middle of
+// a turn, for a run whose sandbox vanished before it could write them, as
+// when its host stopped: requests still open are withdrawn, turns still in
+// progress fail, and the sandbox has stopped.
+func interruptedEvents(path, reason string, expires time.Time) []event.Event {
+	turns, requests := openInLog(path)
+	var evs []event.Event
+	for _, id := range requests {
+		evs = append(evs, event.New(event.RequestResolved, event.Resolved{ID: id, Outcome: "withdrawn"}))
+	}
+	for _, n := range turns {
+		evs = append(evs, event.New(event.TurnFailed, map[string]any{"turn": n, "message": reason, "errorKind": "interrupted"}))
+	}
+	return append(evs, event.New(event.SandboxStopped, map[string]any{"reason": reason, "state": StateInterrupted, "expiresAt": expires}))
+}
+
+// openInLog reads a run's event log for what it left open: turns that
+// started and never ended, and requests never settled, each in the order
+// they began.
+func openInLog(path string) (turns []int, requests []string) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, nil
+	}
+	defer f.Close()
+	br := bufio.NewReaderSize(f, 1<<20)
+	for {
+		line, err := br.ReadBytes('\n')
+		var e struct {
+			Type string `json:"type"`
+			Data struct {
+				Turn int    `json:"turn"`
+				ID   string `json:"id"`
+			} `json:"data"`
+		}
+		if len(line) > 1 && json.Unmarshal(line, &e) == nil {
+			switch e.Type {
+			case event.TurnStarted:
+				turns = append(turns, e.Data.Turn)
+			case event.TurnCompleted, event.TurnFailed:
+				turns = slices.DeleteFunc(turns, func(n int) bool { return n == e.Data.Turn })
+			case event.PermissionAsked, event.QuestionAsked:
+				requests = append(requests, e.Data.ID)
+			case event.RequestResolved:
+				requests = slices.DeleteFunc(requests, func(id string) bool { return id == e.Data.ID })
+			}
+		}
+		if err != nil {
+			return turns, requests
+		}
+	}
 }
 
 func freeBytes(path string) (uint64, error) {

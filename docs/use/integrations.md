@@ -52,6 +52,7 @@ A webhook is a URL and the events it wants:
 | `advisor.notes` | The advisor has notes on a turn |
 | `git.pushed` | The run's branch was pushed, by a person or the agent |
 | `pull_request.opened` | A pull request was opened from the run's branch |
+| `run.expired` | The run's work state was removed; its record and event log stay |
 
 Each delivery is a `POST` with a JSON body:
 

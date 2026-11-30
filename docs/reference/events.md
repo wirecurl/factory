@@ -13,6 +13,7 @@ Every run has an event log: one JSON object per event, in order, never changed a
 | Type | When | Data |
 |---|---|---|
 | `run.created` | The run was made. | `owner`, `image` |
+| `run.expired` | The run's work state was removed: its retention ended, the disk ran full, or someone deleted it. The record and this log stay. | `reason` |
 | `sandbox.started` | A sandbox started for the run. | `container`, `runtime`, `resumed`, `kit` (what the profile gave the agent: `instructions`, `rules`, `skills`, `helpers`) |
 | `sandbox.stopped` | The sandbox ended. | `reason`, the run's `state` afterwards, `expiresAt` |
 | `session.started` | The agent's session is ready. | `sessionId`, `resumed`, `steering` (whether messages can join a turn), `agent` (`name`, `version`) |
@@ -46,7 +47,9 @@ Every run has an event log: one JSON object per event, in order, never changed a
 | `agent.thought.delta` | A piece of the agent's thinking. | `text` |
 | `agent.plan` | The agent's plan, whole, each time it changes. | `entries`: `content`, `priority`, `status` |
 | `turn.completed` | The turn ended. | `turn`, `stopReason` (such as `end_turn` or `cancelled`), and usage as reported by the agent |
-| `turn.failed` | The turn ended with an error. | `turn`, `message`, and `errorKind` when the agent named one, such as `rate_limit` when the credential's limit is reached |
+| `turn.failed` | The turn ended with an error. | `turn`, `message`, and `errorKind` when the agent named one, such as `rate_limit` when the credential's limit is reached, or `interrupted` (see below) |
+
+A sandbox that ends in the middle of a turn withdraws the open requests (`request.resolved`), fails the turns in progress (`turn.failed`) and writes `sandbox.stopped`. When it vanished without a word, as when its host stopped, cleanup finds the run later and writes the same events for it, with `errorKind: "interrupted"` and the run's `state` `interrupted`. Every change of a run's state is in its log, so a reader of the log alone always sees a turn end.
 
 ## Tools
 

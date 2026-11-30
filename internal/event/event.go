@@ -13,6 +13,7 @@ import (
 // the host produces the run events and assigns Seq.
 const (
 	RunCreated      = "run.created"
+	RunExpired      = "run.expired" // the work state was removed; record and log stay
 	SandboxStarted  = "sandbox.started"
 	SandboxStopped  = "sandbox.stopped"
 	TurnStarted     = "turn.started"

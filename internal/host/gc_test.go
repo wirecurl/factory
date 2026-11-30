@@ -2,9 +2,14 @@ package host
 
 import (
 	"context"
+	"encoding/json"
 	"os"
+	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"factory/internal/event"
 )
 
 var gcDefaults = GCOptions{Grace: 2 * time.Minute}
@@ -136,8 +141,11 @@ func TestGCExpiresARunWhenItsRetentionEnds(t *testing.T) {
 	if err != nil || got.State != StateExpired || got.ExpiredWhy == "" {
 		t.Fatalf("expired run record = %+v, %v", got, err)
 	}
-	if s.eventCount(done.ID) != 1 {
-		t.Error("the event log did not survive expiry")
+	// The log survives, and says so itself.
+	evs := readEvents(t, s, done.ID)
+	if len(evs) != 2 || evs[1].Type != event.RunExpired || evs[1].Seq != 1 || evs[1].Run != done.ID ||
+		!strings.Contains(string(evs[1].Data), "retention") {
+		t.Errorf("the event log after expiry = %+v", evs)
 	}
 }
 
@@ -158,6 +166,89 @@ func TestGCMarksARunInterruptedWhenItsSandboxVanished(t *testing.T) {
 	got, _ := s.Load(run.ID)
 	if got.State != StateInterrupted || got.Container != "" || got.ExpiresAt == nil {
 		t.Fatalf("run after its sandbox vanished = %+v", got)
+	}
+}
+
+// A reader of the log alone learns that the turn ended, just as when a
+// sandbox ends mid-turn while its host watches.
+func TestGCWritesAnInterruptionToTheLog(t *testing.T) {
+	newFakeDocker(t)
+	s := Store{Dir: t.TempDir()}
+	run := saveRun(t, s, "r1", StateWaiting, func(r *Run) { r.Container = "gone" })
+	if err := s.appendEvent(run.ID,
+		event.New(event.RunCreated, nil),
+		event.New(event.TurnStarted, map[string]any{"turn": 1}),
+		event.New(event.TurnCompleted, map[string]any{"turn": 1}),
+		event.New(event.TurnStarted, map[string]any{"turn": 2}),
+		event.New(event.PermissionAsked, map[string]any{"id": "p1"}),
+		event.New(event.PermissionAsked, map[string]any{"id": "p2"}),
+		event.New(event.RequestResolved, map[string]any{"id": "p1", "outcome": "answered"}),
+		event.New(event.TurnStarted, map[string]any{"turn": 3, "joins": true}),
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	opts := gcDefaults
+	opts.Grace = 0
+	if _, err := GC(context.Background(), s, opts); err != nil {
+		t.Fatal(err)
+	}
+	evs := readEvents(t, s, run.ID)
+	for i, e := range evs {
+		if e.Seq != int64(i) || e.Run != run.ID {
+			t.Fatalf("event %d has seq %d and run %q", i, e.Seq, e.Run)
+		}
+	}
+	added := evs[8:]
+	if got := eventTypes(added); !slices.Equal(got, []string{event.RequestResolved, event.TurnFailed, event.TurnFailed, event.SandboxStopped}) {
+		t.Fatalf("GC wrote %v", got)
+	}
+	var withdrawn event.Resolved
+	_ = json.Unmarshal(added[0].Data, &withdrawn)
+	if withdrawn.ID != "p2" || withdrawn.Outcome != "withdrawn" {
+		t.Errorf("request.resolved = %s", added[0].Data)
+	}
+	for i, turn := range []int{2, 3} {
+		var d struct {
+			Turn      int    `json:"turn"`
+			Message   string `json:"message"`
+			ErrorKind string `json:"errorKind"`
+		}
+		_ = json.Unmarshal(added[1+i].Data, &d)
+		if d.Turn != turn || d.ErrorKind != "interrupted" || d.Message == "" {
+			t.Errorf("turn.failed = %s, want turn %d", added[1+i].Data, turn)
+		}
+	}
+	if !strings.Contains(string(added[3].Data), `"state":"interrupted"`) {
+		t.Errorf("sandbox.stopped = %s", added[3].Data)
+	}
+
+	// Once marked, the run is left alone: nothing is written twice.
+	if _, err := GC(context.Background(), s, opts); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(readEvents(t, s, run.ID)); n != len(evs) {
+		t.Errorf("a second cleanup wrote %d more events", n-len(evs))
+	}
+}
+
+func TestGCDryRunWritesNoEvents(t *testing.T) {
+	newFakeDocker(t)
+	s := Store{Dir: t.TempDir()}
+	past := time.Now().Add(-time.Minute)
+	saveRun(t, s, "gone", StateRunning, func(r *Run) { r.Container = "gone" })
+	saveRun(t, s, "old", StateIdle, func(r *Run) { r.ExpiresAt = &past })
+
+	opts := gcDefaults
+	opts.Grace, opts.DryRun = 0, true
+	actions, err := GC(context.Background(), s, opts)
+	if err != nil || len(actions) == 0 {
+		t.Fatalf("dry run = %+v, %v", actions, err)
+	}
+	for _, id := range []string{"gone", "old"} {
+		if n := s.eventCount(id); n != 0 {
+			t.Errorf("a dry run wrote %d events for %s", n, id)
+		}
 	}
 }
 

@@ -202,15 +202,20 @@ func (m *Manager) SetPullRequest(runID string, pr PullRequest) (Run, error) {
 	return run.copy(), m.Store.appendEvent(runID, event.New(event.PullRequestOpened, data))
 }
 
-// appendEvent adds an event to the log of a run that has no sandbox.
-func (s Store) appendEvent(id string, e event.Event) error {
-	e.Seq, e.Run = s.eventCount(id), id
-	b, _ := json.Marshal(e)
+// appendEvent adds events to the log of a run that has no sandbox.
+func (s Store) appendEvent(id string, evs ...event.Event) error {
+	next := s.eventCount(id)
+	var b []byte
+	for i, e := range evs {
+		e.Seq, e.Run = next+int64(i), id
+		line, _ := json.Marshal(e)
+		b = append(append(b, line...), '\n')
+	}
 	f, err := os.OpenFile(s.EventsPath(id), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
-	_, err = f.Write(append(b, '\n'))
+	_, err = f.Write(b)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
