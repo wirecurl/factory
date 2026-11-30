@@ -15,6 +15,7 @@ On the server:
 | `central/library.json` | skills, helpers, changed role texts |
 | `central/server.json` | settings changed in the interface: join address, preview domain, network rules |
 | `central/usage.json` | tokens and cost per run and, for the last eight days, per credential and hour |
+| `central/usage/samples/<credential>/<YYYY-MM>.jsonl` | the history of each subscription's 5-hour and weekly windows, one line per figure Factory learned, with its source; months older than 120 days are removed |
 | `central/settings.json` | lifetime defaults |
 | `vault.key` | the key for stored credentials; outside `central/` on purpose |
 

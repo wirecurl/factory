@@ -46,6 +46,7 @@ import (
 	"factory/internal/link"
 	"factory/internal/meter"
 	"factory/internal/profile"
+	"factory/internal/quota"
 	"factory/internal/repo"
 	"factory/internal/runner"
 	"factory/internal/server"
@@ -303,6 +304,13 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 		return err
 	}
 	defer ledger.Flush()
+	// The history of every subscription's windows, from answers the
+	// server gets anyway.
+	quotas, err := quota.Open(filepath.Join(central.Dir, "usage"))
+	if err != nil {
+		return err
+	}
+	quotas.Logf = log.Printf
 	profiles, err := profile.Open(filepath.Join(central.Dir, "profiles.json"))
 	if err != nil {
 		return err
@@ -394,6 +402,7 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 	exit := &egress.Exit{
 		Vault:  vlt,
 		Meter:  ledger,
+		Quota:  quotas,
 		Policy: func() egress.Policy { return cfg.Get().Egress },
 		Run: func(id string) (string, string, bool) {
 			run, err := central.Load(id)
@@ -556,7 +565,7 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 		go rel.Run(ctx, 6*time.Hour)
 	}
 	srv := &server.Server{Fleet: fl, Store: central, Ctx: ctx, Config: cfg, Info: info, Vault: vlt, Egress: exit, Profiles: profiles, Library: lib,
-		Meter: ledger, Web: web, Auth: &auth.Passkeys{Store: people}, Images: imgs, Hooks: hks, Updates: rel}
+		Meter: ledger, Quota: quotas, Web: web, Auth: &auth.Passkeys{Store: people}, Images: imgs, Hooks: hks, Updates: rel}
 	go srv.RunGCLoop(*gcEvery)
 	site = srv.Handler()
 	httpSrv := &http.Server{Addr: *addr, Handler: site}

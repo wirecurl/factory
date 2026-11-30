@@ -38,6 +38,7 @@ import (
 	"factory/internal/link"
 	"factory/internal/meter"
 	"factory/internal/profile"
+	"factory/internal/quota"
 	"factory/internal/update"
 	"factory/internal/vault"
 )
@@ -76,6 +77,8 @@ type Server struct {
 	// Meter counts the tokens runs used through the egress, and what they
 	// cost.
 	Meter *meter.Ledger
+	// Quota keeps the history of every subscription's windows.
+	Quota *quota.Store
 	// Profiles are the agent profiles new runs start from.
 	Profiles *profile.Store
 	// Library holds skills, helpers and the roles' standing instructions.

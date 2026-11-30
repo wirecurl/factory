@@ -19,6 +19,7 @@ import (
 
 	"factory/internal/link"
 	"factory/internal/meter"
+	"factory/internal/quota"
 	"factory/internal/vault"
 )
 
@@ -36,6 +37,7 @@ type chain struct {
 	seen    chan *http.Request
 	vault   *vault.Vault
 	meter   *meter.Ledger
+	quota   *quota.Store
 }
 
 func newChain(t *testing.T, policy Policy) *chain {
@@ -80,6 +82,10 @@ func newChain(t *testing.T, policy Policy) *chain {
 	if err != nil {
 		t.Fatal(err)
 	}
+	ch.quota, err = quota.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	ch.vault, err = vault.Open(t.TempDir(), filepath.Join(t.TempDir(), "k"))
 	if err != nil {
 		t.Fatal(err)
@@ -91,6 +97,7 @@ func newChain(t *testing.T, policy Policy) *chain {
 	ch.exit = &Exit{
 		Vault:     ch.vault,
 		Meter:     ch.meter,
+		Quota:     ch.quota,
 		Run:       func(id string) (string, string, bool) { return "h1", "", id == "1234-abcd" },
 		Policy:    func() Policy { return policy },
 		Upstreams: map[string]string{"anthropic": provider.URL},
@@ -210,6 +217,13 @@ func TestModelRequestsGetTheRealCredential(t *testing.T) {
 	c, _ = ch.vault.Resolve("anthropic", "")
 	if u := vault.UsageOf(c.Limits, time.Now()); res.StatusCode != 429 || u == nil || u.Five == nil || !u.Five.Full || u.Five.Used != 100 {
 		t.Fatalf("refused for the limit: %d %+v", res.StatusCode, c.Limits)
+	}
+	// Both answers are kept in the credential's history, with their run:
+	// the refusal because the window is full now.
+	samples, _ := ch.quota.Samples(c.ID, time.Now().Add(-time.Hour), time.Now())
+	if len(samples) != 2 || samples[0].Source != quota.FromRequest || samples[0].Run != "1234-abcd" || samples[0].Five.Used != 25 ||
+		!samples[1].Five.Full || samples[1].Status != "rejected" || samples[1].Other["representative-claim"] != "five_hour" {
+		t.Fatalf("samples = %+v", samples)
 	}
 
 	entries, totals := ch.exit.Log.Recent(10, "1234-abcd")
@@ -365,5 +379,8 @@ func TestCheckKeepsTheLimits(t *testing.T) {
 	c, _ = ch.vault.Resolve("anthropic", "")
 	if c.Requests != 0 || c.Check == nil || !c.Check.OK || c.Limits["anthropic-ratelimit-unified-5h-utilization"] != "0.25" {
 		t.Fatalf("after the check: %+v", c)
+	}
+	if l := ch.quota.Latest(c.ID); len(l) != 1 || l[0].Source != quota.FromCheck || l[0].Run != "" || l[0].Five.Used != 25 {
+		t.Fatalf("the check's sample = %+v", l)
 	}
 }

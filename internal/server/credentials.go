@@ -173,6 +173,9 @@ func (s *Server) removeCredential(w http.ResponseWriter, r *http.Request) {
 	if s.Meter != nil {
 		s.Meter.Forget(r.PathValue("id"))
 	}
+	if s.Quota != nil {
+		_ = s.Quota.Forget(r.PathValue("id"))
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
