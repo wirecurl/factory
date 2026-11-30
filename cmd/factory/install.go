@@ -147,6 +147,11 @@ WantedBy=multi-user.target
 		return err
 	}
 	c := server.LoadConfig(filepath.Join(central, "server.json"), server.Config{}).Get()
+	// The settings file is written only once someone saves the settings;
+	// until then the server serves the domain it was started with.
+	if c.Web.Domain == "" && *domain != "" {
+		c.Web = server.WebConfig{HTTPS: true, Domain: strings.ToLower(*domain), Email: *email}
+	}
 	fmt.Println("Set up the first account: open one of these within a day, enter your name, and make a passkey.")
 	for _, l := range setupLinks(*addr, c, token) {
 		fmt.Println("  " + l)

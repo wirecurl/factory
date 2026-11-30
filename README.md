@@ -39,10 +39,10 @@ Everything is set up and watched in the interface: hosts with live connection st
 On a Linux machine (x86-64) with systemd, as root:
 
 ```sh
-curl -fsSL https://github.com/wirecurl/factory/releases/latest/download/install.sh | sudo sh -s -- --domain factory.example.com
+curl -fsSL https://github.com/wirecurl/factory/releases/latest/download/install.sh | sudo sh
 ```
 
-It installs Docker and gVisor where missing, then Factory as the systemd service `factory`, and ends with a link to set up the first account. Without `--domain`, use the localhost link through `ssh -L 8080:localhost:8080 root@machine`. Running the same command again updates the server; hosts follow by themselves. Then connect a credential in Settings → Credentials and start a run on Home. The [quick start](docs/guide/quickstart.md) and [installation](docs/operate/install.md) have the details, including building it yourself (`make dist`, needs only Docker).
+It asks for the interface's domain (Enter takes `<IPv4>.sslip.io`, served with HTTPS), installs Docker and gVisor where missing, then Factory as the systemd service `factory`, and ends with a link to set up the first account. With `none` as the domain, use the localhost link through `ssh -L 8080:localhost:8080 root@machine`. Running the same command again updates the server; hosts follow by themselves. Then connect a credential in Settings → Credentials and start a run on Home. The [quick start](docs/guide/quickstart.md) and [installation](docs/operate/install.md) have the details, including building it yourself (`make dist`, needs only Docker).
 
 The setup link is valid for a day (`sudo factory auth link` makes a new one): open it, enter your name and make a passkey. People sign in with passkeys, programs with API keys ([details](docs/operate/access.md)). For access without the tunnel, set a domain in Settings → Domains and HTTPS; Factory then serves HTTPS with its own Let's Encrypt certificates ([details](docs/operate/domains.md)).
 

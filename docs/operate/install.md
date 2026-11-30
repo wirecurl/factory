@@ -20,12 +20,12 @@ Factory runs as root, because it manages Docker, network and firewall.
 On a Linux machine with systemd, as root:
 
 ```sh
-curl -fsSL https://github.com/wirecurl/factory/releases/latest/download/install.sh \
-  | sudo sh -s -- --domain factory.example.com
+curl -fsSL https://github.com/wirecurl/factory/releases/latest/download/install.sh | sudo sh
 ```
 
 The script:
 
+- asks for the interface's domain, suggesting `<public IPv4>.sslip.io`; flags after `sh -s --` or `FACTORY_DOMAIN` answer it beforehand,
 - installs Docker with Docker's own script if it is missing,
 - installs gVisor on a fresh Debian or Ubuntu machine and registers `runsc` with Docker,
 - downloads the latest release and checks it against the release's `SHA256SUMS`,
@@ -37,16 +37,17 @@ The script:
 - writes the systemd service `factory` and starts it,
 - prints a link to set up the first account.
 
-With `--domain`, Factory serves the interface over HTTPS on ports 443 and 80, with a certificate from Let's Encrypt. Point the domain's A record at the machine first. Without a domain, use the localhost link through an SSH tunnel, or set a domain later in **Settings → Domains and HTTPS**. A machine without a domain of its own can use `<its IPv4>.sslip.io`, for example `203.0.113.7.sslip.io`.
+With a domain, Factory serves the interface over HTTPS on ports 443 and 80, with a certificate from Let's Encrypt. Point the domain's A record at the machine first. Without a domain, use the localhost link through an SSH tunnel, or set a domain later in **Settings → Domains and HTTPS**. A machine without a domain of its own can use `<its IPv4>.sslip.io`, for example `203.0.113.7.sslip.io`.
 
 On its first start the server builds the sandbox image by itself, which takes a few minutes; **Settings → Sandbox image** shows the build's log.
 
 Other flags of `factory install`: `--email` (for Let's Encrypt), `--addr` (the interface without HTTPS, default `127.0.0.1:8080`), `--link-addr` (where hosts connect, default `:7443`), `--preview-addr` (default `:80`, `""` for no previews).
 
-The script reads these environment variables, set them after `sudo`, for example `curl … | sudo FACTORY_VERSION=v0.2.0 sh`:
+The script reads these environment variables, set them after `sudo`, for example `curl … | sudo FACTORY_VERSION=v0.2.0 sh`, or pass flags of `factory install` after `sh -s --`, for example `curl … | sudo sh -s -- --domain factory.example.com --email me@example.com`:
 
 | Variable | Meaning |
 |---|---|
+| `FACTORY_DOMAIN` | Domain of the interface, instead of asking; `none` for none. |
 | `FACTORY_VERSION` | Release to install, for example `v0.2.0`. Default: the latest. |
 | `FACTORY_BINARY` | Install this binary instead of downloading one, for example one from `make dist`. |
 | `FACTORY_REPO` | GitHub repository of the releases. Default: `wirecurl/factory`. |

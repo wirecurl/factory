@@ -15,7 +15,7 @@ On the machine, as root:
 curl -fsSL https://github.com/wirecurl/factory/releases/latest/download/install.sh | sudo sh
 ```
 
-The installer downloads the latest release, checks its checksum, installs Docker and gVisor where they are missing, and sets Factory up as the systemd service `factory`. With a domain whose A record points at the machine, add `-s -- --domain factory.example.com`: Factory then serves HTTPS with its own Let's Encrypt certificate. See [Installation](../operate/install.md) for the options, building it yourself, and a private repository.
+The installer asks for the domain of the interface; Enter takes `<the machine's IPv4>.sslip.io`, which needs no DNS of your own, and Factory serves HTTPS for it with its own Let's Encrypt certificate. A domain of your own works too once its A record points at the machine. Then it downloads the latest release, checks its checksum, installs Docker and gVisor where they are missing, and sets Factory up as the systemd service `factory`. See [Installation](../operate/install.md) for the options, building it yourself, and a private repository.
 
 On its first start the server builds the sandbox image, which takes a few minutes, becomes a host of its own, so this machine runs sandboxes right away, and creates the profiles, skills and helpers Factory ships with.
 

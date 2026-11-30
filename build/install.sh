@@ -5,10 +5,13 @@
 #     | sudo sh -s -- --domain factory.example.com
 #
 # Everything after "--" goes to "factory install" (see its --help); an
-# update keeps the flags of the last install, so it needs none.
+# update keeps the flags of the last install, so it needs none. A fresh
+# install without flags asks for the domain.
 #
 # On a fresh machine it also installs Docker and gVisor. Settings, as
 # environment variables:
+#   FACTORY_DOMAIN   domain of the interface, instead of asking; "none" for
+#                    none (then use it through an SSH tunnel)
 #   FACTORY_VERSION  release to install, e.g. v0.2.0 (default: the latest)
 #   FACTORY_BINARY   a factory binary on this machine to install instead of
 #                    downloading one
@@ -36,6 +39,30 @@ command -v systemctl >/dev/null || die "systemd is needed"
 
 fresh=yes
 [ -e /usr/local/bin/factory ] && fresh=no
+
+# The domain: asked on a fresh install without flags, so that the
+# interface has HTTPS from the start.
+public_ip() {
+	ip -4 route get 1.1.1.1 2>/dev/null | awk '{ for (i = 1; i < NF; i++) if ($i == "src") { print $(i + 1); exit } }' |
+		grep -vE '^(10\.|127\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.)' || true
+}
+domain=${FACTORY_DOMAIN:-}
+if [ "$fresh" = yes ] && [ $# = 0 ] && [ -z "$domain" ] && (: </dev/tty) 2>/dev/null; then
+	ip=$(public_ip)
+	suggest=${ip:+$ip.sslip.io}
+	echo
+	echo "Which domain should the interface have? Factory gets a Let's Encrypt certificate"
+	echo "for it and serves HTTPS on ports 443 and 80; its DNS must point at this machine."
+	[ -n "$suggest" ] && echo "Enter takes $suggest, which needs no DNS of your own."
+	echo "\"none\" uses the interface through an SSH tunnel; a domain can be set later too."
+	printf 'Domain%s: ' "${suggest:+ [$suggest]}"
+	read -r domain </dev/tty || domain=
+	[ -z "$domain" ] && domain=${suggest:-none}
+fi
+case "$domain" in
+"" | none) ;;
+*) set -- --domain "$domain" "$@" ;;
+esac
 
 # Docker.
 if ! command -v docker >/dev/null; then
@@ -102,6 +129,7 @@ else
 	mv "$tmp/$ASSET" "$tmp/factory"
 fi
 chmod 755 "$tmp/factory"
+
 
 if [ "$fresh" = no ]; then
 	say "Updating Factory $(/usr/local/bin/factory version 2>/dev/null || echo '?') to $("$tmp/factory" version)"
