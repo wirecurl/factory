@@ -366,10 +366,14 @@ export interface Release {
   version: string
   url: string
   published?: string
+  channel: UpdateChannel
 }
 
 export interface UpdateState {
   current: string
+  channel: UpdateChannel
+  // updates by itself between turns
+  auto: boolean
   latest?: Release
   // the latest is newer than the running version
   newer: boolean
@@ -462,6 +466,15 @@ export interface ServerConfig {
   linkPublic: string
   previewDomain: string
   previewScheme: "http" | "https"
+  updates?: UpdatesConfig
+}
+
+// How the server follows Factory's releases: the tagged releases, or the
+// build of the latest commit on main; and whether it updates by itself.
+export type UpdateChannel = "stable" | "dev"
+export interface UpdatesConfig {
+  channel?: UpdateChannel
+  auto?: boolean
 }
 
 export interface WebConfig {

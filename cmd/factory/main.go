@@ -491,6 +491,9 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 		log.Printf("publishing sandbox ports at %s://<port>-<key>.%s", cfg.Get().PreviewScheme, cfg.Get().PreviewDomain)
 	}
 
+	// busy counts the sandboxes of this machine that are in a turn; a
+	// restart would stop them.
+	var busy func() int
 	if *localHost {
 		name, _ := os.Hostname()
 		id, err := fl.AddLocal(name, net.JoinHostPort("127.0.0.1", linkPort), filepath.Join(store.Dir, "link-local"))
@@ -500,6 +503,7 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 		h := newHost(ctx, store, d, name)
 		defer h.Manager.Shutdown("factory service stopped")
 		go h.dial(ctx, id, nil)
+		busy = h.Manager.Busy
 	}
 
 	people, err := auth.Open(filepath.Join(central.Dir, "auth"))
@@ -541,19 +545,21 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 		return out
 	}
 	fl.OnEvent = hks.Event
-	// The server looks for new releases a few times a day; admins update
-	// from the interface. Only under systemd does it come back after
-	// ending for the new binary.
+	// The server looks for new releases a few times a day, or for new
+	// development builds every few minutes; admins update from the
+	// interface, or let it update by itself. Only under systemd does it
+	// come back after ending for the new binary.
 	var rel *update.Releases
 	if *releases != "" {
-		rel = &update.Releases{Repo: *releases, Version: version()}
+		rel = &update.Releases{Repo: *releases, Version: version(), Busy: busy,
+			Prefs: func() update.Prefs {
+				u := cfg.Get().Updates
+				return update.Prefs{Channel: u.Channel, Auto: u.Auto}
+			}}
 		if os.Getenv("INVOCATION_ID") != "" {
-			rel.Restart = func() {
-				log.Printf("updated to %s; restarting", rel.State().Latest.Version)
-				cancel(errUpdated)
-			}
+			rel.Restart = func() { cancel(errUpdated) }
 		}
-		go rel.Run(ctx, 6*time.Hour)
+		go rel.Run(ctx)
 	}
 	srv := &server.Server{Fleet: fl, Store: central, Ctx: ctx, Config: cfg, Info: info, Vault: vlt, Egress: exit, Profiles: profiles, Library: lib,
 		Meter: ledger, Web: web, Auth: &auth.Passkeys{Store: people}, Images: imgs, Hooks: hks, Updates: rel}

@@ -5,9 +5,10 @@ import { CaretLeftIcon, CaretRightIcon } from "@phosphor-icons/react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { useRuns } from "@/hooks/use-run"
-import { api, type GCAction, type ServerConfig, type ServerInfo, type Settings } from "@/lib/api"
+import { api, type GCAction, type ServerConfig, type ServerInfo, type Settings, type UpdateChannel } from "@/lib/api"
 import { useUpdate } from "@/hooks/use-update"
 
 import { ListCard, Page, PageHeader, Row, SaveBar, RowText, SectionLabel } from "./bits"
@@ -117,8 +118,10 @@ export function ServerPage() {
   }, [])
   const changed = !!data && JSON.stringify(draft) !== JSON.stringify(data.config)
   const save = () =>
-    draft && api.saveServerConfig(draft).then((d) => { setData(d); setDraft(d.config); toast.success("Saved. It applies at once.") }, (e) => toast.error(e.message))
+    draft && api.saveServerConfig(draft).then((d) => { setData(d); setDraft(d.config); update.check(); toast.success("Saved. It applies at once.") }, (e) => toast.error(e.message))
   const info = data?.info
+  const updates = draft?.updates ?? {}
+  const setUpdates = (u: Partial<typeof updates>) => draft && setDraft({ ...draft, updates: { ...updates, ...u } })
   return (
     <Page bar={<SaveBar changed={changed} onSave={save} onDiscard={() => data && setDraft(data.config)} />}>
       <PageHeader
@@ -139,8 +142,31 @@ export function ServerPage() {
           </ListCard>
           <section className="flex flex-col gap-2.5">
             <SectionLabel className="px-1">Updates</SectionLabel>
-            <ListCard className="px-4 py-3.5">
-              <UpdatePanel update={update} />
+            <ListCard>
+              <div className="px-4 py-3.5">
+                <UpdatePanel update={update} />
+              </div>
+              <Row className="flex-wrap">
+                <RowText
+                  className="basis-64"
+                  title="Channel"
+                  sub={<span className="whitespace-normal">Development builds are made from every commit on main that passes the tests, and are looked for every five minutes. They are not releases.</span>}
+                />
+                <Select value={updates.channel ?? "stable"} onValueChange={(channel) => setUpdates({ channel: channel as UpdateChannel })}>
+                  <SelectTrigger className="w-48" aria-label="Channel"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="stable">Releases</SelectItem>
+                    <SelectItem value="dev">Development builds</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Row>
+              <label className="flex min-h-(--row-h) items-center gap-3 px-4 py-2.5">
+                <RowText
+                  title="Update by itself"
+                  sub={<span className="whitespace-normal">Once no sandbox on this machine is in a turn, the server updates and restarts. Other machines follow between their turns.</span>}
+                />
+                <Switch checked={!!updates.auto} onCheckedChange={(auto) => setUpdates({ auto })} aria-label="Update by itself" />
+              </label>
             </ListCard>
           </section>
           <section className="flex flex-col gap-2.5">

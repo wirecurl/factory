@@ -113,10 +113,10 @@ All fields are optional. `idleTimeout: "default"` goes back to the host setting.
 | `DELETE /api/hosts/{id}` | Revokes a host. |
 | `GET /api/server` | The server's setup: version, addresses, fingerprint, and what can be changed. |
 | `GET /api/version` | `{"version", "build"}`: the server's version and the build of its interface. Open to everyone signed in. |
-| `GET /api/update` | The running version, the latest release (`version`, `url`), whether it is `newer`, when it was `checked`, and an update in progress (`updating`: `loading`, `restarting`, `failed`). `manual` says why the server cannot update itself. Open to everyone signed in; 404 when the server does not look for releases. |
+| `GET /api/update` | The running version, the `channel` followed and whether it updates by itself (`auto`), the latest release or development build (`version`, `url`), whether it is `newer`, when it was `checked`, and an update in progress (`updating`: `loading`, `restarting`, `failed`). `manual` says why the server cannot update itself. Open to everyone signed in; 404 when the server does not look for releases. |
 | `POST /api/update/check` | Asks GitHub for the latest release now. Admins. |
 | `POST /api/update` | Updates the server to the latest release and restarts it, in the background; follow it with `GET /api/update`, then `GET /api/version`. Admins. |
-| `PUT /api/server/config` | `{"linkPublic", "previewDomain", "previewScheme"}`: changes take effect at once. |
+| `PUT /api/server/config` | `{"linkPublic", "previewDomain", "previewScheme", "updates"}`: changes take effect at once. `updates` is `{"channel": "stable" or "dev", "auto": true or false}`, how the server follows Factory's releases. |
 | `POST /mcp` | The MCP server; see [Integrations](../use/integrations.md). |
 | `GET /api/git` | The Git settings and the connected GitHub token, without its secret. |
 | `PUT /api/git` | Changes them; `token` connects a new token, `removeToken` disconnects it. Admins only. |

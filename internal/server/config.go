@@ -34,6 +34,18 @@ type Config struct {
 	Web WebConfig `json:"web"`
 	// Git is how runs work with GitHub.
 	Git GitConfig `json:"git"`
+	// Updates is how the server follows Factory's releases.
+	Updates UpdatesConfig `json:"updates"`
+}
+
+// UpdatesConfig is how the server follows Factory's releases.
+type UpdatesConfig struct {
+	// Channel is "stable" for the tagged releases or "dev" for the build
+	// of the latest commit on main; "" is stable.
+	Channel string `json:"channel,omitempty"`
+	// Auto updates by itself, once no sandbox on the server's machine is
+	// in a turn.
+	Auto bool `json:"auto,omitempty"`
 }
 
 // GitConfig is how runs work with GitHub repositories.
@@ -120,6 +132,9 @@ func (c Config) validate() error {
 	if p := c.Git.BranchPrefix; p != "" && !repo.ValidBranch(p+"x") {
 		return fmt.Errorf("branch prefix: %q cannot start a branch name", p)
 	}
+	if ch := c.Updates.Channel; ch != "" && ch != "stable" && ch != "dev" {
+		return fmt.Errorf("update channel: stable or dev, not %q", ch)
+	}
 	if c.Git.AuthorEmail != "" && !strings.Contains(c.Git.AuthorEmail, "@") {
 		return fmt.Errorf("commit email: %q is not an address", c.Git.AuthorEmail)
 	}
@@ -194,10 +209,15 @@ func (s *Server) putConfigServer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Changed on their own pages.
-	c.Egress, c.Web = s.Config.Get().Egress, s.Config.Get().Web
+	old := s.Config.Get()
+	c.Egress, c.Web = old.Egress, old.Web
 	if err := s.Config.Put(c); err != nil {
 		fail(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	// Another channel has other releases: look at once.
+	if s.Updates != nil && c.Updates.Channel != old.Updates.Channel {
+		_ = s.Updates.Check(r.Context())
 	}
 	s.getServer(w, r)
 }

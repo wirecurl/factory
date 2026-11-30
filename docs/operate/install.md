@@ -81,6 +81,10 @@ ssh root@server 'FACTORY_BINARY=/tmp/factory sh /tmp/install.sh --domain factory
 
 The server looks for a new release on GitHub a few times a day. When one is out, the version at the end of the status bar says so, and **Settings → Server → Updates** shows it with a link to what is new. An admin updates with **Update to v…**: the server loads the release's binary, checks it against the release's `SHA256SUMS`, puts it in place of its own and restarts; the open page reloads into the new version. This needs the server to run as the systemd service `factory`, as `factory install` sets it up.
 
+### Development builds
+
+Every commit on `main` that passes the tests becomes a development build: the prerelease `dev` on GitHub, replaced with each push, whose title is the build's version, such as `dev-202611302146-ff590ea`. To follow it, set **Channel** to **Development builds** in **Settings → Server → Updates**; the server then looks every five minutes. With **Update by itself** on, it updates and restarts once no sandbox on its machine is in a turn, on either channel; a build whose update failed is not tried again by itself. Development builds are not releases: use them on a server of your own. To install one directly, run the install command with `FACTORY_VERSION=dev`.
+
 The check asks `api.github.com` for the latest release of `wirecurl/factory` and sends nothing else. `serve --releases ""` (or `FACTORY_RELEASES=""`) turns it off; `--releases owner/name` follows a fork.
 
 Or run the same command again. The script installs the new release; `factory install` replaces the binary, keeps the flags of the last install, and restarts the service. Sandboxes on the server's own host stop; their runs continue with the next message. Everything else follows by itself:

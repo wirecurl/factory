@@ -35,3 +35,34 @@ jobs:
       - name: Build
         working-directory: web
         run: npm run build
+  # Every push to main that passes becomes the development build: the
+  # prerelease "dev", replaced each time, which servers on the dev update
+  # channel follow. Its title is the build's version.
+  dev:
+    needs: [test, web]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: dev-build
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          VERSION="dev-$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y%m%d%H%M)-${GITHUB_SHA::7}"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          docker build -f build/Dockerfile --build-arg VERSION="$VERSION" --output type=local,dest=out .
+          mkdir dist
+          mv out/factory dist/factory-linux-amd64
+          cp build/install.sh dist/install.sh
+          test "$(dist/factory-linux-amd64 version)" = "$VERSION"
+          (cd dist && sha256sum factory-linux-amd64 install.sh > SHA256SUMS)
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete dev --cleanup-tag --yes || true
+          gh release create dev dist/* --prerelease --latest=false --target "$GITHUB_SHA" --title "$VERSION" \
+            --notes "The build of $GITHUB_SHA on main, for servers on the dev update channel. Not a release."

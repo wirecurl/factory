@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -17,11 +18,29 @@ import (
 // Asset is the name of the server's binary in a release.
 const Asset = "factory-linux-amd64"
 
+// The channels a server follows: Stable the tagged releases, Dev the
+// build of the latest commit on main, which CI publishes as the
+// prerelease DevTag and replaces with every push.
+const (
+	Stable = "stable"
+	Dev    = "dev"
+	DevTag = "dev"
+)
+
+// Prefs is how a server follows Factory's releases.
+type Prefs struct {
+	Channel string // Stable or Dev; "" is Stable
+	// Auto updates by itself, once no sandbox on the server's machine is
+	// in a turn.
+	Auto bool
+}
+
 // Release is one published version of Factory.
 type Release struct {
 	Version   string    `json:"version"`
 	URL       string    `json:"url"` // the release's page
 	Published time.Time `json:"published,omitzero"`
+	Channel   string    `json:"channel"`
 	binary    string    // download address of the binary
 	sums      string    // download address of SHA256SUMS
 }
@@ -29,6 +48,8 @@ type Release struct {
 // ReleaseState is what the interface shows about updates.
 type ReleaseState struct {
 	Current string     `json:"current"`
+	Channel string     `json:"channel"`
+	Auto    bool       `json:"auto"`
 	Latest  *Release   `json:"latest,omitempty"`
 	Newer   bool       `json:"newer"` // the latest is newer than the running one
 	Checked *time.Time `json:"checked,omitempty"`
@@ -55,6 +76,12 @@ type Releases struct {
 	// Restart ends the process so that its service manager starts the new
 	// binary. Without it, updates are left to the install command.
 	Restart func()
+	// Prefs says which channel to follow and whether to update by itself;
+	// nil follows the stable releases and leaves updating to an admin.
+	Prefs func() Prefs
+	// Busy says how many sandboxes on the server's machine are in a turn;
+	// an update by itself waits until none is.
+	Busy func() int
 
 	mu       sync.Mutex
 	latest   *Release
@@ -62,6 +89,18 @@ type Releases struct {
 	err      string
 	updating string
 	updErr   string
+	failed   string // the version whose update failed last
+}
+
+func (r *Releases) prefs() Prefs {
+	var p Prefs
+	if r.Prefs != nil {
+		p = r.Prefs()
+	}
+	if p.Channel != Dev {
+		p.Channel = Stable
+	}
+	return p
 }
 
 func (r *Releases) client() *http.Client {
@@ -73,12 +112,21 @@ func (r *Releases) client() *http.Client {
 
 // State says which release is the latest and whether an update runs.
 func (r *Releases) State() ReleaseState {
+	p := r.prefs()
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	st := ReleaseState{Current: r.Version, Latest: r.latest, Checked: r.checked, Error: r.err,
+	st := ReleaseState{Current: r.Version, Channel: p.Channel, Auto: p.Auto, Checked: r.checked, Error: r.err,
 		Updating: r.updating, UpdateError: r.updErr}
-	if r.latest != nil {
-		st.Newer = newer(r.latest.Version, r.Version)
+	// A release of the channel followed before is not offered.
+	if l := r.latest; l != nil && l.Channel == p.Channel {
+		st.Latest = l
+		if p.Channel == Dev {
+			// Builds of main have no order to compare; another one is the
+			// newer one.
+			st.Newer = l.Version != r.Version
+		} else {
+			st.Newer = newer(l.Version, r.Version)
+		}
 	}
 	if r.Restart == nil {
 		st.Manual = "This server does not run as the systemd service factory, so it cannot restart itself. Run the install command again to update it."
@@ -86,13 +134,13 @@ func (r *Releases) State() ReleaseState {
 	return st
 }
 
-// Check asks GitHub for the latest release.
+// Check asks GitHub for the latest release of the channel.
 func (r *Releases) Check(ctx context.Context) error {
 	api := r.API
 	if api == "" {
 		api = "https://api.github.com"
 	}
-	rel, err := r.latestRelease(ctx, api)
+	rel, err := r.latestRelease(ctx, api, r.prefs().Channel)
 	now := time.Now().UTC()
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -105,8 +153,12 @@ func (r *Releases) Check(ctx context.Context) error {
 	return nil
 }
 
-func (r *Releases) latestRelease(ctx context.Context, api string) (*Release, error) {
-	req, _ := http.NewRequestWithContext(ctx, "GET", api+"/repos/"+r.Repo+"/releases/latest", nil)
+func (r *Releases) latestRelease(ctx context.Context, api, channel string) (*Release, error) {
+	which := "latest"
+	if channel == Dev {
+		which = "tags/" + DevTag
+	}
+	req, _ := http.NewRequestWithContext(ctx, "GET", api+"/repos/"+r.Repo+"/releases/"+which, nil)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -116,6 +168,9 @@ func (r *Releases) latestRelease(ctx context.Context, api string) (*Release, err
 	}
 	defer res.Body.Close()
 	if res.StatusCode == http.StatusNotFound {
+		if channel == Dev {
+			return nil, fmt.Errorf("%s has no development build yet, or is not public", r.Repo)
+		}
 		return nil, fmt.Errorf("%s has no release yet, or is not public", r.Repo)
 	}
 	if res.StatusCode != http.StatusOK {
@@ -123,6 +178,7 @@ func (r *Releases) latestRelease(ctx context.Context, api string) (*Release, err
 	}
 	var gh struct {
 		Tag       string    `json:"tag_name"`
+		Name      string    `json:"name"`
 		URL       string    `json:"html_url"`
 		Published time.Time `json:"published_at"`
 		Assets    []struct {
@@ -133,7 +189,14 @@ func (r *Releases) latestRelease(ctx context.Context, api string) (*Release, err
 	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&gh); err != nil {
 		return nil, fmt.Errorf("reading GitHub's answer: %w", err)
 	}
-	rel := &Release{Version: gh.Tag, URL: gh.URL, Published: gh.Published}
+	rel := &Release{Version: gh.Tag, URL: gh.URL, Published: gh.Published, Channel: channel}
+	if channel == Dev {
+		// The tag stays; the build's version is the release's title.
+		rel.Version = strings.TrimSpace(gh.Name)
+		if rel.Version == "" || rel.Version == DevTag {
+			return nil, errors.New("the development build has no version in its title")
+		}
+	}
 	for _, a := range gh.Assets {
 		switch a.Name {
 		case Asset:
@@ -148,15 +211,49 @@ func (r *Releases) latestRelease(ctx context.Context, api string) (*Release, err
 	return rel, nil
 }
 
-// Run checks at once and then every interval.
-func (r *Releases) Run(ctx context.Context, every time.Duration) {
+// Run checks at once, then a few times a day, or every few minutes when
+// following the development builds, and again soon after the channel
+// changed. With Prefs.Auto it updates by itself.
+func (r *Releases) Run(ctx context.Context) {
+	var last time.Time
+	var followed string
 	for {
-		_ = r.Check(ctx)
+		p := r.prefs()
+		every := 6 * time.Hour
+		if p.Channel == Dev {
+			every = 5 * time.Minute
+		}
+		if p.Channel != followed || time.Since(last) >= every {
+			_ = r.Check(ctx)
+			last, followed = time.Now(), p.Channel
+		}
+		if p.Auto {
+			r.auto()
+		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(every):
+		case <-time.After(time.Minute):
 		}
+	}
+}
+
+// auto starts an update to a newer release once no sandbox on the
+// server's machine is in a turn: the restart would stop them. A version
+// whose update failed is not tried again by itself.
+func (r *Releases) auto() {
+	st := r.State()
+	if !st.Newer || r.Restart == nil || st.Updating == "loading" || st.Updating == "restarting" {
+		return
+	}
+	r.mu.Lock()
+	failed := r.failed == st.Latest.Version
+	r.mu.Unlock()
+	if failed || (r.Busy != nil && r.Busy() > 0) {
+		return
+	}
+	if err := r.Update(); err == nil {
+		log.Printf("updating by itself to %s", st.Latest.Version)
 	}
 }
 
@@ -169,7 +266,7 @@ func (r *Releases) Update() error {
 	switch {
 	case r.Restart == nil:
 		return errors.New("this server cannot restart itself; run the install command again")
-	case r.latest == nil:
+	case r.latest == nil || r.latest.Channel != r.prefs().Channel:
 		return errors.New("no release is known yet; check for updates first")
 	case r.updating == "loading" || r.updating == "restarting":
 		return errors.New("an update runs already")
@@ -186,13 +283,14 @@ func (r *Releases) update(rel Release) {
 	err := r.install(ctx, rel)
 	r.mu.Lock()
 	if err != nil {
-		r.updating, r.updErr = "failed", err.Error()
+		r.updating, r.updErr, r.failed = "failed", err.Error(), rel.Version
 		r.mu.Unlock()
 		return
 	}
 	r.updating = "restarting"
 	r.mu.Unlock()
 	// Let the interface hear that it restarts before it goes.
+	log.Printf("updated to %s; restarting", rel.Version)
 	time.Sleep(time.Second)
 	r.Restart()
 }

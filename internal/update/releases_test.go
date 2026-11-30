@@ -24,6 +24,10 @@ func fakeGitHub(t *testing.T, tag string, binary []byte, sum string) *httptest.S
 			fmt.Fprintf(w, `{"tag_name":%q,"html_url":"https://github.com/acme/factory/releases/tag/%s","published_at":"2026-11-30T12:00:00Z",
 				"assets":[{"name":"SHA256SUMS","browser_download_url":"%s/sums"},{"name":"factory-linux-amd64","browser_download_url":"%s/bin"}]}`,
 				tag, tag, srv.URL, srv.URL)
+		case "/repos/acme/factory/releases/tags/dev":
+			fmt.Fprintf(w, `{"tag_name":"dev","name":"dev-202611302146-ff590ea","html_url":"https://github.com/acme/factory/releases/tag/dev","published_at":"2026-11-30T21:46:00Z",
+				"assets":[{"name":"SHA256SUMS","browser_download_url":"%s/sums"},{"name":"factory-linux-amd64","browser_download_url":"%s/bin"}]}`,
+				srv.URL, srv.URL)
 		case "/sums":
 			fmt.Fprintf(w, "%s  factory-linux-amd64\n%s  install.sh\n", sum, strings.Repeat("0", 64))
 		case "/bin":
@@ -110,6 +114,88 @@ func TestReleasesRefuseAWrongChecksum(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(path); string(b) != "old" {
 		t.Fatalf("the binary was replaced: %q", b)
+	}
+}
+
+func TestReleasesFollowTheDevelopmentBuilds(t *testing.T) {
+	next := []byte("factory dev")
+	gh := fakeGitHub(t, "v0.2.0", next, hexSum(next))
+	prefs := Prefs{Channel: Dev}
+	r := &Releases{Repo: "acme/factory", Version: "v0.2.0", API: gh.URL, Client: gh.Client(),
+		Restart: func() {}, Prefs: func() Prefs { return prefs }}
+	if err := r.Check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	st := r.State()
+	if st.Channel != Dev || !st.Newer || st.Latest == nil || st.Latest.Version != "dev-202611302146-ff590ea" {
+		t.Fatalf("a release offered no development build: %+v", st)
+	}
+	r.Version = "dev-202611302146-ff590ea"
+	if r.State().Newer {
+		t.Fatal("the running build was offered as newer")
+	}
+	// Back on the stable channel, the development build is not offered
+	// until the releases were looked at again.
+	prefs = Prefs{Channel: Stable}
+	if st := r.State(); st.Latest != nil || st.Newer || r.Update() == nil {
+		t.Fatalf("the development build was offered on the stable channel: %+v", st)
+	}
+	if err := r.Check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if st := r.State(); st.Latest == nil || st.Latest.Version != "v0.2.0" || st.Newer {
+		t.Fatalf("stable after a development build: %+v", st)
+	}
+}
+
+func TestReleasesUpdateByThemselvesBetweenTurns(t *testing.T) {
+	next := []byte("factory dev")
+	gh := fakeGitHub(t, "v0.2.0", next, hexSum(next))
+	path := filepath.Join(t.TempDir(), "factory")
+	if err := os.WriteFile(path, []byte("old"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	busy := 1
+	restarted := make(chan struct{})
+	r := &Releases{Repo: "acme/factory", Version: "v0.2.0", Path: path, API: gh.URL, Client: gh.Client(),
+		Restart: func() { close(restarted) }, Busy: func() int { return busy },
+		Prefs: func() Prefs { return Prefs{Channel: Dev, Auto: true} }}
+	if err := r.Check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r.auto()
+	if st := r.State(); st.Updating != "" {
+		t.Fatalf("updated while a sandbox was in a turn: %+v", st)
+	}
+	busy = 0
+	r.auto()
+	select {
+	case <-restarted:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("no restart: %+v", r.State())
+	}
+	if b, _ := os.ReadFile(path); string(b) != string(next) {
+		t.Fatalf("the binary holds %q", b)
+	}
+}
+
+func TestReleasesDoNotRetryAFailedUpdateByThemselves(t *testing.T) {
+	gh := fakeGitHub(t, "v0.2.0", []byte("tampered"), hexSum([]byte("the real one")))
+	path := filepath.Join(t.TempDir(), "factory")
+	if err := os.WriteFile(path, []byte("old"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r := &Releases{Repo: "acme/factory", Version: "v0.1.0", Path: path, API: gh.URL, Client: gh.Client(),
+		Restart: func() { t.Error("restarted after a failed update") },
+		Prefs:   func() Prefs { return Prefs{Auto: true} }}
+	if err := r.Check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r.auto()
+	waitFor(t, r, "failed")
+	r.auto()
+	if st := r.State(); st.Updating != "failed" {
+		t.Fatalf("the failed version was tried again: %+v", st)
 	}
 }
 
