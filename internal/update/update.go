@@ -210,6 +210,12 @@ func (u *Updater) fetch(ctx context.Context, path string, want Binary) error {
 		return err
 	}
 	defer res.Body.Close()
+	return place(path, res.Body, want.Sum)
+}
+
+// place writes body next to path, checks its SHA-256 against sum, and
+// renames it over path. On any failure path stays as it was.
+func place(path string, body io.Reader, sum string) error {
 	tmp := path + ".update"
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o755)
 	if err != nil {
@@ -217,15 +223,15 @@ func (u *Updater) fetch(ctx context.Context, path string, want Binary) error {
 	}
 	defer os.Remove(tmp) // after a successful rename, there is nothing left to remove
 	h := sha256.New()
-	_, err = io.Copy(io.MultiWriter(f, h), res.Body)
+	_, err = io.Copy(io.MultiWriter(f, h), body)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
 		return fmt.Errorf("loading the binary: %w", err)
 	}
-	if got := hex.EncodeToString(h.Sum(nil)); got != want.Sum {
-		return fmt.Errorf("the loaded binary has checksum %s, not the server's %s", got, want.Sum)
+	if got := hex.EncodeToString(h.Sum(nil)); got != sum {
+		return fmt.Errorf("the loaded binary has checksum %s, not %s", got, sum)
 	}
 	if err := os.Rename(tmp, path); err != nil {
 		return fmt.Errorf("replacing %s: %w", path, err)

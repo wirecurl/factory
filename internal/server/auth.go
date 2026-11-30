@@ -24,7 +24,7 @@ func UserFrom(ctx context.Context) (auth.User, bool) {
 }
 
 // adminOnly says whether a request changes something only admins may:
-// settings, credentials, hosts, profiles and who may use Factory.
+// settings, credentials, hosts, profiles, updates and who may use Factory.
 func adminOnly(r *http.Request) bool {
 	p := r.URL.Path
 	if strings.HasPrefix(p, "/api/users") || p == "/api/hosts/tokens" || strings.HasPrefix(p, "/api/webhooks") {
@@ -34,7 +34,7 @@ func adminOnly(r *http.Request) bool {
 		return false
 	}
 	for _, pre := range []string{"/api/settings", "/api/server", "/api/domains", "/api/hosts", "/api/credentials",
-		"/api/egress", "/api/profiles", "/api/library", "/api/gc", "/api/images", "/api/git"} {
+		"/api/egress", "/api/profiles", "/api/library", "/api/gc", "/api/images", "/api/git", "/api/update"} {
 		if p == pre || strings.HasPrefix(p, pre+"/") {
 			return true
 		}

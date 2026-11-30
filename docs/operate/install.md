@@ -79,7 +79,11 @@ ssh root@server 'FACTORY_BINARY=/tmp/factory sh /tmp/install.sh --domain factory
 
 ## Update
 
-Run the same command again. The script installs the new release; `factory install` replaces the binary, keeps the flags of the last install, and restarts the service. Sandboxes on the server's own host stop; their runs continue with the next message. Everything else follows by itself:
+The server looks for a new release on GitHub a few times a day. When one is out, the version at the end of the status bar says so, and **Settings → Server → Updates** shows it with a link to what is new. An admin updates with **Update to v…**: the server loads the release's binary, checks it against the release's `SHA256SUMS`, puts it in place of its own and restarts; the open page reloads into the new version. This needs the server to run as the systemd service `factory`, as `factory install` sets it up.
+
+The check asks `api.github.com` for the latest release of `wirecurl/factory` and sends nothing else. `serve --releases ""` (or `FACTORY_RELEASES=""`) turns it off; `--releases owner/name` follows a fork.
+
+Or run the same command again. The script installs the new release; `factory install` replaces the binary, keeps the flags of the last install, and restarts the service. Sandboxes on the server's own host stop; their runs continue with the next message. Everything else follows by itself:
 
 - **Hosts** fetch the server's binary over their own connection, put it in place and restart once none of their sandboxes is in a turn. Their page shows the version they run.
 - **The sandbox image** is built again on the server's first start when the new version ships another `sandbox/Dockerfile`. The old image serves until the new one is ready, and hosts load it as they load any new image.

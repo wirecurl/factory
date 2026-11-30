@@ -163,8 +163,10 @@ func (h *localHost) startEgress(ctx context.Context) error {
 	return nil
 }
 
-// errUpdated ends a host whose binary was replaced with the server's.
-var errUpdated = errors.New("restarting with the server's version")
+// errUpdated ends a server or host whose binary was replaced with a new
+// version. It is an error so that systemd starts the process again, also
+// with Restart=on-failure.
+var errUpdated = errors.New("restarting with the new version")
 
 func cmdHost(ctx context.Context, store host.Store, args []string) error {
 	if len(args) > 0 {

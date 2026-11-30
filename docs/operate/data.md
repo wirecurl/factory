@@ -36,7 +36,7 @@ Work in progress lives in the hosts' volumes and is not part of that backup. Pus
 
 ## Upgrades
 
-Run the install command again, or install a new binary with `factory install` (see [Installation](install.md#update)). The server restarts with it; sandboxes on its own host stop, and their runs continue with the next message.
+Update from **Settings → Server → Updates**, run the install command again, or install a new binary with `factory install` (see [Installation](install.md#update)). The server restarts with it; sandboxes on its own host stop, and their runs continue with the next message.
 
 The rest follows by itself:
 

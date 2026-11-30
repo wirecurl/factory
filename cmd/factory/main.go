@@ -16,6 +16,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -274,7 +275,13 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 	domain := fs.String("domain", "", "domain of the interface; Factory serves HTTPS for it on ports 443 and 80 until changed in Settings, Domains and HTTPS")
 	email := fs.String("email", "", "address for Let's Encrypt, with --domain")
 	vaultKey := fs.String("vault-key", env("FACTORY_VAULT_KEY", filepath.Join(store.Dir, "vault.key")), "file with the key the stored credentials are encrypted with; keep it apart from backups of the data")
+	releases := fs.String("releases", env("FACTORY_RELEASES", "wirecurl/factory"), "GitHub repository whose releases the server offers to update to; \"\" to never look")
 	_ = fs.Parse(args)
+
+	// An update from the interface ends the server so that systemd starts
+	// the new binary.
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
 
 	// The server's own copy of runs and events lives apart from the local
 	// host's work records.
@@ -534,8 +541,22 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 		return out
 	}
 	fl.OnEvent = hks.Event
+	// The server looks for new releases a few times a day; admins update
+	// from the interface. Only under systemd does it come back after
+	// ending for the new binary.
+	var rel *update.Releases
+	if *releases != "" {
+		rel = &update.Releases{Repo: *releases, Version: version()}
+		if os.Getenv("INVOCATION_ID") != "" {
+			rel.Restart = func() {
+				log.Printf("updated to %s; restarting", rel.State().Latest.Version)
+				cancel(errUpdated)
+			}
+		}
+		go rel.Run(ctx, 6*time.Hour)
+	}
 	srv := &server.Server{Fleet: fl, Store: central, Ctx: ctx, Config: cfg, Info: info, Vault: vlt, Egress: exit, Profiles: profiles, Library: lib,
-		Meter: ledger, Web: web, Auth: &auth.Passkeys{Store: people}, Images: imgs, Hooks: hks}
+		Meter: ledger, Web: web, Auth: &auth.Passkeys{Store: people}, Images: imgs, Hooks: hks, Updates: rel}
 	go srv.RunGCLoop(*gcEvery)
 	site = srv.Handler()
 	httpSrv := &http.Server{Addr: *addr, Handler: site}
@@ -546,6 +567,9 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 	log.Printf("factory serving on http://%s, hosts connect to %s (join address %s)", *addr, ln.Addr(), cfg.Get().LinkPublic)
 	if err := httpSrv.ListenAndServe(); err != http.ErrServerClosed {
 		return err
+	}
+	if errors.Is(context.Cause(ctx), errUpdated) {
+		return errUpdated
 	}
 	return nil
 }

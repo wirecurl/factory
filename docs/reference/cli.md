@@ -33,6 +33,7 @@ The central server: web interface and API, event logs, credentials, network exit
 | `--preview-domain` | `<public IPv4>.sslip.io` | Domain whose subdomains point at this machine. Can be changed later. |
 | `--preview-scheme` | `http` | Scheme of plain preview addresses; `https` with a TLS proxy of your own in front. With HTTPS from Factory it is not needed. Can be changed later. |
 | `--domain`, `--email` | none | Serve HTTPS for this domain from the first start, as if set in Settings → Domains and HTTPS. Once changed there, the settings win. |
+| `--releases` | `wirecurl/factory` | GitHub repository whose releases the server offers to update to, in Settings → Server. `""` never looks. Env: `FACTORY_RELEASES`. |
 | `--vault-key` | `$FACTORY_STATE/vault.key` | Key file for stored credentials. Env: `FACTORY_VAULT_KEY`. |
 | `--image` | `factory-sandbox` | Sandbox image for the local host. Env: `FACTORY_IMAGE`. |
 | `--runtime` | `runsc` if installed, else `runc` | Container runtime for the local host. |

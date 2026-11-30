@@ -38,6 +38,7 @@ import (
 	"factory/internal/link"
 	"factory/internal/meter"
 	"factory/internal/profile"
+	"factory/internal/update"
 	"factory/internal/vault"
 )
 
@@ -88,6 +89,9 @@ type Server struct {
 	Images *images.Server
 	// Hooks tells other systems about runs.
 	Hooks *hooks.Store
+	// Updates follows Factory's releases and updates the server; nil
+	// when it does not look for them.
+	Updates *update.Releases
 	// GitHubAPI overrides GitHub's API address, for tests.
 	GitHubAPI string
 
@@ -194,6 +198,9 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("POST /api/webhooks/{id}/test", s.testHook)
 	}
 	mux.HandleFunc("GET /api/version", s.getVersion)
+	mux.HandleFunc("GET /api/update", s.getUpdate)
+	mux.HandleFunc("POST /api/update/check", s.checkUpdate)
+	mux.HandleFunc("POST /api/update", s.startUpdate)
 	s.authRoutes(mux)
 	s.mux = mux
 	return withBuild(uiBuild(), s.guard(mux))
