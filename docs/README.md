@@ -17,6 +17,7 @@ These pages build into the documentation website (`make docs`), and read as they
 - [Skills and helpers](use/skills.md)
 - [Roles and the advisor](use/roles.md)
 - [Credentials](use/credentials.md)
+- [Subscription limits](use/limits.md)
 - [Network](use/network.md)
 - [Integrations](use/integrations.md)
 

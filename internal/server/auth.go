@@ -25,12 +25,14 @@ func UserFrom(ctx context.Context) (auth.User, bool) {
 
 // adminOnly says whether a request changes something only admins may:
 // settings, credentials, hosts, profiles, updates and who may use Factory.
+// Report tokens of a subscription are managed by the people who may use
+// it.
 func adminOnly(r *http.Request) bool {
 	p := r.URL.Path
 	if strings.HasPrefix(p, "/api/users") || p == "/api/hosts/tokens" || strings.HasPrefix(p, "/api/webhooks") {
 		return true
 	}
-	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+	if r.Method == http.MethodGet || r.Method == http.MethodHead || isReportTokenPath(p) {
 		return false
 	}
 	for _, pre := range []string{"/api/settings", "/api/server", "/api/domains", "/api/hosts", "/api/credentials",
@@ -72,6 +74,12 @@ func (s *Server) who(r *http.Request) (u auth.User, cookie, ok bool) {
 func (s *Server) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.Auth == nil || !strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/api/auth/") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		// A report carries a report token instead, which allows nothing
+		// else; the handler checks it.
+		if r.Method == http.MethodPost && r.URL.Path == ReportPath {
 			next.ServeHTTP(w, r)
 			return
 		}

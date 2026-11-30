@@ -133,15 +133,20 @@ func TestTheSeriesIsWrittenPerMonthAndReadBack(t *testing.T) {
 	if l := again.Latest(cred); len(l) != 1 || l[0].Source != FromReport || l[0].Five.Used != 30 {
 		t.Fatalf("latest = %+v", l)
 	}
-	if kept, _ := again.Add(cred, Sample{At: c.t.Add(-time.Hour), Source: FromReport, Five: five(1)}); kept {
-		t.Fatal("an older report than the newest on file was kept")
+	// Reports come from computers whose clocks differ: one a little older
+	// than the newest is kept, but the newest stays the latest.
+	if kept, _ := again.Add(cred, Sample{At: c.t.Add(-time.Second), Source: FromReport, Five: five(1)}); !kept {
+		t.Fatal("a report from a computer a second behind was dropped")
+	}
+	if l := again.Latest(cred); len(l) != 1 || l[0].Five.Used != 30 {
+		t.Fatalf("latest after an older report = %+v", l)
 	}
 
 	// A line cut off by a crash is skipped.
 	f, _ := os.OpenFile(files[1], os.O_APPEND|os.O_WRONLY, 0)
 	f.WriteString(`{"at":"2026-11-0`)
 	f.Close()
-	if got := all(t, again); len(got) != 5 {
+	if got := all(t, again); len(got) != 6 {
 		t.Fatalf("after a cut-off line: %d samples", len(got))
 	}
 }

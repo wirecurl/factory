@@ -163,6 +163,12 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("PATCH /api/credentials/{id}", s.updateCredential)
 		mux.HandleFunc("DELETE /api/credentials/{id}", s.removeCredential)
 		mux.HandleFunc("POST /api/credentials/{id}/check", s.checkCredential)
+		if s.Quota != nil {
+			mux.HandleFunc("GET /api/credentials/{id}/report-tokens", s.listReportTokens)
+			mux.HandleFunc("POST /api/credentials/{id}/report-tokens", s.newReportToken)
+			mux.HandleFunc("DELETE /api/credentials/{id}/report-tokens/{token}", s.revokeReportToken)
+			mux.HandleFunc("POST "+ReportPath, s.usageReport)
+		}
 	}
 	mux.HandleFunc("GET /api/profiles", s.listProfiles)
 	mux.HandleFunc("POST /api/profiles", s.putProfile)

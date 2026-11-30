@@ -28,7 +28,7 @@ Admins invite people in **Settings → People and access**: a name, a role, and 
 
 | Role | May |
 |---|---|
-| Member | Start and continue runs, answer requests, see everything, make their own API keys |
+| Member | Start and continue runs, answer requests, see everything, make their own API keys and [report tokens](../use/limits.md#reporting-from-your-own-claude-code) for the subscriptions they may use |
 | Admin | Also change settings, credentials, network rules, hosts, profiles, skills, domains, and who may use Factory |
 
 Runs and answers carry the signed-in person's name. There must always be one admin; admins cannot remove themselves.

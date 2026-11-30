@@ -143,6 +143,31 @@ All fields are optional. `idleTimeout: "default"` goes back to the host setting.
 | `POST /api/credentials/{id}/check` | Checks it with the provider again. |
 | `DELETE /api/credentials/{id}` | Forgets it. |
 
+## Subscription limits
+
+What a subscription's windows are and where the figures come from is in [Subscription limits](../use/limits.md).
+
+| Request | What it does |
+|---|---|
+| `GET /api/credentials/{id}/report-tokens` | The subscription's report tokens: an admin sees all, anyone else their own. Never the token itself. |
+| `POST /api/credentials/{id}/report-tokens` | `{"name"}`: a report token for a subscription the caller may use (their own, or one given to nobody). The answer has it as `secret`, this once. Members may do this too. |
+| `DELETE /api/credentials/{id}/report-tokens/{token}` | Revokes one: one's own, or any for an admin. |
+| `POST /api/usage/report` | A report from a person's Claude Code session, with `Authorization: Bearer fxr_…`, the report token instead of a session or API key. |
+
+A report has the shape of `rate_limits` in Claude Code's status line input:
+
+```json
+POST /api/usage/report
+{
+  "five_hour": { "used_percentage": 42, "resets_at": 1796054400 },
+  "seven_day": { "used_percentage": 12.5, "resets_at": 1796400000 },
+  "observed_at": 1796047470,
+  "device": "my laptop"
+}
+```
+
+One window is enough. `resets_at` and `observed_at` are seconds since the epoch; `observed_at` may also be an RFC 3339 time, and is used only when it is within ten minutes of the server's clock. `credential`, when given, must be the token's. Answers: 204 kept; 400 for a report without a window or with figures that are no percentages; 401 for a token that is wrong, revoked, or whose subscription is gone; 403 for another credential, or when the token's maker may no longer use the subscription; 429 for a second report within a minute (`Retry-After: 60`).
+
 ## Network
 
 | Request | What it does |

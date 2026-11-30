@@ -102,6 +102,10 @@ type Store struct {
 	mu     sync.Mutex
 	creds  map[string]*state
 	pruned time.Time
+	// tokens are the report tokens, read when first needed; reported is
+	// when each last reported.
+	tokens   []*ReportToken
+	reported map[string]time.Time
 }
 
 // state is what the store remembers of a credential.
@@ -179,7 +183,8 @@ func (s *Store) monthsLocked(cred string) []string {
 // when a figure moved by at least half a point, the status changed, or
 // five minutes passed since the last one of its source was written. A
 // sample no newer than the newest known of its source, such as an event
-// mirrored again, is dropped. Add tells whether it wrote the sample.
+// mirrored again, is dropped, except a report. Add tells whether it wrote
+// the sample.
 func (s *Store) Add(cred string, x Sample) (bool, error) {
 	if err := checkCred(cred); err != nil {
 		return false, err
@@ -195,17 +200,25 @@ func (s *Store) Add(cred string, x Sample) (bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := s.stateLocked(cred)
-	if seen, ok := st.seen[x.Source]; ok && !x.At.After(seen.At) {
+	seen, ok := st.seen[x.Source]
+	newer := !ok || x.At.After(seen.At)
+	// Reports come from several computers whose clocks differ a little;
+	// they are never sent twice.
+	if !newer && x.Source != FromReport {
 		return false, nil
 	}
-	st.seen[x.Source] = x
+	if newer {
+		st.seen[x.Source] = x
+	}
 	if last, ok := st.written[x.Source]; ok && x.Source.passive() && !moved(last, x) && x.At.Sub(last.At) < minGap {
 		return false, nil
 	}
 	if err := s.appendLocked(cred, x); err != nil {
 		return false, err
 	}
-	st.written[x.Source] = x
+	if newer {
+		st.written[x.Source] = x
+	}
 	s.pruneLocked(now)
 	return true, nil
 }
@@ -336,7 +349,8 @@ func (s *Store) Latest(cred string) []Sample {
 	return out
 }
 
-// Forget removes everything kept of a credential.
+// Forget removes everything kept of a credential: its samples and its
+// report tokens.
 func (s *Store) Forget(cred string) error {
 	if err := checkCred(cred); err != nil {
 		return err
@@ -344,6 +358,9 @@ func (s *Store) Forget(cred string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.creds, cred)
+	if err := s.forgetTokensLocked(cred); err != nil {
+		return err
+	}
 	return os.RemoveAll(s.credDir(cred))
 }
 
