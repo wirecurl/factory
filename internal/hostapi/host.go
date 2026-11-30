@@ -106,6 +106,7 @@ const (
 	CodeNoPreview = "no_preview"
 	CodeAsleep    = "asleep"
 	CodeStarting  = "starting"
+	CodeExists    = "exists"
 	CodePort      = "port"
 	CodeNotFound  = "not_found"
 	CodeConflict  = "conflict"
@@ -240,6 +241,10 @@ func (h *Host) turn(w http.ResponseWriter, r *http.Request) {
 		o.Owner = req.Owner
 	}
 	run, _, err := h.Manager.Prompt(h.Ctx, o)
+	if errors.Is(err, host.ErrExists) {
+		fail(w, http.StatusConflict, CodeExists, err)
+		return
+	}
 	if err != nil {
 		fail(w, http.StatusConflict, CodeConflict, err)
 		return

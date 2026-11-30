@@ -95,8 +95,9 @@ type Server struct {
 	// GitHubAPI overrides GitHub's API address, for tests.
 	GitHubAPI string
 
-	mux *http.ServeMux
-	git gitState
+	mux  *http.ServeMux
+	git  gitState
+	keys keyState
 }
 
 // ServerInfo is what the settings page shows about the server's setup that
@@ -284,8 +285,19 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "body must be JSON with a prompt or pictures")
 		return
 	}
+	user := body.Owner
 	if u, ok := UserFrom(r.Context()); ok {
 		body.Owner = u.Name // a signed-in person triggers the run, whatever the body says
+		user = u.ID
+	}
+	key := r.Header.Get("Idempotency-Key")
+	switch {
+	case key != "" && r.PathValue("id") != "":
+		fail(w, http.StatusBadRequest, "an Idempotency-Key is for starting a run")
+		return
+	case len(key) > maxIdempotencyKey:
+		fail(w, http.StatusBadRequest, "the Idempotency-Key is longer than 200 characters")
+		return
 	}
 	req := hostapi.TurnRequest{Prompt: body.Prompt, Config: body.Config, Owner: body.Owner, Credential: body.Credential}
 	if body.Source != nil && body.Source.Name != "" {
@@ -372,11 +384,17 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The turn outlives this request; its outcome is in the event stream.
+	// A caller that gives up waiting does not stop it from starting.
+	ctx := context.WithoutCancel(r.Context())
 	var run host.Run
-	if id == "" {
-		run, err = s.Fleet.Start(r.Context(), body.Host, req)
-	} else {
-		run, err = s.Fleet.Send(r.Context(), id, req)
+	switch {
+	case key != "":
+		s.startOnce(ctx, w, user, key, requestHash(body), body.Host, req)
+		return
+	case id == "":
+		run, err = s.Fleet.Start(ctx, body.Host, req)
+	default:
+		run, err = s.Fleet.Send(ctx, id, req)
 	}
 	if err != nil {
 		fail(w, status(err), err.Error())
@@ -718,6 +736,8 @@ func (s *Server) deleteRun(w http.ResponseWriter, r *http.Request) {
 		fail(w, status(err), err.Error())
 		return
 	}
+	// A key that started the run may start a new one now.
+	s.forgetKeys(id)
 	writeJSON(w, http.StatusOK, run)
 }
 

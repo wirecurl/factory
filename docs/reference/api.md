@@ -64,6 +64,15 @@ Only `prompt` (or `images`) and `owner` are needed.
 - `idleTimeout`: `0s`, a duration, `never` or `default`. `keep`: a duration.
 - `images`: up to 10, PNG, JPEG, GIF or WebP, up to 5 MB each. `data` may also be a `data:` URL.
 
+A caller that may send the same start twice, such as a ticket system after a timeout, sends a header `Idempotency-Key` of its own choosing, up to 200 characters. Keys belong to the person calling:
+
+- The first call starts the run and answers 202, as without a key.
+- A repeat with the same key and the same body answers 200 with that run and the header `Idempotent-Replay: true`, also after the server restarted. Calls that arrive together start one run.
+- The same key with another body answers 422.
+- If the server stopped after it chose the run's id but before the host started it, a repeat starts it then, with the same id on the same host. While that host is away, the answer is 503 with the run's id in `run`.
+
+A key is kept for 30 days, or until its run is removed with `DELETE /api/runs/{id}`; after that it starts a new run. The server reserves the run and its host for the key before it asks the host, and a caller that disconnects does not stop the start.
+
 ### Answering a request
 
 A permission request lists options in its event; answer with one of them:
