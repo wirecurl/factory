@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"net/http/httptest"
 	"path/filepath"
 	"testing"
 	"time"
@@ -93,5 +94,105 @@ func TestATurnFailedOnTheLimitIsAFullSample(t *testing.T) {
 	samples, _ = s.Quota.Samples(sub.ID, at.Add(-time.Hour), at.Add(time.Hour))
 	if len(samples) != 2 || samples[1].Status != "rejected" || samples[1].Five != nil || samples[1].Other["errorKind"] != "rate_limit" {
 		t.Fatalf("samples = %+v", samples)
+	}
+}
+
+func TestTheCredentialsShowEachWindowWithItsAgeAndSource(t *testing.T) {
+	s, sub, key := quotaServer(t)
+	s.Config = LoadConfig(filepath.Join(t.TempDir(), "server.json"), Config{LinkPublic: "x:1", PreviewScheme: "http"})
+	now := time.Date(2026, 11, 30, 14, 5, 0, 0, time.UTC)
+	s.Quota.Now = func() time.Time { return now }
+	ts := httptest.NewServer(s.Handler())
+	t.Cleanup(ts.Close)
+	resets := now.Add(2 * time.Hour).Unix()
+	s.Quota.Add(sub.ID, quota.Sample{At: now.Add(-time.Hour), Source: quota.FromCheck, Five: &vault.Window{Used: 30, Resets: resets}, Week: &vault.Window{Used: 8}})
+	s.Quota.Add(sub.ID, quota.Sample{At: now, Source: quota.FromRequest, Run: "20261130-140000-aaaaaa", Five: &vault.Window{Used: 42, Resets: resets}})
+
+	type window struct {
+		Used       float64   `json:"used"`
+		Resets     int64     `json:"resets"`
+		AsOf       time.Time `json:"asOf"`
+		Source     string    `json:"source"`
+		SourceKind string    `json:"sourceKind"`
+		LowerBound bool      `json:"lowerBound"`
+		Unknown    bool      `json:"unknown"`
+	}
+	usage := func() (five, week *window) {
+		t.Helper()
+		_, body := do(t, "GET", ts.URL+"/api/credentials", "")
+		var list struct {
+			Credentials []struct {
+				ID    string `json:"id"`
+				Usage *struct {
+					Five *window `json:"five"`
+					Week *window `json:"week"`
+				} `json:"usage"`
+			} `json:"credentials"`
+		}
+		if err := json.Unmarshal([]byte(body), &list); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range list.Credentials {
+			switch {
+			case c.ID == key.ID && c.Usage != nil:
+				t.Fatalf("an API key has windows: %s", body)
+			case c.ID == sub.ID && c.Usage != nil:
+				return c.Usage.Five, c.Usage.Week
+			}
+		}
+		t.Fatalf("no usage: %s", body)
+		return nil, nil
+	}
+
+	five, week := usage()
+	if five.Used != 42 || !five.AsOf.Equal(now) || five.Source != "run 20261130-140000-aaaaaa" || five.SourceKind != "request" ||
+		five.LowerBound || five.Unknown || week.Used != 8 || week.Source != "check" || !week.LowerBound {
+		t.Fatalf("fresh: %+v %+v", five, week)
+	}
+	now = now.Add(20 * time.Minute)
+	if five, _ := usage(); five.Used != 42 || !five.LowerBound || five.Unknown {
+		t.Fatalf("20 minutes later: %+v", five)
+	}
+	now = time.Unix(resets, 0)
+	if five, _ := usage(); five.Used != 0 || five.Resets != 0 || !five.Unknown || five.LowerBound || five.Source == "" {
+		t.Fatalf("after the reset: %+v", five)
+	}
+
+	// The history, in all and in a range.
+	path := ts.URL + "/api/credentials/" + sub.ID + "/usage"
+	code, body := do(t, "GET", path, "")
+	var got struct {
+		Credential string         `json:"credential"`
+		Samples    []quota.Sample `json:"samples"`
+	}
+	if code != 200 || json.Unmarshal([]byte(body), &got) != nil || got.Credential != sub.ID || len(got.Samples) != 2 ||
+		got.Samples[0].Source != quota.FromCheck || got.Samples[1].Run != "20261130-140000-aaaaaa" {
+		t.Fatalf("history = %d %s", code, body)
+	}
+	_, body = do(t, "GET", path+"?from=2026-11-30T13:30:00Z&to=2026-11-30T14:10:00Z", "")
+	if json.Unmarshal([]byte(body), &got) != nil || len(got.Samples) != 1 || got.Samples[0].Source != quota.FromRequest {
+		t.Fatalf("a range = %s", body)
+	}
+	_, body = do(t, "GET", path+"?from=2026-11-30T15:00:00Z", "")
+	if json.Unmarshal([]byte(body), &got) != nil || len(got.Samples) != 0 {
+		t.Fatalf("a time without samples = %s", body)
+	}
+	for _, bad := range []string{"?from=yesterday", "?from=2026-11-30&to=2026-11-29"} {
+		if code, _ := do(t, "GET", path+bad, ""); code != 400 {
+			t.Errorf("%s = %d", bad, code)
+		}
+	}
+	if code, _ := do(t, "GET", ts.URL+"/api/credentials/c-ffffffffffff/usage", ""); code != 404 {
+		t.Errorf("an unknown credential = %d", code)
+	}
+
+	// Figures from before there was a history show without a source.
+	s.Quota = nil
+	limitsAt := now.Add(-time.Minute)
+	s.Vault.Used(sub.ID, 200, "", map[string]string{vault.Unified + "7d-utilization": "0.5"})
+	c, _ := s.Vault.Get(sub.ID)
+	c.LimitsAt = &limitsAt
+	if u := s.usageOf(c); u == nil || u.Week == nil || u.Week.Used != 50 || u.Week.Source != "" || u.Five != nil {
+		t.Fatalf("without a history: %+v", u)
 	}
 }

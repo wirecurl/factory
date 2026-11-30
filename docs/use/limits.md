@@ -16,9 +16,25 @@ Factory never sends a request to Anthropic just to read the limits: no probes, n
 
 So while no run works and nobody reports, Factory learns nothing new, and its newest figure only ages. Use of the same subscription in claude.ai on the web, in the desktop or mobile apps, or in Claude Code on a computer without the report, is invisible to Factory until the next figure arrives; it then shows as growth nobody explains.
 
-Every figure is kept, with its time, source and run, for 120 days. A run that works for hours would make one figure per request, so of the passive sources (`request`, `agent`) a figure is kept only when it moved by at least half a point, the status changed, or five minutes passed since the last one kept from that source.
+Every figure is kept, with its time, source and run, for 120 days: `GET /api/credentials/{id}/usage` returns them (see the [HTTP API](../reference/api.md#subscription-limits)). A run that works for hours would make one figure per request, so of the passive sources (`request`, `agent`) a figure is kept only when it moved by at least half a point, the status changed, or five minutes passed since the last one kept from that source.
 
 The headers the provider sends are not documented. The server logs once a day per subscription which of them arrived ("quota: the provider's answers for c-… carry …"), so a renamed one shows in the log.
+
+## Reading the figures
+
+Each window shows its newest figure with its age and source, for example:
+
+> 5-hour window: **≥ 42 %** · as of 14:05 · source run 20261130-140000-a1b2c3
+
+- **42 %** is what the provider said at 14:05, in the answer to a request of that run.
+- **as of 14:05** is when Factory learned it. Up to 15 minutes old, the figure counts as current.
+- **≥** appears once the figure is older than that and the window has not reset since: use can only have grown, so at least 42 % is used now, maybe more. Someone may have kept working in claude.ai or on their laptop.
+- After the window's reset time the figure says nothing about the new window: it is **unknown**, though at least 0 %. Factory does not guess; the next request, report or check brings a new figure.
+- The source is `run <id>` for a figure from a run's request, its agent or a refused turn; `report from <device>` for a report from someone's Claude Code; `check` for **Check now**; nothing for a figure from before the history was kept.
+
+Why not simply ask? A request only to read the limits would be traffic of a kind the subscription is not meant for, made by a program on a schedule, with someone's personal subscription. Factory keeps to the requests its agents make for their work and to what people choose to report. The price is that figures age; Factory says so instead of hiding it.
+
+A run that starts on an old figure finds out with its first request: the answer brings a new figure, and if the window is full, the provider refuses and the turn stops on the limit (see [Runs](runs.md#switching-the-credential)).
 
 ## Reporting from your own Claude Code
 

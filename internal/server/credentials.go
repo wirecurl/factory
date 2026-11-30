@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"factory/internal/egress"
+	"factory/internal/quota"
 	"factory/internal/vault"
 )
 
@@ -17,7 +18,8 @@ import (
 // metadata and, for a subscription, the use of its windows as of now.
 type credentialView struct {
 	vault.Credential
-	Usage *vault.Usage `json:"usage,omitempty"`
+	// Usage is the newest figure of each window, with its age and source.
+	Usage *quota.Usage `json:"usage,omitempty"`
 	// OwnerName is the name of the person a personal credential belongs to.
 	OwnerName string `json:"ownerName,omitempty"`
 	// Factory is what this server's runs used of it lately.
@@ -25,13 +27,74 @@ type credentialView struct {
 }
 
 func (s *Server) viewOf(c vault.Credential) credentialView {
-	v := credentialView{Credential: c, Usage: vault.UsageOf(c.Limits, time.Now()), Factory: s.shareOf(c.ID)}
+	v := credentialView{Credential: c, Usage: s.usageOf(c), Factory: s.shareOf(c.ID)}
 	if c.Owner != "" && s.Auth != nil {
 		if u, ok := s.Auth.Store.User(c.Owner); ok {
 			v.OwnerName = u.Name
 		}
 	}
 	return v
+}
+
+// usageOf is what is known now of a subscription's windows: the newest
+// sample of each, and the latest headers the vault keeps for figures from
+// before there was a history.
+func (s *Server) usageOf(c vault.Credential) *quota.Usage {
+	var samples []quota.Sample
+	if s.Quota != nil {
+		samples = s.Quota.Latest(c.ID)
+	}
+	if l := vault.ReadLimits(c.Limits); c.LimitsAt != nil && (l.Five != nil || l.Week != nil) {
+		samples = append(samples, quota.Sample{At: *c.LimitsAt, Five: l.Five, Week: l.Week})
+	}
+	return quota.ViewOf(s.now(), samples...)
+}
+
+// now is the clock of the subscriptions' history, so tests can move it.
+func (s *Server) now() time.Time {
+	if s.Quota != nil && s.Quota.Now != nil {
+		return s.Quota.Now()
+	}
+	return time.Now()
+}
+
+// credentialUsage returns a subscription's samples between from and to,
+// by default of the last seven days.
+func (s *Server) credentialUsage(w http.ResponseWriter, r *http.Request) {
+	c, ok := s.Vault.Get(r.PathValue("id"))
+	if info, _ := vault.Info(c.Kind); !ok || info.Use != vault.ForAgents {
+		fail(w, http.StatusNotFound, vault.ErrNotFound.Error())
+		return
+	}
+	now := s.now().UTC()
+	from, to := now.Add(-7*24*time.Hour), now
+	for _, p := range []struct {
+		name string
+		t    *time.Time
+	}{{"from", &from}, {"to", &to}} {
+		v := r.URL.Query().Get(p.name)
+		if v == "" {
+			continue
+		}
+		t, err := time.Parse(time.RFC3339, v)
+		if err != nil {
+			if t, err = time.Parse(time.DateOnly, v); err != nil {
+				fail(w, http.StatusBadRequest, p.name+": want a time such as 2026-11-30T14:05:00Z or a day such as 2026-11-30")
+				return
+			}
+		}
+		*p.t = t.UTC()
+	}
+	if to.Before(from) {
+		fail(w, http.StatusBadRequest, "to is before from")
+		return
+	}
+	samples, err := s.Quota.Samples(c.ID, from, to)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"credential": c.ID, "from": from, "to": to, "samples": samples, "usage": s.usageOf(c)})
 }
 
 // mayLend tells whether a run triggered by the person called owner may use

@@ -137,7 +137,7 @@ All fields are optional. `idleTimeout: "default"` goes back to the host setting.
 
 | Request | What it does |
 |---|---|
-| `GET /api/credentials` | The kinds of credential and every credential's metadata. Never the secret. With it: `usage`, the subscription's windows as the provider reports them, and `factory`, what this server's runs used of it in the last five hours and seven days. |
+| `GET /api/credentials` | The kinds of credential and every credential's metadata. Never the secret. With it: `usage`, the subscription's windows as last learned (see [Subscription limits](#subscription-limits)), and `factory`, what this server's runs used of it in the last five hours and seven days. |
 | `POST /api/credentials` | `{"name", "kind", "secret"}`: stores a credential and checks it. `kind` is `claude-subscription` or `anthropic-api-key`. |
 | `PATCH /api/credentials/{id}` | `{"name"}` renames; `{"default": true}` makes it the provider's default. |
 | `POST /api/credentials/{id}/check` | Checks it with the provider again. |
@@ -149,10 +149,34 @@ What a subscription's windows are and where the figures come from is in [Subscri
 
 | Request | What it does |
 |---|---|
+| `GET /api/credentials/{id}/usage?from=&to=` | The subscription's history: every sample kept between `from` and `to` (RFC 3339 times or days such as `2026-11-30`; by default the last seven days), oldest first, and `usage` as now. |
 | `GET /api/credentials/{id}/report-tokens` | The subscription's report tokens: an admin sees all, anyone else their own. Never the token itself. |
 | `POST /api/credentials/{id}/report-tokens` | `{"name"}`: a report token for a subscription the caller may use (their own, or one given to nobody). The answer has it as `secret`, this once. Members may do this too. |
 | `DELETE /api/credentials/{id}/report-tokens/{token}` | Revokes one: one's own, or any for an admin. |
 | `POST /api/usage/report` | A report from a person's Claude Code session, with `Authorization: Bearer fxr_…`, the report token instead of a session or API key. |
+
+In `GET /api/credentials`, `usage` has `five` and `week`, each the newest figure Factory has of that window:
+
+```json
+"five": {
+  "used": 42, "resets": 1796054400, "full": false,
+  "asOf": "2026-11-30T14:05:00Z", "source": "run 20261130-140000-a1b2c3",
+  "sourceKind": "request", "run": "20261130-140000-a1b2c3",
+  "lowerBound": true
+}
+```
+
+`used` is percent of the window, `resets` seconds since the epoch, `full` that the provider refuses requests until then. `asOf` is when the figure was learned, `source` where from in words (`run <id>`, `report from <device>`, `check`, or none for figures from before the history), `sourceKind` the same as one of `request`, `agent`, `turn`, `report`, `check`, with `run` and `device`. `lowerBound` is set when the figure is more than 15 minutes old and the window has not reset since: at least this much is used. `unknown` is set once the window has reset since the figure (or, without a reset time, once a whole window has passed): then `used` is 0 and nothing more is known.
+
+A sample in the history:
+
+```json
+{ "at": "2026-11-30T14:05:00Z", "source": "request", "run": "20261130-140000-a1b2c3",
+  "five": { "used": 42, "resets": 1796054400 }, "week": { "used": 12 },
+  "status": "allowed", "other": { "representative-claim": "five_hour", "7d_opus-utilization": "0.3" } }
+```
+
+`status` is the provider's (`allowed`, `allowed_warning`, `rejected`), `other` everything else the source said, raw: further headers without their `anthropic-ratelimit-unified-` prefix, or the agent's whole rate limit info as `rateLimit`. A report has `device` instead of `run`.
 
 A report has the shape of `rate_limits` in Claude Code's status line input:
 
