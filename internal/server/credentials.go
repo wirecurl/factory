@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sort"
 	"strconv"
 	"time"
 
@@ -64,6 +65,45 @@ func (s *Server) lendable(id, owner string) (vault.Credential, error) {
 		return vault.Credential{}, fmt.Errorf("no credential %q for agents", id)
 	}
 	return c, s.mayLend(c, owner)
+}
+
+// fallback picks the credential for a new run of owner that names none:
+// the default if it may be lent to them, else their own subscription, else
+// one anyone may use. With no credential for agents at all it picks none,
+// and the fleet says so.
+func (s *Server) fallback(owner string) (string, error) {
+	var picks []vault.Credential
+	var refused error
+	for _, c := range s.Vault.List() {
+		if info, _ := vault.Info(c.Kind); info.Use != vault.ForAgents || c.Provider != "anthropic" {
+			continue
+		}
+		if err := s.mayLend(c, owner); err != nil {
+			if refused == nil || c.Default {
+				refused = err
+			}
+			continue
+		}
+		picks = append(picks, c)
+	}
+	rank := func(c vault.Credential) int {
+		info, _ := vault.Info(c.Kind)
+		switch {
+		case c.Default:
+			return 0
+		case info.Personal && c.Owner != "":
+			return 1 // lendable and someone's: the owner's own
+		}
+		return 2
+	}
+	sort.SliceStable(picks, func(i, j int) bool { return rank(picks[i]) < rank(picks[j]) })
+	switch {
+	case len(picks) > 0:
+		return picks[0].ID, nil
+	case refused != nil:
+		return "", fmt.Errorf("%v. No other credential may be used for %s's runs: add your own subscription or a shared API key in Settings, Credentials", refused, owner)
+	}
+	return "", nil
 }
 
 // Credentials are shown with their metadata only; a secret goes in once

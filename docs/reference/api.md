@@ -57,7 +57,7 @@ POST /api/runs
 Only `prompt` (or `images`) and `owner` are needed.
 
 - `profile`: the profile to start from; default the default worker. `config` goes on top of its options.
-- `credential`: another credential than the profile's.
+- `credential`: another credential than the profile's. Without either, the run gets the default. A subscription is lent only to its owner's runs, also as the default: another person's run then gets their own subscription or one anyone may use, and 403 if there is none.
 - `roles`: per role a profile id, or `""` for none. Roles not named follow their default setting.
 - `host`: a host id or name; default the connected host with the fewest sandboxes.
 - `repo`: a GitHub repository as `owner/name` or its address; the run clones it and works on a branch of its own. `base`: the branch to start from, default the repository's default branch. See [Git and GitHub](../use/git.md).

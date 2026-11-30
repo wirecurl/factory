@@ -336,23 +336,31 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if req.Credential != "" && s.Vault != nil {
+	if (req.Credential != "" || id == "") && s.Vault != nil {
 		owner := body.Owner
 		if id != "" {
 			if run, err := s.Store.Load(id); err == nil {
 				owner = run.Owner
 			}
 		}
-		if c, ok := s.Vault.Get(req.Credential); ok {
+		c, ok := s.Vault.Get(req.Credential)
+		switch {
+		case ok:
 			if err := s.mayLend(c, owner); err != nil {
 				fail(w, http.StatusForbidden, err.Error())
 				return
 			}
-		} else if body.Credential != "" {
-			// A profile's credential that is gone falls back to the default;
-			// one the caller names must exist.
+		case body.Credential != "":
+			// One the caller names must exist.
 			fail(w, http.StatusBadRequest, fmt.Sprintf("no credential %q", body.Credential))
 			return
+		case id == "":
+			// A new run that names none, or whose profile's is gone, gets
+			// the default, by the same rule.
+			if req.Credential, err = s.fallback(owner); err != nil {
+				fail(w, http.StatusForbidden, err.Error())
+				return
+			}
 		}
 	}
 	if _, req.IdleTimeout, err = optionalDuration(body.IdleTimeout); err != nil {
