@@ -364,8 +364,16 @@ func (f *Fleet) appendEvent(e *event.Event) error {
 	f.logMu.Lock()
 	defer f.logMu.Unlock()
 	next, ok := f.nextSeq[e.Run]
+	var out *os.File
 	if !ok {
-		next = f.Store.EventCount(e.Run)
+		// The first write to a log since the server started also mends a
+		// last line a crash left without its end.
+		var err error
+		if out, next, err = f.Store.OpenLog(e.Run); err != nil {
+			return err
+		}
+		defer out.Close()
+		f.nextSeq[e.Run] = next
 	}
 	switch {
 	case e.Seq < next:
@@ -373,17 +381,17 @@ func (f *Fleet) appendEvent(e *event.Event) error {
 	case e.Seq > next:
 		return fmt.Errorf("run %s: event %d arrived, %d expected", e.Run, e.Seq, next)
 	}
-	if err := os.MkdirAll(filepath.Dir(f.Store.EventsPath(e.Run)), 0o700); err != nil {
-		return err
+	if out == nil {
+		var err error
+		if out, err = os.OpenFile(f.Store.EventsPath(e.Run), os.O_APPEND|os.O_WRONLY, 0o600); err != nil {
+			return err
+		}
+		defer out.Close()
 	}
-	out, err := os.OpenFile(f.Store.EventsPath(e.Run), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
+	// The host sends an event again until the server has it, so it must be
+	// on disk before it counts as here.
 	b, _ := json.Marshal(e)
-	_, err = out.Write(append(b, '\n'))
-	out.Close()
-	if err != nil {
+	if err := host.AppendLog(out, append(b, '\n'), true); err != nil {
 		return err
 	}
 	f.nextSeq[e.Run] = next + 1

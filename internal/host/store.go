@@ -6,6 +6,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"log"
 	"maps"
 	"os"
 	"path/filepath"
@@ -257,23 +260,99 @@ func (s Store) EventCount(id string) int64 { return s.eventCount(id) }
 
 // eventCount returns how many events the run's log holds, which is also the
 // next sequence number. Counting the file keeps Seq correct after a crash.
+// A last line without its end is not an event yet.
 func (s Store) eventCount(id string) int64 {
 	f, err := os.Open(s.EventsPath(id))
 	if err != nil {
 		return 0
 	}
 	defer f.Close()
-	var n int64
-	br := bufio.NewReaderSize(f, 1<<20)
+	n, _ := countLines(f)
+	return n
+}
+
+// countLines counts the complete lines of a log that hold something, and
+// says where the last complete line ends.
+func countLines(r io.Reader) (n, end int64) {
+	br := bufio.NewReaderSize(r, 1<<20)
+	var pos int64
 	for {
 		line, err := br.ReadBytes('\n')
+		pos += int64(len(line))
+		if err != nil {
+			return n, end
+		}
+		end = pos
 		if len(line) > 1 {
 			n++
 		}
-		if err != nil {
-			return n
-		}
 	}
+}
+
+// OpenLog opens a run's event log to add to it and returns the seq of the
+// next event. A crash in the middle of a write can leave a last line
+// without its end. It is completed when it holds the whole next event and
+// cut off otherwise, so the next event starts on a line of its own and the
+// seq stays gapless.
+func (s Store) OpenLog(id string) (*os.File, int64, error) {
+	if err := os.MkdirAll(s.runDir(id), 0o700); err != nil {
+		return nil, 0, err
+	}
+	f, err := os.OpenFile(s.EventsPath(id), os.O_CREATE|os.O_RDWR|os.O_APPEND, 0o600)
+	if err != nil {
+		return nil, 0, err
+	}
+	n, err := repairLog(f)
+	if err != nil {
+		f.Close()
+		return nil, 0, fmt.Errorf("event log of run %s: %w", id, err)
+	}
+	return f, n, nil
+}
+
+func repairLog(f *os.File) (int64, error) {
+	st, err := f.Stat()
+	if err != nil {
+		return 0, err
+	}
+	n, end := countLines(io.NewSectionReader(f, 0, st.Size()))
+	if end == st.Size() {
+		return n, nil
+	}
+	tail := make([]byte, st.Size()-end)
+	if _, err := f.ReadAt(tail, end); err != nil {
+		return 0, err
+	}
+	var head struct {
+		Seq *int64 `json:"seq"`
+	}
+	if json.Unmarshal(tail, &head) == nil && head.Seq != nil && *head.Seq == n {
+		if _, err := f.Write([]byte{'\n'}); err != nil {
+			return 0, err
+		}
+		return n + 1, nil
+	}
+	log.Printf("event log %s: cut off %d bytes of an event that was not written whole", f.Name(), len(tail))
+	return n, f.Truncate(end)
+}
+
+// AppendLog adds whole lines to an event log opened with OpenLog and, with
+// sync, makes sure they are on disk before it returns. When that fails it
+// cuts off whatever part of them was written, so the log never ends in half
+// a line, and the caller must not count them.
+func AppendLog(f *os.File, lines []byte, sync bool) error {
+	st, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(lines)
+	if err == nil && sync {
+		err = f.Sync()
+	}
+	if err != nil {
+		_ = f.Truncate(st.Size())
+	}
+	return err
 }
 
 // Catalog is what this host last learned about its agent: name, the session
