@@ -46,7 +46,7 @@ Every run has an event log: one JSON object per event, in order, never changed a
 | `agent.thought.delta` | A piece of the agent's thinking. | `text` |
 | `agent.plan` | The agent's plan, whole, each time it changes. | `entries`: `content`, `priority`, `status` |
 | `turn.completed` | The turn ended. | `turn`, `stopReason` (such as `end_turn` or `cancelled`), and usage as reported by the agent |
-| `turn.failed` | The turn ended with an error. | `turn`, `message`, and `errorKind` when the agent named one, such as `rate_limit` when the credential's limit is reached |
+| `turn.failed` | The turn ended with an error. | `turn`, `message`, and `errorKind` when the agent named one, such as `rate_limit` when the credential's limit is reached. With `rate_limit` also `rateLimit`, the agent's latest rate limit info as it sent it (see `limits`), and `resetsAt`, when the window resets, if the info says |
 
 ## Tools
 

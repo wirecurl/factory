@@ -367,6 +367,34 @@ func TestFailedTurnKeepsTheSandboxAndTheRun(t *testing.T) {
 	}
 }
 
+// A turn that failed on the limit keeps when the window resets, on the
+// record, until a later turn ends otherwise. The run itself is failed
+// like any other.
+func TestATurnFailedOnTheLimitKeepsItsReset(t *testing.T) {
+	m, _ := newTestManager(t, awake(DefaultSettings()))
+	run, err := prompt(t, m, newRun("ada"), "hit the limit")
+	if err == nil || !strings.Contains(err.Error(), "5-hour limit") {
+		t.Fatalf("turn ended with %v", err)
+	}
+	stored, _ := m.Store.Load(run.ID)
+	l := stored.Limited
+	if stored.State != StateFailed || l == nil || l.Turn != 1 || l.Window != "five_hour" || l.ResetsAt == nil ||
+		!l.ResetsAt.Equal(time.Unix(1800000000, 0)) || l.At.IsZero() {
+		t.Fatalf("run = %+v, limited = %+v", stored, l)
+	}
+	if _, err := prompt(t, m, TurnOptions{RunID: run.ID}, "fail"); err == nil {
+		t.Fatal("the second turn did not fail")
+	}
+	if stored, _ := m.Store.Load(run.ID); stored.Limited != nil {
+		t.Fatalf("a turn failed for another reason left %+v", stored.Limited)
+	}
+	prompt(t, m, TurnOptions{RunID: run.ID}, "hit the limit")
+	prompt(t, m, TurnOptions{RunID: run.ID}, "fine now")
+	if stored, _ := m.Store.Load(run.ID); stored.Limited != nil || stored.State == StateFailed {
+		t.Fatalf("after a turn that worked: %+v", stored)
+	}
+}
+
 func TestUpdateChangesIdleTimeoutOfAWaitingSandbox(t *testing.T) {
 	m, _ := newTestManager(t, awake(DefaultSettings()))
 	run, _ := prompt(t, m, newRun("ada"), "one")

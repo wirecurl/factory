@@ -270,8 +270,15 @@ func (s *session) serve(cmds <-chan event.Command) error {
 		inflight--
 		if o.err != nil {
 			failed := map[string]any{"turn": o.turn, "message": o.err.Error()}
-			if kind := errorKind(o.err); kind != "" {
-				failed["errorKind"] = kind
+			te := turnErrorOf(o.err)
+			if te.ErrorKind != "" {
+				failed["errorKind"] = te.ErrorKind
+			}
+			if len(te.RateLimit) > 0 {
+				failed["rateLimit"] = te.RateLimit
+				if at := te.resetsAt(); !at.IsZero() {
+					failed["resetsAt"] = at
+				}
 			}
 			s.em.emit(event.TurnFailed, failed)
 		} else {
@@ -577,16 +584,38 @@ func withTurn(result json.RawMessage, turn int) json.RawMessage {
 	return b
 }
 
-// errorKind is the agent's own word for why a prompt failed, such as
-// "rate_limit" when a subscription's window is used up.
-func errorKind(err error) string {
+// turnError is what the agent tells about why a prompt failed: its own
+// word for it, such as "rate_limit" when a subscription's window is used
+// up, and then its latest rate limit info, whose resetsAt says when the
+// account can work again.
+type turnError struct {
+	ErrorKind string          `json:"errorKind"`
+	RateLimit json.RawMessage `json:"rateLimit"`
+}
+
+func turnErrorOf(err error) turnError {
 	var rpc *acp.RPCError
-	if !errors.As(err, &rpc) || len(rpc.Data) == 0 {
-		return ""
+	var te turnError
+	if errors.As(err, &rpc) && len(rpc.Data) > 0 {
+		_ = json.Unmarshal(rpc.Data, &te)
 	}
-	var d struct {
-		ErrorKind string `json:"errorKind"`
+	if string(te.RateLimit) == "null" {
+		te.RateLimit = nil
 	}
-	_ = json.Unmarshal(rpc.Data, &d)
-	return d.ErrorKind
+	return te
+}
+
+// resetsAt reads when the window resets, given in seconds since the
+// epoch; zero when the info does not say.
+func (te turnError) resetsAt() time.Time {
+	var r struct {
+		ResetsAt float64 `json:"resetsAt"`
+	}
+	if json.Unmarshal(te.RateLimit, &r) != nil || r.ResetsAt <= 0 {
+		return time.Time{}
+	}
+	if r.ResetsAt > 1e12 { // milliseconds
+		return time.UnixMilli(int64(r.ResetsAt)).UTC()
+	}
+	return time.Unix(int64(r.ResetsAt), 0).UTC()
 }

@@ -128,8 +128,15 @@ func fakeAgent() {
 			promptN++
 			switch text {
 			case "limited":
+				// As the adapter sends it: the turn's latest rate limit
+				// info goes with the error.
 				send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32603,
-					"message": "You've hit your 5-hour limit", "data": map[string]string{"errorKind": "rate_limit"}}})
+					"message": "You've hit your 5-hour limit", "data": map[string]any{"errorKind": "rate_limit",
+						"rateLimit": map[string]any{"status": "rejected", "rateLimitType": "five_hour", "resetsAt": 1800000000}}}})
+				promptID = nil
+			case "broken":
+				send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32603,
+					"message": "Overloaded", "data": map[string]any{"errorKind": "overloaded"}}})
 				promptID = nil
 			case "review":
 				notify(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Looked at it.\n- **CONCERN:** the tests were not run\n  after the change.\nNIT: rename x"}}`)
@@ -618,6 +625,27 @@ func TestFailedTurnCarriesTheAgentsErrorKind(t *testing.T) {
 	failed := s.until(event.TurnFailed)
 	s.close()
 	if d := string(failed.Data); !strings.Contains(d, `"errorKind":"rate_limit"`) || !strings.Contains(d, "5-hour limit") {
+		t.Fatalf("turn.failed = %s", d)
+	}
+	// The agent's rate limit info stays with the failed turn, and when the
+	// window resets.
+	var d struct {
+		RateLimit json.RawMessage `json:"rateLimit"`
+		ResetsAt  time.Time       `json:"resetsAt"`
+	}
+	if json.Unmarshal(failed.Data, &d) != nil || !d.ResetsAt.Equal(time.Unix(1800000000, 0)) ||
+		string(d.RateLimit) != `{"rateLimitType":"five_hour","resetsAt":1800000000,"status":"rejected"}` {
+		t.Fatalf("turn.failed = %s", failed.Data)
+	}
+}
+
+func TestAFailureForAnotherReasonHasNoReset(t *testing.T) {
+	s := startSession(t, event.Command{})
+	s.until(event.SessionStarted)
+	s.send(event.Command{Type: "prompt", Text: "broken", Turn: 1})
+	failed := s.until(event.TurnFailed)
+	s.close()
+	if d := string(failed.Data); !strings.Contains(d, `"errorKind":"overloaded"`) || strings.Contains(d, "rateLimit") || strings.Contains(d, "resetsAt") {
 		t.Fatalf("turn.failed = %s", d)
 	}
 }

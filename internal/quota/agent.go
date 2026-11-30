@@ -30,15 +30,35 @@ func AgentSample(source Source, raw json.RawMessage) (Sample, bool) {
 	if len(raw) == 0 || json.Unmarshal(raw, &info) != nil {
 		return Sample{}, false
 	}
-	x := Sample{Source: source, Status: info.Status, Other: map[string]any{"rateLimit": raw}}
-	w := info.window()
-	switch info.RateLimitType {
+	return info.sample(source, raw), true
+}
+
+// TurnSample is what a turn that failed on the limit tells: the account
+// is refused, and the window the agent's latest rate limit info names, if
+// it names one, is full until its reset.
+func TurnSample(raw json.RawMessage) Sample {
+	var info rateLimit
+	if len(raw) == 0 || string(raw) == "null" || json.Unmarshal(raw, &info) != nil {
+		info, raw = rateLimit{}, nil
+	}
+	info.Status = "rejected"
+	x := info.sample(FromTurn, raw)
+	if raw == nil {
+		x.Other = map[string]any{"errorKind": "rate_limit"}
+	}
+	return x
+}
+
+func (r rateLimit) sample(source Source, raw json.RawMessage) Sample {
+	x := Sample{Source: source, Status: r.Status, Other: map[string]any{"rateLimit": raw}}
+	w := r.window()
+	switch r.RateLimitType {
 	case "five_hour":
 		x.Five = w
 	case "seven_day":
 		x.Week = w
 	}
-	return x, true
+	return x
 }
 
 // window is the named window as the info tells it, nil when it tells

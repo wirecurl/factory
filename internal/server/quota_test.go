@@ -61,3 +61,37 @@ func TestTheAgentsLimitsEventIsASample(t *testing.T) {
 		t.Fatalf("the API key has samples: %+v", l)
 	}
 }
+
+func TestATurnFailedOnTheLimitIsAFullSample(t *testing.T) {
+	s, sub, _ := quotaServer(t)
+	at := time.Date(2026, 11, 30, 14, 5, 0, 0, time.UTC)
+	failed := func(seq int64, at time.Time, data string) event.Event {
+		return event.Event{Run: "20261130-140000-aaaaaa", Seq: seq, Time: at, Type: event.TurnFailed, Data: json.RawMessage(data)}
+	}
+	s.NoteEvent(failed(4, at.Add(-time.Hour), `{"turn":1,"message":"boom","errorKind":"overloaded"}`))
+	if l := s.Quota.Latest(sub.ID); len(l) != 0 {
+		t.Fatalf("a failure for another reason is a sample: %+v", l)
+	}
+	// The agent's latest info still said "allowed_warning"; the refusal
+	// says the window is full.
+	s.NoteEvent(failed(9, at, `{"turn":2,"message":"You've hit your limit","errorKind":"rate_limit",`+
+		`"rateLimit":{"status":"allowed_warning","rateLimitType":"five_hour","utilization":0.97,"resetsAt":1800000000},"resetsAt":"2027-01-15T08:00:00Z"}`))
+	// The same event mirrored again.
+	s.NoteEvent(failed(9, at, `{"turn":2,"errorKind":"rate_limit","rateLimit":{"status":"rejected","rateLimitType":"five_hour","resetsAt":1800000000}}`))
+	samples, _ := s.Quota.Samples(sub.ID, at.Add(-time.Hour), at.Add(time.Hour))
+	if len(samples) != 1 {
+		t.Fatalf("samples = %+v", samples)
+	}
+	x := samples[0]
+	if x.Source != quota.FromTurn || x.Run != "20261130-140000-aaaaaa" || x.Status != "rejected" || x.Five == nil ||
+		*x.Five != (vault.Window{Used: 100, Resets: 1800000000, Full: true}) || x.Week != nil {
+		t.Fatalf("sample = %+v %+v", x, x.Five)
+	}
+
+	// Without the agent's info the refusal is still kept, without a window.
+	s.NoteEvent(failed(12, at.Add(time.Minute), `{"turn":3,"errorKind":"rate_limit"}`))
+	samples, _ = s.Quota.Samples(sub.ID, at.Add(-time.Hour), at.Add(time.Hour))
+	if len(samples) != 2 || samples[1].Status != "rejected" || samples[1].Five != nil || samples[1].Other["errorKind"] != "rate_limit" {
+		t.Fatalf("samples = %+v", samples)
+	}
+}

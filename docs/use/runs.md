@@ -84,7 +84,7 @@ A run can change its credential while it runs, for example from your Max subscri
 
 The first request after a switch reads the whole conversation again without the provider's cache, which counts against the new credential.
 
-When a turn stops at a credential's limit, a box above the composer offers **Switch and send again** or **Switch only**, with the credentials you may use. Nothing switches by itself.
+When a turn stops at a credential's limit, a box above the composer offers **Switch and send again** or **Switch only**, with the credentials you may use. Nothing switches by itself. The run's record keeps, as `limited`, which turn stopped, at which window and when the provider said it resets, until a later turn ends otherwise; the subscription's history keeps the window as full until then (see [Subscription limits](limits.md)).
 
 A subscription belongs to one person (see [Credentials](credentials.md)): a run may use only the subscriptions of the person who started it, besides shared API keys and subscriptions given to nobody. Using someone else's subscription to get around one's own limits is what the providers forbid, and the server refuses it. Each switch is noted in the conversation with who made it.
 
