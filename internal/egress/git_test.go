@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"factory/internal/vault"
@@ -139,14 +140,25 @@ func TestPushesReachOnlyTheRunsBranch(t *testing.T) {
 		b.WriteString("0000PACKDATA")
 		return b.String()
 	}
+	// OnPush runs in the exit's handler, while the test reads what it noted.
+	var mu sync.Mutex
 	var noted []string
-	ch.exit.OnPush = func(run string, branches []string) { noted = append(noted, run+" "+strings.Join(branches, ",")) }
+	ch.exit.OnPush = func(run string, branches []string) {
+		mu.Lock()
+		defer mu.Unlock()
+		noted = append(noted, run+" "+strings.Join(branches, ","))
+	}
+	pushes := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), noted...)
+	}
 	body := push("refs/heads/factory/1234")
 	status, text := ch.git(t, "POST", "acme/shop.git/git-receive-pack", body)
 	if status != 200 || <-bodies != body {
 		t.Fatalf("push own branch: %d %s", status, text)
 	}
-	if len(noted) != 1 || noted[0] != "1234-abcd factory/1234" {
+	if noted := pushes(); len(noted) != 1 || noted[0] != "1234-abcd factory/1234" {
 		t.Fatalf("pushes noted: %v", noted)
 	}
 	for _, refs := range [][]string{{"refs/heads/main"}, {"refs/heads/factory/1234", "refs/tags/v1"}} {
@@ -179,7 +191,7 @@ func TestPushesReachOnlyTheRunsBranch(t *testing.T) {
 	if status, _ := ch.git(t, "POST", "acme/shop.git/git-receive-pack", mgz.String(), "Content-Encoding", "gzip"); status != 403 {
 		t.Fatalf("gzip push to main: %d", status)
 	}
-	if len(noted) != 2 {
+	if noted := pushes(); len(noted) != 2 {
 		t.Fatalf("refused pushes were noted: %v", noted)
 	}
 	// The server may allow any branch.

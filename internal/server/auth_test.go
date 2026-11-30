@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"encoding/json"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -43,6 +44,11 @@ func TestTheAPINeedsSignIn(t *testing.T) {
 	}
 	asAda := func(r *http.Request) { r.AddCookie(&http.Cookie{Name: sessionCookie, Value: adaSession}) }
 	asBob := func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+bobKey) }
+	// Without a web build, as in CI, there is no page, but it is not locked.
+	page := http.StatusOK
+	if _, err := fs.Stat(uiFS, "index.html"); err != nil {
+		page = http.StatusNotFound
+	}
 
 	for _, c := range []struct {
 		name, method, path string
@@ -52,7 +58,7 @@ func TestTheAPINeedsSignIn(t *testing.T) {
 		{"nobody", "GET", "/api/server", nil, 401},
 		{"a wrong key", "GET", "/api/server", func(r *http.Request) { r.Header.Set("Authorization", "Bearer fx_nope") }, 401},
 		{"sign-in itself is open", "GET", "/api/auth/state", nil, 200},
-		{"the page is open", "GET", "/", nil, 200},
+		{"the page is open", "GET", "/", nil, page},
 		{"an admin's session", "GET", "/api/server", asAda, 200},
 		{"a member's key reads", "GET", "/api/server", asBob, 200},
 		{"a member may not change settings", "PUT", "/api/server/config", asBob, 403},
