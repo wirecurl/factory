@@ -72,21 +72,28 @@ export function RepoPicker({ value, onChange, disabled }: { value: RepoChoice; o
         <Command shouldFilter>
           <CommandInput placeholder={connected ? "Search your repositories, or owner/name" : "owner/name of a public repository"} value={query} onValueChange={setQuery} />
           <CommandList className="max-h-72">
-            <CommandEmpty>
-              {error ? error : connected ? (list ? "No repository matches." : "Loading…") : "Type owner/name."}
-            </CommandEmpty>
+            {!offerTyped && (
+              <CommandEmpty>
+                {error ? error : connected ? (list ? "No repository matches." : "Loading…") : "Type owner/name."}
+              </CommandEmpty>
+            )}
+            {/* The typed name is always offered, outside the filter: its
+                value would change with every key, and cmdk filters on
+                the old one, which hid it when nothing else matched. */}
+            {offerTyped && (
+              <CommandGroup forceMount>
+                <CommandItem forceMount value="__typed" onSelect={() => { pick(typed); setOpen(false) }}>
+                  <GithubLogoIcon weight="bold" />
+                  <span className="mono flex-1 truncate">{typed}</span>
+                </CommandItem>
+              </CommandGroup>
+            )}
             <CommandGroup>
               <CommandItem value="__none" onSelect={() => { pick(""); setOpen(false) }}>
                 <XIcon weight="bold" className="text-muted-foreground" />
                 <span className="flex-1">No repository</span>
                 <span className="text-muted-foreground text-xs">an empty directory</span>
               </CommandItem>
-              {offerTyped && (
-                <CommandItem value={`__typed ${typed}`} onSelect={() => { pick(typed); setOpen(false) }}>
-                  <GithubLogoIcon weight="bold" />
-                  <span className="mono flex-1 truncate">{typed}</span>
-                </CommandItem>
-              )}
               {(list ?? []).map((r) => (
                 <CommandItem key={r.name} value={r.name} onSelect={() => { pick(r.name); setOpen(false) }} className={cn(r.name === value.repo && "bg-accent/60")}>
                   {r.private ? <LockSimpleIcon weight="bold" className="text-muted-foreground" /> : <GithubLogoIcon weight="bold" className="text-muted-foreground" />}
