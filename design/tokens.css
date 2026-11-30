@@ -1,20 +1,21 @@
 /* ==========================================================================
-   Factory — design tokens, v2 "Calm" (rev. 5: Fira Sans, monochrome, one radius rule)
+   Factory — design tokens, direction E "Control plane"
    shadcn/ui theme (CSS variables) for Tailwind v4. Dark first, light included.
-   Usage in the app entry CSS:
-     @import "tailwindcss";
-     @import "./tokens.css";
-     @custom-variant dark (&:is(.dark *));
+   The values come from design/factory-ui-e/tokens.css; this file maps them
+   onto the shadcn names the components use.
 
-   Color rule: the interface is monochrome, ink on paper, no hue. The
-   greys are neutral (chroma 0), with no warm or cool cast. Meaning is
-   carried by weight and shape: what needs you is drawn in full ink (a solid
-   glyph, a filled count), everything else in outlines and greys. --signal is
-   kept as its own token and currently equals the ink, so a tint can be
-   introduced later in one place. Diffs keep green and red because that is code.
+   Color rule: monochrome, no accent color. Meaning is carried by weight and
+   shape. Diffs keep green and red because that is code.
 
-   Layout model: shadcn Sidebar variant="inset". The sidebar sits on --sidebar,
-   the content is a rounded panel on --background, cards sit on --card.
+   Surface rule: three steps instead of lines. The content is the darkest
+   ground (--background), the second navigation one step lighter (--nav2),
+   the primary navigation the lightest (--sidebar). Boxes sit on --card,
+   buttons, chips and inputs on --secondary, hover and selection on --accent.
+   In the light theme the same order runs from grey to near-white.
+
+   The shell and the pages of the run, the overview, the machines and the
+   profiles follow direction E. Pages that are not rebuilt yet may still
+   use hairlines (--border).
    ========================================================================== */
 
 @theme {
@@ -68,57 +69,68 @@
   --fs-2xl: 2rem;       --lh-2xl: 2.375rem;  /* 32/38  home headline, figures*/
 
   /* ---- Radii --------------------------------------------------------- */
-  /* One rule: anything you click is a pill, anything that holds content is
-     a rounded box, and boxes get rounder the further out they sit.
-     sm 12 = nested content (code, thumbnails) · lg 20 = cards, popovers ·
-     xl 24 = the content panel, composer, docked request                  */
-  --radius: 1.25rem;         /* 20px */
-  --radius-pill: 9999px;     /* buttons, rows, inputs, badges, segmented controls */
+  /* Round elements, flush layout (direction E). Buttons, chips, inputs
+     and the entries of the primary navigation are pills. sm 10 = icon
+     buttons, menu items, nested code · md 12 = tool-call rows · lg 16 =
+     popovers, menus, dialogs · xl 18 = composer and the docked request ·
+     box 18 = the borderless boxes on the content ground. The entries of
+     the second navigation use 14. The columns themselves have no radius. */
+  --radius: 1rem;            /* 16px */
+  --radius-pill: 9999px;     /* buttons, chips, inputs, primary nav entries */
 
   /* ---- Spacing & density -------------------------------------------- */
   --spacing: 0.25rem;        /* 4px grid */
   --control-h: 2.25rem;      /* 36px primary controls */
   --control-h-sm: 2rem;      /* 32px default buttons  */
-  --row-h: 3.5rem;           /* 56px list rows        */
-  --row-h-compact: 2.125rem; /* 34px sidebar rows     */
-  --sidebar-w: 15rem;        /* 240px */
+  --row-h: 2.875rem;         /* 46px list rows        */
+  --row-h-table: 2.5rem;     /* 40px table rows       */
+  --row-h-compact: 1.875rem; /* 30px sidebar rows     */
+  --w-nav: 200px;            /* primary navigation; 216px in wide windows */
+  --w-nav2: 312px;           /* second navigation; 340px in wide windows  */
   --content-w: 45rem;        /* 720px reading column  */
   --gutter: 2rem;            /* 32px  */
-  --panel-inset: 0.5rem;     /* 8px gap around the content panel */
 
   /* ---- Ink and paper: LIGHT ----------------------------------------- */
-  --background: oklch(0.99 0 0);
-  --foreground: oklch(0.2 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.2 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.2 0 0);
-  --primary: oklch(0.2 0 0);
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.94 0 0);
-  --secondary-foreground: oklch(0.2 0 0);
-  --muted: oklch(0.955 0 0);
-  --muted-foreground: oklch(0.47 0 0);
-  --accent: oklch(0.925 0 0);
-  --accent-foreground: oklch(0.2 0 0);
+  --background: #e1e1e6;
+  --foreground: #0a0a0b;
+  --card: #ffffff;
+  --card-foreground: #0a0a0b;
+  --popover: #ffffff;
+  --popover-foreground: #0a0a0b;
+  --primary: #18181b;
+  --primary-foreground: #fafafa;
+  --secondary: #d4d4da;
+  --secondary-foreground: #0a0a0b;
+  --muted: #d4d4da;
+  --muted-foreground: #4b4b55;
+  --accent: #cacad1;
+  --accent-foreground: #0a0a0b;
   --border: oklch(0.2 0 0 / 0.1);
   --input: oklch(0.2 0 0 / 0.18);
   --ring: oklch(0.2 0 0 / 0.55);
 
   /* ---- Signal: the one color ---------------------------------------- */
-  --signal: oklch(0.2 0 0);             /* small fills: count, glyph    */
-  --signal-foreground: oklch(0.99 0 0); /* text on a signal fill        */
-  --signal-text: oklch(0.2 0 0);        /* signal as text on paper      */
+  --signal: #18181b;             /* small fills: count, glyph    */
+  --signal-foreground: #fafafa; /* text on a signal fill        */
+  --signal-text: #0a0a0b;        /* signal as text on paper      */
   --destructive: oklch(0.5 0.13 25);         /* confirm dialogs only         */
 
-  --sidebar: oklch(0.955 0 0);
-  --sidebar-foreground: oklch(0.2 0 0);
-  --sidebar-primary: oklch(0.2 0 0);
-  --sidebar-primary-foreground: oklch(0.99 0 0);
-  --sidebar-accent: oklch(0.2 0 0 / 0.07);
-  --sidebar-accent-foreground: oklch(0.2 0 0);
+  --sidebar: #f6f6f8;
+  --sidebar-foreground: #0a0a0b;
+  --sidebar-primary: #18181b;
+  --sidebar-primary-foreground: #fafafa;
+  --sidebar-accent: #cacad1;
+  --sidebar-accent-foreground: #0a0a0b;
   --sidebar-border: oklch(0.2 0 0 / 0.1);
   --sidebar-ring: oklch(0.2 0 0 / 0.55);
+
+  /* The second navigation, between the primary navigation and the content. */
+  --nav2: #ececf0;
+  /* Text one step below --muted-foreground: counts, ages, group labels.
+     At least 4.5:1 on every surface. */
+  --dim: #55555e;
+  --track: #d6d6dc;   /* meter and progress tracks */
+  --stroke: #bcbcc5;  /* the few outlines left: free slots, switches */
 
   --chart-1: oklch(0.2 0 0);
   --chart-2: oklch(0.6 0 0);
@@ -160,37 +172,42 @@
 }
 
 .dark {
-  --background: oklch(0.178 0 0);
-  --foreground: oklch(0.955 0 0);
-  --card: oklch(0.212 0 0);
-  --card-foreground: oklch(0.955 0 0);
-  --popover: oklch(0.245 0 0);
-  --popover-foreground: oklch(0.955 0 0);
-  --primary: oklch(0.955 0 0);
-  --primary-foreground: oklch(0.178 0 0);
-  --secondary: oklch(0.265 0 0);
-  --secondary-foreground: oklch(0.955 0 0);
-  --muted: oklch(0.245 0 0);
-  --muted-foreground: oklch(0.715 0 0);
-  --accent: oklch(0.285 0 0);
-  --accent-foreground: oklch(0.955 0 0);
+  --background: #070708;
+  --foreground: #f4f4f5;
+  --card: #131316;
+  --card-foreground: #f4f4f5;
+  --popover: #212125;
+  --popover-foreground: #f4f4f5;
+  --primary: #f4f4f5;
+  --primary-foreground: #0b0b0c;
+  --secondary: #212125;
+  --secondary-foreground: #f4f4f5;
+  --muted: #212125;
+  --muted-foreground: #a8a8b0;
+  --accent: #2b2b30;
+  --accent-foreground: #f4f4f5;
   --border: oklch(1 0 0 / 0.08);
   --input: oklch(1 0 0 / 0.16);
   --ring: oklch(0.955 0 0 / 0.6);
 
-  --signal: oklch(0.955 0 0);
-  --signal-foreground: oklch(0.178 0 0);
-  --signal-text: oklch(0.955 0 0);
+  --signal: #f4f4f5;
+  --signal-foreground: #0b0b0c;
+  --signal-text: #f4f4f5;
   --destructive: oklch(0.72 0.11 25);
 
-  --sidebar: oklch(0.14 0 0);
-  --sidebar-foreground: oklch(0.955 0 0);
-  --sidebar-primary: oklch(0.955 0 0);
-  --sidebar-primary-foreground: oklch(0.178 0 0);
-  --sidebar-accent: oklch(1 0 0 / 0.07);
-  --sidebar-accent-foreground: oklch(0.955 0 0);
+  --sidebar: #19191c;
+  --sidebar-foreground: #f4f4f5;
+  --sidebar-primary: #f4f4f5;
+  --sidebar-primary-foreground: #0b0b0c;
+  --sidebar-accent: #2b2b30;
+  --sidebar-accent-foreground: #f4f4f5;
   --sidebar-border: oklch(1 0 0 / 0.08);
   --sidebar-ring: oklch(0.955 0 0 / 0.6);
+
+  --nav2: #101012;
+  --dim: #9a9aa3;
+  --track: #303035;
+  --stroke: #44444b;
 
   --chart-1: oklch(0.955 0 0);
   --chart-2: oklch(0.6 0 0);
@@ -233,10 +250,11 @@
   --text-xl: var(--fs-xl);     --text-xl--line-height: var(--lh-xl);
   --text-2xl: var(--fs-2xl);   --text-2xl--line-height: var(--lh-2xl);
 
-  --radius-sm: calc(var(--radius) - 8px);
+  --radius-sm: calc(var(--radius) - 6px);
   --radius-md: calc(var(--radius) - 4px);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --radius-xl: calc(var(--radius) + 2px);
+  --radius-box: 18px;        /* borderless boxes on the content ground */
 
   --shadow-card: var(--elev-card);
   --shadow-float: var(--elev-float);
@@ -270,6 +288,10 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --color-nav2: var(--nav2);
+  --color-dim: var(--dim);
+  --color-track: var(--track);
+  --color-stroke: var(--stroke);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
@@ -294,4 +316,12 @@
   --color-diff-del: var(--diff-del);
   --color-diff-del-bg: var(--diff-del-bg);
   --color-code: var(--code);
+}
+
+/* Wide windows give both navigations a little more room. */
+@media (min-width: 2000px) {
+  :root {
+    --w-nav: 216px;
+    --w-nav2: 340px;
+  }
 }

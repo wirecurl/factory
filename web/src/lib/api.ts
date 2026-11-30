@@ -361,6 +361,26 @@ export interface EgressInfo {
   active: number
 }
 
+// A published version of Factory, and the server's update to it.
+export interface Release {
+  version: string
+  url: string
+  published?: string
+}
+
+export interface UpdateState {
+  current: string
+  latest?: Release
+  // the latest is newer than the running version
+  newer: boolean
+  checked?: string
+  error?: string
+  // why the server cannot update itself
+  manual?: string
+  updating?: "loading" | "restarting" | "failed"
+  updateError?: string
+}
+
 export interface HostInfo {
   name: string
   version: string
@@ -866,6 +886,9 @@ export const api = {
   diff: (id: string) => call<RunDiff>("GET", `${run(id)}/diff`),
   runUsage: (id: string) => call<RunUsage>("GET", `${run(id)}/usage`),
   version: () => call<{ version: string; build: string }>("GET", "/api/version"),
+  release: () => call<UpdateState>("GET", "/api/update"),
+  checkRelease: () => call<UpdateState>("POST", "/api/update/check"),
+  updateServer: () => call<UpdateState>("POST", "/api/update"),
   settings: () => call<Settings>("GET", "/api/settings"),
   saveSettings: (s: Partial<Settings>) => call<Settings>("PUT", "/api/settings", s),
   gc: (dryRun: boolean) => call<GCAction[]>("POST", `/api/gc${dryRun ? "?dryRun=1" : ""}`),

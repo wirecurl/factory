@@ -9,9 +9,8 @@ import { usePolled, useRuns } from "@/hooks/use-run"
 import { api, type EgressEntry, type EgressPolicy } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
-import { Empty, ListCard, Page, PageHeader, Row, RowText, Segmented, SectionLabel } from "./bits"
+import { Empty, ListCard, Page, PageHeader, SaveBar, Row, RowText, Segmented, SectionLabel } from "./bits"
 import { bytes, clock, runTitle } from "./format"
-import { BackToSettings } from "./settings-page"
 
 type Filter = "all" | "denied" | "api" | "git"
 
@@ -66,18 +65,16 @@ export function NetworkPage() {
   const gateways = (snapshot?.hosts ?? []).filter((h) => !h.removed && h.info?.egress)
 
   return (
-    <Page>
+    <Page bar={draft && <SaveBar changed={changed} onSave={() => save(asPolicy(draft))} onDiscard={() => policy && setDraft({ open: policy.open, text: policy.allow.join("\n") })} />}>
       <PageHeader
-        back={<BackToSettings />}
         title="Network"
         sub="Sandboxes have no direct way out. Everything goes through this server: it puts credentials into model requests and lets other traffic reach only the destinations below."
-        action={draft && <Button size="lg" onClick={() => save(asPolicy(draft))} disabled={!changed}>Save</Button>}
       />
 
       {draft && data && (
         <section className="flex flex-col gap-2.5">
           <SectionLabel className="px-1">Destinations</SectionLabel>
-          <div className="flex flex-col gap-3 rounded-lg border bg-card p-4 shadow-card">
+          <div className="flex flex-col gap-3 rounded-box bg-card p-4">
             <Segmented
               label="Where sandboxes may connect"
               value={draft.open ? "open" : "list"}
@@ -99,7 +96,6 @@ export function NetworkPage() {
             />
             <div className="flex gap-2">
               <Button variant="ghost" onClick={() => setDraft({ ...draft, text: data.defaultAllow.join("\n") })}>Reset to the defaults</Button>
-              {changed && <Button variant="ghost" onClick={() => setDraft({ open: policy!.open, text: policy!.allow.join("\n") })}>Undo changes</Button>}
             </div>
           </div>
         </section>

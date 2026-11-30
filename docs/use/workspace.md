@@ -1,14 +1,14 @@
 # Workspace: changes, files, preview
 
-The panel on the right of a run is its workspace. Toggle it with the button at the top right; drag its edge to resize it. Your choice is remembered in the browser.
+The column on the right of a run is its workspace. It is there when it has something to show: changes, a live preview, an open file, or a repository. A run that only talks keeps the whole width for the conversation. Hide and show it with the button at the top right, or with `⌘\` (`Ctrl+\`); drag its edge to resize it. Hiding it hides it for every run until you show it again; the choice is remembered in the browser.
 
 ## Changes
 
-Everything the run changed since its first sandbox started, as a diff: a list of files with added and removed lines, then one diff per file. It works whether or not `/work` is a Git repository: Factory takes a snapshot of `/work` when the first sandbox starts and compares against it.
+Everything the run changed since its first sandbox started, as a diff: one section per file, with its added and removed lines. A section folds with a click on its head. Lock files and generated code start folded. Tick **Viewed** on a file you have read: it folds, and opens again once the agent changes it further. It works whether or not `/work` is a Git repository: Factory takes a snapshot of `/work` when the first sandbox starts and compares against it.
 
 ## Branch
 
-Runs that work in a GitHub repository have a Branch tab: the run's branch, its commits, what is uncommitted, and the steps to commit, push and open a pull request. See [Git and GitHub](git.md).
+Runs that work in a GitHub repository have a line under the workspace's tabs that is always there: the run's branch, where it stands, and **Push** and **Open pull request**. A click on the line opens the branch's own view with its commits, what is uncommitted, and committing. See [Git and GitHub](git.md).
 
 ## Files
 

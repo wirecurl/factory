@@ -1,19 +1,19 @@
 import { useMemo, useState, type ReactNode } from "react"
 import { toast } from "sonner"
 import { Link, useLocation } from "wouter"
-import { CaretDownIcon } from "@phosphor-icons/react"
 
 import { useHosts } from "@/hooks/use-hosts"
-import { columns, useLayout } from "@/hooks/use-layout"
+import { columns } from "@/hooks/use-layout"
 import { useOwner, usePolled, useRuns, useRunView } from "@/hooks/use-run"
-import { api, type Catalog, type HostView, type Run } from "@/lib/api"
-import { activity, agentName, bucket, isolationLabel, viewState } from "@/lib/states"
+import { api, type Catalog, type Run } from "@/lib/api"
+import { healthy, hostLoad, plural } from "@/lib/hosts"
+import { agentName, bucket, viewState } from "@/lib/states"
 import { cn } from "@/lib/utils"
 
-import { Avatar, Count, LabeledMeter, ListCard, Row, RowText, SectionLabel } from "./bits"
+import { Count, Meter, MiniMeter, SectionLabel } from "./bits"
 import { choiceLabel, Composer, selectOptions } from "./composer"
 import { age, resetsAt, runTitle } from "./format"
-import { useUsage, windowNote } from "./credentials-page"
+import { useUsage } from "./credentials-page"
 import { withConfig } from "./profiles-page"
 import { StateGlyph } from "./glyph"
 import { GettingStarted } from "./getting-started"
@@ -117,7 +117,7 @@ function WaitingCard({ run }: { run: Run }) {
   const item = openRequest(view)
   if (!item) {
     return (
-      <article className="flex flex-col gap-3 rounded-lg border bg-card p-4 shadow-card">
+      <article className="flex flex-col gap-3 rounded-box bg-card p-4">
         <Link href={`/runs/${run.id}`} className="flex min-w-0 items-center gap-2 text-muted-foreground text-sm hover:text-foreground">
           <StateGlyph state="waiting" />
           <span className="truncate">{runTitle(run)} · {age(run.updated)}</span>
@@ -129,189 +129,127 @@ function WaitingCard({ run }: { run: Run }) {
   return <RequestCard run={run.id} title={runTitle(run)} owner={owner} item={item} />
 }
 
-function Tile({ label, figure, unit, line, open, onClick }: {
-  label: string
-  figure: ReactNode
-  unit: string
-  line: ReactNode
-  open: boolean
-  onClick: () => void
-}) {
+// Panel is one of the three answers to "is everything running": a figure
+// with its unit, which leads to the page behind it, and a few lines under it.
+// Nothing opens; what there is to see is there.
+function Panel({ href, figure, unit, children }: { href: string; figure: ReactNode; unit: string; children: ReactNode }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-expanded={open}
-      className={cn(
-        "flex min-w-0 cursor-pointer flex-col gap-2.5 rounded-lg border bg-card p-4 text-left shadow-card transition-[background-color,box-shadow,transform] duration-(--duration-base) ease-(--ease-out-soft) hover:bg-muted active:scale-[.99]",
-        open && "shadow-[0_0_0_1.5px_var(--foreground)]",
-      )}
-    >
-      <span className="flex items-center justify-between">
-        <span className="font-medium text-muted-foreground text-sm">{label}</span>
-        <CaretDownIcon weight="bold" className={cn("size-3.5 text-muted-foreground transition-transform duration-(--duration-base)", open && "rotate-180")} />
-      </span>
-      <span className="flex items-baseline gap-2">
-        <span className="font-semibold text-2xl tracking-[-.015em] tnum">{figure}</span>
-        <span className="text-muted-foreground">{unit}</span>
-      </span>
-      <span className="flex min-w-0 items-center gap-2 text-muted-foreground text-sm">{line}</span>
-    </button>
+    <div className="flex min-w-0 flex-col gap-2.5 rounded-box bg-card p-3.5">
+      <Link href={href} className="group flex items-baseline gap-1.5 self-start text-muted-foreground text-sm">
+        <span className="font-semibold text-foreground text-xl tracking-[-.01em] tnum">{figure}</span>
+        <span className="underline-offset-3 group-hover:underline">{unit}</span>
+      </Link>
+      <div className="flex min-w-0 flex-col gap-1.5 text-sm">{children}</div>
+    </div>
   )
 }
 
-function healthy(h: HostView) {
-  return h.connected && h.conns.length >= 3 && h.sync.state === "live" && (h.info?.imageReady ?? true) && !h.info?.egress?.problem
-}
-
-function hostLoad(h: HostView) {
-  const i = h.info
-  if (!i) return undefined
-  return {
-    cpu: i.cpus > 0 ? (i.load1 / i.cpus) * 100 : 0,
-    memory: i.memTotal > 0 ? ((i.memTotal - i.memFree) / i.memTotal) * 100 : 0,
-    disk: i.diskTotal > 0 ? ((i.diskTotal - i.diskFree) / i.diskTotal) * 100 : 0,
-  }
-}
-
-function plural(n: number, one: string, many = `${one}s`) {
-  return `${n} ${n === 1 ? one : many}`
-}
-
-type Detail = "working" | "machines" | "usage"
+const shownRows = 4
 
 function RightNow({ runs, catalog }: { runs: Run[]; catalog?: Catalog }) {
-  const [open, setOpen] = useState<Detail>()
   const { snapshot } = useHosts()
   const hosts = (snapshot?.hosts ?? []).filter((h) => !h.removed)
   const online = hosts.filter((h) => h.connected)
-  const sandboxes = hosts.reduce((n, h) => n + (h.info?.sandboxes ?? 0), 0)
-  const sick = hosts.filter((h) => !healthy(h))
   const working = runs.filter((r) => bucket(r) === "working")
-  const { used, five, week } = useUsage(catalog)
-  const toggle = (d: Detail) => setOpen((o) => (o === d ? undefined : d))
+  const { five, week } = useUsage(catalog)
+  const fivePct = Math.round((five?.utilization ?? 0) * 100)
 
   return (
     <section className="mt-10 flex flex-col gap-3">
       <SectionLabel>Right now</SectionLabel>
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(200px,100%),1fr))] gap-3">
-        <Tile
-          label="Working"
-          figure={working.length}
-          unit={working.length === 1 ? "agent" : "agents"}
-          open={open === "working"}
-          onClick={() => toggle("working")}
-          line={working[0] ? (
-            <>
-              <StateGlyph state={viewState(working[0])} size={14} label={false} />
-              <span className="truncate">{runTitle(working[0])}</span>
-            </>
-          ) : <span className="truncate">Nobody is working right now</span>}
-        />
-        <Tile
-          label="Machines"
-          figure={online.length}
-          unit="online"
-          open={open === "machines"}
-          onClick={() => toggle("machines")}
-          line={<span className="truncate">{sick.length === 0 ? "All healthy" : `${plural(sick.length, "needs", "need")} a look`} · {plural(sandboxes, "sandbox", "sandboxes")}</span>}
-        />
-        {five && (
-          <Tile
-            label="Usage"
-            figure={`${Math.round((five.utilization ?? 0) * 100)}%`}
-            unit="of 5 hours"
-            open={open === "usage"}
-            onClick={() => toggle("usage")}
-            line={<span className="truncate">{[five.full && "Used up", five.resetsAt && `${five.full ? "resets" : "Resets"} ${resetsAt(five.resetsAt)}`, week && `week at ${Math.round((week.utilization ?? 0) * 100)}%`].filter(Boolean).join(" · ")}</span>}
-          />
-        )}
-      </div>
-
-      {open === "working" && (
-        <ListCard className="animate-enter">
-          {working.length === 0 && <Row className="justify-center text-muted-foreground">No agent is working right now.</Row>}
-          {working.map((r) => (
-            <Row key={r.id} href={`/runs/${r.id}`}>
-              <StateGlyph state={viewState(r)} size={18} />
-              <RowText title={runTitle(r)} sub={activity(r)} />
-              <span className="text-muted-foreground text-sm tnum">{age(r.created)}</span>
-              <Avatar name={r.owner} />
-            </Row>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(220px,100%),1fr))] gap-3">
+        <Panel href="/runs" figure={working.length} unit={working.length === 1 ? "agent working" : "agents working"}>
+          {working.length === 0 && (
+            // Nothing works: the panel leads back to what was last worked on.
+            runs.length === 0 ? <span className="text-muted-foreground">Nobody is working right now.</span> : (
+              <>
+                <span className="text-muted-foreground text-xs">Last worked on</span>
+                {runs.slice(0, shownRows - 1).map((r) => (
+                  <Link key={r.id} href={`/runs/${r.id}`} className="flex min-w-0 items-center gap-2 text-muted-foreground hover:text-foreground hover:underline hover:underline-offset-3">
+                    <StateGlyph state={viewState(r)} size={14} />
+                    <span className="min-w-0 flex-1 truncate">{runTitle(r)}</span>
+                    <span className="shrink-0 text-xs tnum">{age(r.updated)}</span>
+                  </Link>
+                ))}
+              </>
+            )
+          )}
+          {working.slice(0, shownRows).map((r) => (
+            <Link key={r.id} href={`/runs/${r.id}`} className="flex min-w-0 items-center gap-2 hover:underline hover:underline-offset-3">
+              <StateGlyph state={viewState(r)} size={14} />
+              <span className="min-w-0 flex-1 truncate">{runTitle(r)}</span>
+              <span className="shrink-0 text-muted-foreground text-xs tnum">{age(r.updated)}</span>
+            </Link>
           ))}
-          <Link href="/runs" className="flex min-h-11 items-center justify-center text-muted-foreground text-sm hover:bg-muted">
-            See all {plural(runs.length, "run")}
-          </Link>
-        </ListCard>
-      )}
+          {working.length > shownRows && <Link href="/runs" className="text-muted-foreground text-xs hover:text-foreground">and {working.length - shownRows} more</Link>}
+        </Panel>
 
-      {open === "machines" && (
-        <ListCard className="animate-enter">
-          {hosts.length === 0 && <Row className="justify-center text-muted-foreground">No machines yet.</Row>}
-          {hosts.map((h) => {
+        <Panel href="/settings/hosts" figure={online.length} unit={online.length === 1 ? "machine online" : "machines online"}>
+          {hosts.length === 0 && <span className="text-muted-foreground">No machines yet.</span>}
+          {hosts.slice(0, shownRows).map((h) => {
             const load = hostLoad(h)
-            const iso = isolationLabel(h.info?.runtime)
+            const busiest = load ? Math.max(load.cpu, load.memory) : 0
+            const well = healthy(h)
             return (
-              <Row key={h.id} href={`/settings/hosts/${h.id}`} className="flex-wrap">
-                <RowText
-                  className="basis-35"
-                  title={h.name}
-                  sub={h.connected ? `${plural(h.info?.sandboxes ?? 0, "sandbox", "sandboxes")} · ${iso.name}` : "Not connected"}
-                />
-                {load && h.connected && (
+              <Link
+                key={h.id}
+                href={`/settings/hosts/${h.id}`}
+                title={load && h.connected ? `CPU ${Math.round(load.cpu)}% · memory ${Math.round(load.memory)}% · disk ${Math.round(load.disk)}% · ${plural(h.info?.sandboxes ?? 0, "sandbox", "sandboxes")}` : undefined}
+                className="flex min-w-0 items-center gap-2 hover:underline hover:underline-offset-3"
+              >
+                <span className={cn("w-20 shrink-0 truncate", !well && "font-medium")}>{h.name}</span>
+                {h.connected && load ? (
                   <>
-                    <LabeledMeter label="CPU" value={load.cpu} className="w-24" />
-                    <LabeledMeter label="Memory" value={load.memory} className="w-24" />
-                    <LabeledMeter label="Disk" value={load.disk} className="w-24" />
+                    <MiniMeter value={busiest} className="min-w-0 flex-1" />
+                    <span className="w-8 shrink-0 text-right text-muted-foreground text-xs tnum">{Math.round(busiest)}%</span>
                   </>
+                ) : (
+                  <span className="min-w-0 flex-1 truncate text-right text-xs">{h.connected ? "no figures yet" : "not connected"}</span>
                 )}
-              </Row>
+              </Link>
             )
           })}
-        </ListCard>
-      )}
+          {hosts.length > shownRows && <Link href="/settings/hosts" className="text-muted-foreground text-xs hover:text-foreground">and {hosts.length - shownRows} more</Link>}
+        </Panel>
 
-      {open === "usage" && (
-        <ListCard className="animate-enter">
-          {used.map(({ c, u }) => (
-            <Row key={c.id} href="/settings/credentials" className="flex-wrap items-start py-3.5">
-              <RowText className="basis-35" title={c.name} sub={c.kind === "claude-subscription" ? "Claude subscription" : "API key"} />
-              {u?.five && <LabeledMeter className="w-42" label="5 hours" value={u.five.used} note={windowNote(u.five)} />}
-              {u?.week && <LabeledMeter className="w-42" label="This week" value={u.week.used} note={windowNote(u.week)} />}
-            </Row>
-          ))}
-          {used.length === 0 && <Row className="flex-wrap items-start py-3.5">
-            <RowText className="basis-35" title={agentName(catalog?.agent.name)} sub="Subscription" />
-            {five && (
-              <LabeledMeter className="w-42" label="5 hours" value={(five.utilization ?? 0) * 100} note={windowNote({ used: 0, resets: five.resetsAt, full: five.full })} />
-            )}
+        {five && (
+          <Panel href="/settings/credentials" figure={`${fivePct}%`} unit="of 5 hours">
+            <Meter value={fivePct} />
+            <span className="text-muted-foreground text-xs tnum">
+              {[five.full && "Used up", five.resetsAt && `${five.full ? "resets" : "Resets"} ${resetsAt(five.resetsAt)}`].filter(Boolean).join(" · ") || "The window has not started"}
+            </span>
             {week && (
-              <LabeledMeter className="w-42" label="This week" value={(week.utilization ?? 0) * 100} note={windowNote({ used: 0, resets: week.resetsAt, full: week.full })} />
+              <span className="flex items-center gap-2">
+                <span className="flex-1 text-muted-foreground">This week</span>
+                <span className={cn("tnum", (week.utilization ?? 0) >= 0.9 && "font-medium")}>{Math.round((week.utilization ?? 0) * 100)}%</span>
+              </span>
             )}
-          </Row>}
-        </ListCard>
-      )}
+          </Panel>
+        )}
+      </div>
     </section>
   )
 }
 
 // Home answers three questions: what should happen, does anything need me,
-// is everything running. Nothing else is here.
+// is everything running. Nothing else is here, and nothing of it hides
+// behind a click.
 export function Home({ catalog }: { catalog?: Catalog }) {
   const { data: runs } = useRuns()
   const all = (runs ?? []).slice().sort((a, b) => b.updated.localeCompare(a.updated))
   const waiting = all.filter((r) => bucket(r) === "needs-you")
-  const { layout } = useLayout()
   return (
     <div className="h-full overflow-y-auto">
-      <div className={cn("mx-auto flex w-full flex-col px-8 pt-18 pb-16", columns.home[layout.width])}>
+      {/* The page sits in the middle of its area, a little above it, at any
+          window height; when it is longer than the window it starts at the top. */}
+      <div className={cn("mx-auto flex min-h-full w-full flex-col justify-center px-8 pt-12 pb-[max(4rem,14vh)]", columns.home)}>
         <h1 className="text-balance text-center font-semibold text-2xl tracking-[-.015em]">What should we work on?</h1>
         <NewRun catalog={catalog} />
         <GettingStarted hasRuns={all.length > 0} />
         {waiting.length > 0 && (
           <section className="mt-12 flex animate-enter flex-col gap-3">
-            <div className="flex items-center gap-2">
-              <SectionLabel>Waiting for you</SectionLabel>
+            <div className="flex items-baseline gap-1.5 text-sm">
+              <SectionLabel>Needs you</SectionLabel>
               <Count n={waiting.length} />
             </div>
             <div className="grid grid-cols-[repeat(auto-fit,minmax(min(300px,100%),1fr))] gap-3">

@@ -1,34 +1,40 @@
 # Factory web UI: design spec
 
-Working title "Factory": a self-hosted control plane that runs coding agents (Claude Code, Codex) in isolated sandboxes on your own Linux machines. This document is the source of truth for the web interface. Where the reference mocks in `reference/` and this document disagree, this document and `tokens.css` win.
+Working title "Factory": a self-hosted control plane that runs coding agents (Claude Code, Codex) in isolated sandboxes on your own Linux machines. This document is the source of truth for the web interface. Where the reference mocks in `reference/` and this document disagree, this document and `tokens.css` win. The mocks show the earlier look ("Calm": pills, large radii, an inset content panel) and are kept for content and wording only.
 
 Design canvas (for humans): https://claude.ai/artifact/B1jT5TD9Dt3HdVc1vpcpYU
+
+> **Being rebuilt.** The interface moves to direction E "Control plane", specified in `factory-ui-e/SPEC.md` with screenshots beside it. Built so far: the surface colors in `tokens.css`, the primary navigation and the second navigation. Where this document and that spec disagree about what is already rebuilt (the shell in section 7, the color and line rules), the spec wins; the pages themselves still follow this document until they are rebuilt.
 
 ## 1. Status
 
 | Area | State |
 |---|---|
-| Tokens, color and radius rules, type | Final, see `tokens.css` |
+| Tokens, color and radius rules, type | Final, see `tokens.css` (rev. 6, "Plain") |
 | Mark (logo) | Final shape, see `logo/` |
 | State glyphs | Final, see `reference/state-glyphs.ts` |
-| App shell (sidebar) | Designed |
-| Home, Home with a tile opened | Designed |
-| Runs (list) | Designed |
-| Run view (waiting on a permission) | Designed |
-| Settings: Hosts, Agent profiles, Credentials, Sandboxes and runs, Environments, API clients, Lifetime defaults | **Not designed in this style.** Build them from the rules below. The canvas has an archive page with an older, denser version of Hosts, Agent profiles and Credentials: use it for structure and content only, never for looks. |
-| Interface icons | Placeholders drawn in the target style. Pick a real set (see 6). |
-| Phone layout | Not designed. Screens are desktop-first; the sidebar only stacks. |
+| App shell (sidebar with every run) | Built, see 7 |
+| Home | Built, see 8 |
+| Runs (table) | Built, see 8 |
+| Run view | Built, see 8 |
+| Settings | Built from the rules in 11, with a navigation column of their own |
+| Interface icons | Phosphor, weights `bold` and `fill` (see 6) |
+| Phone layout | Not designed. Screens are desktop-first; below 1024px the workspace of a run stacks under the conversation. |
 
 The mocks were checked for valid markup, not reviewed pixel by pixel in a browser. Expect small spacing issues in them; fix by following the rules, not by copying the glitch.
+
+**Check at the sizes people use.** A browser window is often 1400 to 2500px wide and 1400px or more high. Every screen is looked at with real runs at 1434×1480 and 2436×1480 as well as on a laptop, never only in a 1240×780 mock: a layout that fills a small frame leaves a large window half empty.
 
 ## 2. Principles
 
 1. **The first level answers three questions:** what should happen, does anything need me, is everything running. Nothing else is on Home.
-2. **Detail on demand.** Counts and one-line summaries first; lists and meters open on click or live on their own page.
-3. **Human language first, technical detail second.** Headline: "Run the database migration?" Second line, in mono: `pnpm prisma migrate deploy`. Tool calls read "Running the auth tests", the command sits underneath.
-4. **Monochrome.** Ink on paper, no hue. Weight and shape carry meaning. What needs the user is drawn in full ink.
+2. **Nothing hides behind a click that fits beside it.** A figure comes with the few lines that explain it. Long lists and settings live on their own page; work that is done folds into one line that opens.
+3. **Human language first, technical detail second.** Headline: "Run the database migration?" Second line, in mono: `pnpm prisma migrate deploy`. Tool calls read "Running the auth tests", the command sits beside it.
+4. **Monochrome.** Ink on paper, no hue. Weight and shape carry meaning. What needs the user is drawn in full ink and medium weight. No colored edge, stripe or badge marks it.
 5. **Few icons.** Icons mark actions and navigation. They are never decoration, and never sit in tinted circles.
-6. **One radius rule.** What you click is a pill. What holds content is a rounded box.
+6. **Small, even radii.** What you click has 8px corners, what holds content 10 to 12px. Pills are for avatars, switches and small labels, not for buttons and rows.
+7. **Flush columns.** The sidebar, the content and a run's workspace stand side by side, parted by hairlines. Nothing is a box in a box: a column is not a card, and a card does not hold cards.
+8. **Every run is one click away.** The sidebar lists runs, not pages. A run that just finished stays where it was.
 
 ## 3. Stack
 
@@ -36,7 +42,7 @@ React SPA, Tailwind v4, shadcn/ui, Vercel AI Elements for conversation parts.
 
 - Fonts: **Fira Sans** (400, 500, 600) for everything, **Fira Code** (400, 500) for code, commands, branch names and file paths only.
 - Theme: dark is the default (`class="dark"` on `<html>`), light is `:root`.
-- Layout: shadcn `Sidebar` with `variant="inset"`. The sidebar sits on `--sidebar`, the content is a rounded panel on `--background` with an 8px gap around it.
+- Layout: flush columns. The sidebar sits on `--sidebar`, the content on `--background` beside it with a hairline between; a run's workspace is a third column. No gaps, no rounded panel.
 - CSS entry:
 
 ```css
@@ -54,7 +60,7 @@ All values are in `tokens.css` as shadcn CSS variables, mapped for Tailwind v4 i
 - Surfaces, darkest to lightest in dark mode: `--sidebar` → `--background` (content panel) → `--card` → `--popover`.
 - Text: `--foreground`, `--muted-foreground`.
 - Lines are translucent hairlines: `--border`, stronger `--input`.
-- `--signal`, `--signal-foreground`, `--signal-text` exist as their own tokens and currently equal the ink. They mark "this needs you". Keep using them for that, so a tint can be introduced later in one place.
+- `--signal`, `--signal-foreground`, `--signal-text` exist as their own tokens and currently equal the ink. They mark "this needs you". Keep using them for that, so a tint can be introduced later in one place. A tint would color the glyph and the text, never an edge of a card.
 - Diffs are the only colored thing: `--diff-add`, `--diff-del` and their `-bg` variants.
 - No tinted backgrounds, no colored status pills, no gradients.
 
@@ -62,12 +68,13 @@ All values are in `tokens.css` as shadcn CSS variables, mapped for Tailwind v4 i
 
 | Token | px | Use |
 |---|---|---|
-| `rounded-full` | pill | Everything clickable: buttons, sidebar rows, inputs, badges, segmented controls |
-| `rounded-sm` | 12 | Nested content: code blocks, image thumbnails |
-| `rounded-lg` | 20 | Cards, popovers, the workspace panel |
-| `rounded-xl` | 24 | The content panel, composers, the docked request |
+| `rounded-sm` | 6 | Nested content: code blocks, image thumbnails, tags |
+| `rounded-md` | 8 | Everything clickable: buttons, sidebar rows, inputs, menu items, segmented controls |
+| `rounded-lg` | 10 | Cards, popovers, the message of a person |
+| `rounded-xl` | 12 | Composers, the docked request, dialogs |
+| `rounded-full` | pill | Avatars, switches, radio buttons, small outlined labels (`Chip`), and the round send and stop buttons of a composer |
 
-No other radii. Boxes get rounder the further out they sit.
+No other radii. Columns have none: the sidebar, the content and the workspace are square.
 
 ### Type
 
@@ -85,14 +92,14 @@ Section labels are sentence case, 13px medium, muted. No uppercase eyebrows. Use
 
 ### Sizes
 
-Buttons 32px high (36px for the primary action of a card or composer). List rows 56px. Sidebar rows 34px. Sidebar 240px wide. Reading column 720px on Home, 660px in the conversation.
+Buttons 32px high (36px for the primary action of a card or composer, 28px inside a line such as the branch line). List rows 46px, table rows 40px, sidebar rows 30px, the steps of a turn 28px. Sidebar 256px wide.
 
-Widths are each person's to choose and are kept per person in the browser:
+Widths are each person's to drag and are kept per person in the browser:
 
-- Sidebar: 240px by default, dragged between 200 and 400px.
-- Workspace in the run view: 46% by default, dragged from 360px up to what leaves the conversation 400px. Hidden (⌘\) it takes no room; shown, it slides in from the right and takes its width from the conversation. It never floats over the conversation.
-- Content has a maximum width and is centered, but the area that scrolls always spans the whole space: the conversation everything left of the workspace, pages the whole panel. Scroll bars sit at the edge, never in the middle.
-- Content width, one choice for the conversation, Home and list pages: **Wide** (default) is 960px, 960px and 1200px; **Full** uses the space, Home stops at 1280px; **Narrow** is the measure above (660px conversation, 720px Home, 860px pages).
+- Sidebar: 256px by default, dragged between 200 and 400px.
+- Workspace in the run view: shown when there is something in it (changes, a live preview, an open file, a repository). A run that only talks keeps the whole width, with its column in the middle; the button in the header still opens the workspace. Hiding it by hand hides it for every run until it is shown again. Width: the conversation keeps a pane of 900px and the workspace takes the rest, at least 46%, dragged from 360px up to what leaves the conversation 400px. Hidden (⌘\) it takes no room; shown, it slides in from the right and takes its width from the conversation. It never floats over the conversation.
+- Content has a maximum width and is centered, but the area that scrolls always spans the whole space: the conversation everything left of the workspace, pages the whole content area. Scroll bars sit at the edge, never in the middle.
+- Nobody chooses a content width. The conversation stops at 820px, Home at 780px, pages at 860px, tables at 1280px.
 
 ### Motion
 
@@ -118,9 +125,9 @@ Nine states. The first level groups them into four buckets and only ever names t
 | Ended | interrupted | Frame with pause bars | `--state-interrupted` |
 | Ended | expired | Frame with a slash | `--state-expired` |
 
-The frame is the sandbox, the block is the work. Path data and a small React component are in `reference/state-glyphs.ts`. Glyphs are 16px in lists, 18px in list rows on Home and Runs, 12 to 14px inside pills.
+The frame is the sandbox, the block is the work. Path data and a small React component are in `reference/state-glyphs.ts`. Glyphs are 14px in the sidebar, in tables and in lists, 12px inside a line of text such as the header of a run.
 
-Counts for "Needs you" use a small filled pill (`bg-signal text-signal-foreground`, 18px high).
+Counts for "Needs you" are a plain figure in full ink beside the label ("Needs you 2"), not a badge.
 
 Advisor severity is told by weight, not hue: **nit** faint outline pill, **concern** outline pill with full-ink text, **blocker** ink-filled pill.
 
@@ -136,82 +143,97 @@ Usage and load meters are grey (`--muted-foreground`) and turn full ink from 90%
 
 ## 7. App shell
 
-Sidebar, top to bottom (`reference/sidebar.mock.html`):
+Three flush columns at most: the sidebar, the content, and in the run view the workspace.
 
-1. One row: mark (links Home), a search pill with `⌘K`, a round ink-filled plus button for a new run. The plus is the only filled element in the sidebar.
-2. Navigation: Home, Runs, Settings. Rows are pills; the active row has the `--sidebar-accent` fill.
-3. "Needs you" with its count, then one row per waiting run (solid glyph, title).
-4. "Working": up to three active runs (glyph, title), then "All runs" with the total.
-5. Pinned to the bottom: usage as two small rings with one line each ("62% of 5 hours, resets in 1h 48m" and the weekly window), then the user row.
+Sidebar, top to bottom:
 
-Sleeping and ended runs are not in the sidebar. They live on Runs.
+1. One row: the mark (links Home) and search with `⌘K`.
+2. "New run": a row-shaped button that opens Home and focuses its composer. Outlined while Home is open.
+3. The runs. A row is the state glyph, the title, the pull request number as a small outlined label, and a short age ("2m", "3h", "1d"). What needs the user is full ink and medium weight, what works is full ink, the rest is muted. Two choices above the list, kept per person:
+   - **Mine / Everyone**, shown once someone else has runs.
+   - **By status** (default): "Needs you" with its count, "Working", then the resting and ended runs by when they last moved: "Today", "Yesterday", "Last 7 days", "Older". The list scrolls and shows up to forty of them, then "and N more", which leads to Runs. The sidebar is as tall as the window; it must not stop after eight rows and leave the rest of its height empty. **By repository**: one group per repository, the one touched last first, what needs the user on top of each, four resting runs at most.
+   Then "All runs" with the total, which opens Runs.
+4. Pinned to the bottom, one line each: the machines ("3 machines · 11 sandboxes", in full ink when one needs a look), the 5-hour window and the week of the subscription with a small meter. Then the person signed in, the settings and the version.
+
+Home, Runs and Settings are not a navigation list: the mark and "New run" lead Home, "All runs" to Runs, the gear to the settings.
 
 ## 8. Screens
 
-### Home (`reference/home.mock.html`)
+### Home
 
-A 720px column, centered in the panel.
+A 780px column, centered.
 
 1. Headline "What should we work on?"
-2. The new-run composer: a `rounded-xl` card with `shadow-float`. Prompt at 17px. Below it one row: add images (round), repository pill, agent profile pill, and a round ink-filled send button on the right. Base branch, image and host are not shown; they belong in a popover behind the profile pill.
+2. The new-run composer: a `rounded-xl` card with `shadow-float`. Prompt at 17px. Below it one row: add images, the profile ("Claude Code · Opus · with Reviewer"), the repository, and a round ink-filled send button on the right. Base branch, advisor and host are in the menus behind the profile and the repository.
 3. One muted line under it: "Every run works in its own sandbox on your machines."
-4. "Waiting for you" with a count, then one card per blocked run: muted line with glyph, run title and age; a headline in plain words; the command or a one-line explanation; the answer buttons. Primary answer is ink-filled, alternatives are soft, the refusal is a ghost button. Questions list their options as soft buttons plus "Reply".
-5. "Right now": three tiles, each a button with the same anatomy: label, one figure with a unit, one supporting line.
-   - Working: number of agents, live line of one run.
-   - Machines: number online, "All healthy · 11 sandboxes".
-   - Usage: percent of the 5-hour window, reset time and weekly percent.
-6. Clicking a tile opens its detail card underneath and outlines the tile (1.5px ink). Only one is open at a time.
-   - Working: list rows (glyph, title, live activity, age, owner avatar), last row links to Runs.
-   - Machines: one row per host: name, sandbox count and isolation level in words, three meters (CPU, Memory, Disk).
-   - Usage: one row per credential: name, kind, two meters (5 hours, this week) with reset times.
+4. "Needs you" with its count, then one card per blocked run: muted line with glyph, run title and age; a headline in plain words; the command or a one-line explanation; the answer buttons. Primary answer is ink-filled, alternatives are soft, the refusal is a ghost button. Questions list their options as soft buttons plus "Reply". The card has the same border as every card: no colored or thicker edge.
+5. "Right now": three panels, each a figure with its unit that links to the page behind it, and the lines that explain it, without a click:
+   - Working: the number of agents, and up to four of the runs with glyph, title and age. When nobody works, "Last worked on" and the three latest runs, muted, so the panel leads somewhere instead of saying only "0".
+   - Machines: the number online, and per host its name and a meter of its load (the higher of CPU and memory; the tooltip has all three and the sandboxes).
+   - Usage: percent of the 5-hour window with a meter, the reset time, and the week in percent.
 
-No run table, no host table and no per-credential limits on the first level.
+No run table, no host table and no per-credential limits here.
 
-### Runs (`reference/runs.mock.html`)
+The column sits in the middle of the window's height, a little above it, at any size; when it is longer than the window it starts at the top.
 
-Page title, a search pill, a segmented filter (All, Needs you, Working, Resting, Ended, each with a count). Then one list card per bucket. Row: 18px glyph, title, one line saying what is happening in plain words, repository and agent (right-aligned, muted), the exact state name, age, owner avatar. "Waiting" is full ink and medium weight; working and failed are full ink; everything else is muted.
+### Runs
 
-### Run view (`reference/run.mock.html`)
+Page title and search. A segmented filter by bucket (All, Needs you, Working, Resting, Ended, each with a count), and menus for the owner and the repository once there is more than one. Then one table, 40px rows, what needs the user first: checkbox, state (glyph and name), run (title, then in muted text what is happening), repository, pull request, owner, machine, updated. Below 1024px only state, run and updated stay. A column that would be blank in every row is left out (repository and pull request on a server without repositories, machine with a single host), and a resting run gets no second text: "Sleeping" already says it.
 
-Header, one row: title, a neutral pill "Waiting for you" with the solid glyph, repository (muted). On the right a single soft button: "Sandbox on fab-02 · sleeps in 25:48". It opens a popover with machine, isolation level, branch, start time, the idle countdown, and the actions Sleep now, Wake, Delete run. Host, isolation badge, countdown and lifecycle actions are not spread across the header.
+Runs are chosen with their checkboxes. While some are chosen, the head of the table shows "2 chosen", "Put to sleep" and "Delete work" in place of the column names, so nothing moves. Deleting is confirmed in a dialog.
 
-Body, two parts:
+### Run view
 
-**Conversation** (max 660px, centered in its column), each element with its own treatment:
+Header, two lines. First the title. Second, in 12px muted text: the state with its glyph and age ("Waiting for you · 2 min", full ink while it needs the user or failed), the repository and branch (link), the owner, and what the run was started from. On the right only what is acted on: the pull request as an outlined button, and the sandbox ("fab-02 · sleeps in 25:48") as a ghost button. It opens a popover with machine, isolation level, profile, credential, model use, start time, the idle countdown, and the actions Sleep now, Wake, Delete run.
+
+Body, two columns:
+
+**Conversation** (max 820px, centered in its column). Everything starts at the same left edge:
 
 | Element | Treatment |
 |---|---|
-| User message | Right-aligned bubble on `--secondary`, radius 20 with a 6px tail corner. Attached images as 96×64 thumbnails above it. |
-| Agent text | Plain prose, 15/24, no bubble. Code blocks on `--code`, radius 12, with a file label and Copy. |
-| Thinking | One ghost line, "Thought for 8 seconds" with a chevron. Expands in place. |
+| User message | A card across the column. First line: avatar, name, time. Then the text at 15/24. Attached images as 96×64 thumbnails above the text. The advisor's message to the agent is the same card in muted text. |
+| Agent text | Plain prose, 15/24, no bubble. Code blocks on `--code`, radius 6, with a file label and Copy. |
+| Steps | What the agent does between two things it says (tool calls, thoughts, answered requests) is one muted line: "Worked for 3m 40s · read 6 files · edited 2 files · ran 2 commands". It opens to 28px rows on a hairline at the left: status icon (check muted, spinner, cross for failed), human label, the file or command in mono, result meta on the right (`+9 −1`, "14s"), chevron. While the agent is at it the steps are open and the line reads "Working · 1m 12s"; when it is done they fold. A single step is shown as its row, without a summary. Expanding a row shows the command, the diff or the output; long output is cut with "Show all", never a box that scrolls inside the conversation. |
 | Plan | Card. Header: "Plan", "2 of 5", a small meter. Rows 32px: done = filled circle with check, muted text; current = spinner, medium weight; open = empty circle. No strikethrough. Updates live. |
-| Tool calls | Consecutive calls share one card as list rows. Row: status icon (check muted, spinner ink, cross for failed), human label, result meta on the right (file count, `+9 −1`, "4 of 7 · 14s"), chevron. A running or important call gets a second line with the command in mono. Expanding a row shows input and output on `--code`, or the diff inline. |
-| Advisor | Card. "Second opinion", second line "Codex reviewed the last step", severity pill on the right. The hint as prose. Actions: "Send to Claude" (soft), "Dismiss" (ghost). Model and cost as 12px muted text on the right. |
-| Sandbox lifecycle | One centered 12px muted line: "Sandbox started · 09:02", "Went to sleep 09:38 · woke up 10:14". No rules, no icons. |
-| Turn completed or failed | Same centered line: "Done in 6m 12s · 48.2k tokens · 31% context · $0.84". A failed turn uses full ink and the failed glyph. |
-| Permission request or question | **Docked directly above the composer**, never left behind in the stream. `rounded-xl` card with `shadow-float` and an `--input` border. First line: solid glyph, "Waiting for your OK", age. Then the headline in plain words, one muted line of explanation, the command on `--code`. Actions: "Allow once" (ink, with `↵`), "Always allow …" (soft), "Deny" (ghost, right). Once answered it collapses to a single tool-call row in the stream ("Allowed once · Mira · 10:21"). |
+| Advisor | Card with the notes by severity. Nothing to add is one line. |
+| Sandbox lifecycle, turn end | One 12px muted line at the left edge that runs out in a hairline: "Sandbox started · 09:02", "Done in 6m 12s · 48.2k tokens · 31% context · $0.84". A failed turn uses full ink and the failed glyph. |
+| Housekeeping | Sleeping, waking and restarted servers are routine. Two or more such lines in a row fold into one that opens: "Slept and woke up 6 times · asleep again · 11:21 – 20:30". A warning inside (a server that ended with an error) is named in ink. A run left alone for a day must not end in a screen of lifecycle lines. |
+| Cut-off steps | A tool call that never reported an end when its turn or sandbox stopped shows a muted dash and "did not finish". It is never left spinning. |
+| Permission request or question | **Docked directly above the composer**, never left behind in the stream. `rounded-xl` card with `shadow-float` and an `--input` border on all sides alike. First line: solid glyph, "Waiting for your OK", age. Then the headline in plain words, one muted line of explanation, the command on `--code`. Actions: "Allow once" (ink, with `↵`), "Always allow …" (soft), "Deny" (ghost, right). Once answered it is one row among the steps ("Allowed once · Mira · 10:21"). |
 
-**Composer**: `rounded-xl` card. Placeholder "Steer Claude while it works" while a turn runs, "Message Claude" when idle. One row below: add images, one combined picker for model, effort and mode ("Opus · High effort · Asks first"), a `/` hint for commands, and on the right a soft round Stop button (only while running) and the round ink send button. Permission modes get human labels in the picker: default = "Asks first", plan = "Plans only", bypassPermissions = "Never asks".
+**Composer**: `rounded-xl` card. Placeholder "Steer Claude while it works" while a turn runs, "Message Claude" when idle. One row below: add images, one combined picker for model, effort and mode ("Opus · High effort · Asks first"; a value left at its default that says nothing, such as "Default effort", is left out), a `/` hint for commands (typing `/` opens a list above the composer: name and argument hint in mono, the description in one muted line below, the chosen one in full; a footer with the keys and the count), and on the right how full the agent's context is ("31% context" with a small ring, always), a soft round Stop button (only while running) and the round ink send button. Permission modes get human labels in the picker: default = "Asks first", plan = "Plans only", bypassPermissions = "Never asks".
 
-**Workspace** (right, a `rounded-lg` card with 12px margin): a segmented control Changes, Files, Preview; total `+131 −22`; "Open pull request".
-- Changes: file list as pill rows (name, folder, changed or new, counts), then one diff block per file with a one-line plain-words summary.
+**Workspace** (right, a column with a hairline on its left, not a card):
+
+- Tabs as words with a line under the open one: Changes (with the number of files), Files, Preview (with the number of ports). On the right the total `+131 −22` and the button that hides the workspace.
+- Files kept open show as a second row of small tabs, only while there are any.
+- With a repository, the **branch line** is always there under the tabs: the branch, its base, where it stands ("1 uncommitted file · 2 commits ahead · not pushed yet"), then "Push" and "Open pull request" (or the pull request's number once it is open). Clicking the line opens the branch's own view: uncommitted files with a commit form, the commits, and what was kept when the work state went.
+- Changes: one section per file. Its head stays at the top while its diff scrolls: chevron, folder (muted) and name in mono, "new", "deleted" or "renamed" as a small label, the counts, a "Viewed" checkbox, and open-in-a-tab. Sections fold. Lock files and generated code start folded and say "generated"; what is marked as viewed folds, and shows again once the agent changes it further. The diff is flush, without a box of its own. A new file is not tinted line by line: it is all additions.
 - Files: tree on the left, read-only viewer on the right.
-- Preview: ports as neutral tags (the selected one ink-filled), a URL pill with reload, Desktop or Phone switch and open-in-tab, then the iframe.
+- Preview: ports as neutral tags (the selected one ink-filled), an address field with reload, Desktop or Phone switch and open-in-tab, then the iframe.
+
+### Settings
+
+A navigation column (212px) beside the pages, in five groups: **Agents** (Agent profiles, Skills and helpers, Credentials), **Code** (Git and GitHub, Network, Sandbox image), **Machines** (Hosts, Lifetime defaults, Cleanup), **Server** (Domains and HTTPS, Integrations, Server), **People** (People and access, Your account). The documentation is linked at its foot. A link is named like its page. Pages sit at the start of their area, 860px wide at most. Only pages beneath a page, such as one host or one profile, have a link back. The page's column sits in the middle of the area beside the navigation, as on every other page.
 
 ## 9. Component mapping
 
 | Design element | Build with |
 |---|---|
-| Buttons | shadcn `Button`, restyled: `rounded-full`. Variants: default (ink), secondary (soft, `--secondary`), ghost (muted text), outline for destructive actions with ink text. No colored destructive button; confirm in an `AlertDialog`. |
-| Count and severity pills | shadcn `Badge`, `rounded-full` |
-| Cards, tiles | shadcn `Card`, `rounded-lg`; tiles are a `button` wrapping card content |
-| List rows | shadcn `Item` (or a plain flex row), 56px, hairline between rows |
-| Segmented controls | shadcn `Tabs` or `ToggleGroup`, pill track on `--muted`, selected segment on `--card` (light) or `--accent` (dark) |
+| Buttons | shadcn `Button`, restyled: `rounded-md`. Variants: default (ink), secondary (soft, `--secondary`), ghost (muted text), outline for destructive actions with ink text. No colored destructive button; confirm in an `AlertDialog`. |
+| Counts | A plain figure beside the label (`Count`) |
+| Small labels and severity | `Chip` (outlined, pill) or shadcn `Badge` |
+| Cards, panels | A bordered box on `--card`, `rounded-lg` |
+| List rows | A plain flex row (`Row`), 46px, hairline between rows |
+| Tables | A grid shared by the head and every row, 40px rows |
+| Segmented controls | `Segmented`: track on `--muted` with 8px corners, selected segment on `--card` (light) or `--accent` (dark) |
+| Views of a column | Words with a line under the open one (the workspace's tabs) |
 | Sandbox popover, pickers | shadcn `Popover`, `DropdownMenu`, `Command` for search |
-| Shell | shadcn `Sidebar` `variant="inset"` |
+| Shell | Flex columns with hairlines; `ResizeHandle` on the lines that can be dragged |
 | Conversation container, messages, markdown | AI Elements `Conversation`, `Message` |
 | Thinking | AI Elements `Reasoning` |
-| Tool calls | AI Elements `Tool`, grouped into one card |
+| Tool calls | `Steps`: one line per group that opens to rows |
 | Permission request | AI Elements `Confirmation`, moved into the dock above the composer |
 | Plan | AI Elements `Plan` |
 | Composer | AI Elements `PromptInput` with attachments and the model picker |
@@ -231,12 +253,12 @@ AI Elements component and export names change between releases. Check the instal
 
 ## 11. Building the missing settings pages
 
-Follow the same structure for every settings page: page title with one muted sentence, one primary action as an ink pill on the right, then list cards with 56px rows instead of dense tables. Each row: name and one secondary line on the left, at most three facts on the right, actions in a row menu. Flows such as "Add host" and "Connect credential" open as a `Dialog` or an inline card with `shadow-float`, one step visible at a time.
+Follow the same structure for every settings page: page title with one muted sentence, one primary action as an ink button on the right, then list cards with 46px rows instead of dense tables. Each row: name and one secondary line on the left, at most three facts on the right, actions in a row menu. Flows such as "Add host" and "Connect credential" open as a `Dialog` or an inline card with `shadow-float`, one step visible at a time.
 
 Content requirements, from the original brief:
 
 - **Hosts**: list and detail, CPU, memory, disk, isolation level (runc, gVisor, Kata), sandbox count; "Add host" shows a one-time join command with an expiry countdown; revoke.
-- **Sandboxes and runs**: state, owner, host, age, expiry; bulk stop and cleanup; a cleanup dry run that lists what would be removed and why.
+- **Cleanup**: a cleanup dry run that lists what would be removed and why, then the cleanup itself. State, owner, host and age of every run, and putting several to sleep or deleting their work, are on Runs.
 - **Environments**: images per repository, a build button, a live build log.
 - **Agent profiles**: per role (worker, advisor) agent, model, effort, permission mode, credential; for the advisor also cadence and strictness.
 - **Credentials**: connect a subscription token or API key; show only metadata (connected since, valid until, last used), never the secret; disconnect.
@@ -245,10 +267,10 @@ Content requirements, from the original brief:
 
 ## 12. Suggested build order
 
-1. `tokens.css`, fonts, dark default, the inset shell.
+1. `tokens.css`, fonts, dark default, the shell of flush columns.
 2. Restyle the shadcn primitives (Button, Badge, Card, Tabs, Popover, Input) to the radius and color rules. Build `StateGlyph` and `Mark`.
 3. Sidebar.
-4. Home with static data, then the tile details.
+4. Home with static data, then the three panels.
 5. Run view: conversation parts one by one, then the dock, composer and workspace.
 6. Runs.
 7. Settings pages from section 11.
@@ -264,7 +286,7 @@ design/
   reference/
     state-glyphs.ts         path data and a React component for the nine states
     mock-helpers.css        the helper classes the mocks use (.btn, .card, .nav, …)
-    home.mock.html          Home, including the three tile details
+    home.mock.html          Home, in the earlier look
     runs.mock.html          Runs
     run.mock.html           Run view, all three workspace tabs
     sidebar.mock.html       Sidebar

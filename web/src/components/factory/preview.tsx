@@ -99,7 +99,7 @@ export function Preview({ ports, awake, run, onChange }: { ports: Port[]; awake:
               value={url}
               aria-label="Address"
               onFocus={(e) => e.currentTarget.select()}
-              className="mono h-8 min-w-0 flex-1 truncate rounded-full bg-muted px-3.5 text-muted-foreground outline-none"
+              className="mono h-8 min-w-0 flex-1 truncate rounded-md bg-muted px-3.5 text-muted-foreground outline-none"
             />
             <Segmented
               label="Frame"
@@ -166,7 +166,7 @@ function StartCommand({ run, port, service, services, onChange }: {
     )
   }
   return (
-    <div className="flex flex-col gap-2 rounded-lg bg-card px-3.5 py-2.5 text-sm">
+    <div className="flex flex-col gap-2 rounded-box bg-card px-3.5 py-2.5 text-sm">
       <div className="flex items-center gap-2">
         <span className="min-w-0 flex-1">
           {service ? (
@@ -207,7 +207,7 @@ function ServiceList({ run, services, onChange }: { run: Run; services: Service[
             />
           </li>
         ) : (
-          <li key={s.port} className="flex items-center gap-2 rounded-lg bg-card px-3.5 py-2 text-sm">
+          <li key={s.port} className="flex items-center gap-2 rounded-box bg-card px-3.5 py-2 text-sm">
             <span className="shrink-0 text-muted-foreground">Port <span className="tnum">{s.port}</span></span>
             <span className="mono min-w-0 flex-1 truncate" title={s.dir ? `${s.command} (in ${s.dir})` : s.command}>{s.command}</span>
             <Button variant="ghost" size="sm" onClick={() => setEditing(s.port)}><PencilSimpleIcon weight="bold" />Edit</Button>
@@ -233,7 +233,7 @@ function ServiceForm({ initial, onSave, onCancel, onRemove }: {
   }
   const save = () => command.trim() && run(() => onSave({ port: initial.port, command: command.trim(), dir: dir.trim() || undefined }))
   return (
-    <div className="flex flex-col gap-2 rounded-lg bg-card px-3.5 py-3 text-sm">
+    <div className="flex flex-col gap-2 rounded-box bg-card px-3.5 py-3 text-sm">
       <span className="font-medium">Start command for port <span className="tnum">{initial.port}</span></span>
       <Input
         autoFocus
@@ -272,7 +272,7 @@ function WakeOnVisit({ run, onChange }: { run: Run; onChange: () => void }) {
   const on = run.wakeOnVisit ?? hostDefault
   const set = (v: boolean | "default") => api.update(run.id, { wakeOnVisit: v }).then(onChange, (e) => toast.error(e.message))
   return (
-    <div className="flex flex-col gap-1.5 rounded-lg bg-card px-3.5 py-2.5 text-sm">
+    <div className="flex flex-col gap-1.5 rounded-box bg-card px-3.5 py-2.5 text-sm">
       <label className="flex items-center gap-3">
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="font-medium">Wake when someone opens the preview</span>

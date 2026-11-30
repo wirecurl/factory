@@ -45,6 +45,6 @@ The rest follows by itself:
 
 Hosts and server should run the same version. The host page shows each host's version.
 
-Pages of the interface that were open during the upgrade still run the previous interface. They notice on their next request: the icon at the bottom of the sidebar turns into a reload mark, and its popup offers **Reload**. The same popup shows which version runs.
+Pages of the interface that were open during the upgrade still run the previous interface. They notice on their next request: the version at the end of the status bar turns into "New version, reload", and its popup offers **Reload**. The same popup shows which version runs.
 
 Shipped profiles, skills, helpers and role texts that nobody changed take the new version's texts on the server's next start.

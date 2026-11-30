@@ -14,7 +14,6 @@ import { cn } from "@/lib/utils"
 
 import { ListCard, Page, PageHeader, Row, RowText, SectionLabel } from "./bits"
 import { clock } from "./format"
-import { BackToSettings } from "./settings-page"
 
 function copy(text: string, what: string) {
   navigator.clipboard.writeText(text).then(() => toast.success(`${what} copied.`), () => toast.error("Copying did not work; select it by hand."))
@@ -23,7 +22,7 @@ function copy(text: string, what: string) {
 function Code({ text, label }: { text: string; label: string }) {
   return (
     <div className="relative">
-      <pre className="mono overflow-auto rounded-lg border bg-card p-3 pr-12 text-xs leading-relaxed shadow-card">{text}</pre>
+      <pre className="mono overflow-auto rounded-box bg-card p-3 pr-12 text-xs leading-relaxed">{text}</pre>
       <Button variant="ghost" size="icon" aria-label={`Copy ${label}`} className="absolute top-1.5 right-1.5" onClick={() => copy(text, label)}>
         <CopyIcon weight="bold" />
       </Button>
@@ -58,7 +57,7 @@ export function IntegrationsPage() {
   const names = new Map((data?.hooks ?? []).map((h) => [h.id, h.name]))
   return (
     <Page>
-      <PageHeader back={<BackToSettings />} title="Integrations" sub="Other agents use Factory as a tool over MCP; webhooks tell other systems what runs do." />
+      <PageHeader title="Integrations" sub="Other agents use Factory as a tool over MCP; webhooks tell other systems what runs do." />
 
       <section className="flex flex-col gap-2.5">
         <SectionLabel className="px-1">MCP server</SectionLabel>
@@ -122,7 +121,7 @@ export function IntegrationsPage() {
             </form>
           </ListCard>
           {secret && (
-            <div className="flex flex-col gap-2 rounded-lg border bg-card p-4 shadow-card">
+            <div className="flex flex-col gap-2 rounded-box bg-card p-4">
               <span className="font-medium text-sm">Signing secret</span>
               <Code label="Secret" text={secret} />
               <p className="text-muted-foreground text-sm">

@@ -23,6 +23,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import type { AgentCommand, ConfigOption, ImageUpload } from "@/lib/api"
+import { matchCommands } from "@/lib/commands"
 import { prepareImage } from "@/lib/images"
 import { modeLabels } from "@/lib/states"
 import { cn } from "@/lib/utils"
@@ -56,12 +57,14 @@ export function choiceLabel(o: ConfigOption, value = o.currentValue): string {
   return name
 }
 
-// shownOptions are the options a picker's trigger names: model, effort and
-// mode always, any other only while it is set to something else than off or
-// default, as "Ultracode".
+// shownOptions are the options a picker's trigger names: model and mode
+// always, any other only while it is set to something that says more than
+// off or default. "Default effort" tells nobody anything; "High effort" and
+// "Ultracode" do.
 export function shownOptions(options: ConfigOption[]): ConfigOption[] {
+  const always = ["model", "mode"]
   return selectOptions(options).filter(
-    (o) => order.includes(o.category ?? "") || !["off", "default", "false", ""].includes(o.currentValue),
+    (o) => always.includes(o.category ?? "") || !["off", "default", "false", ""].includes(o.currentValue),
   )
 }
 
@@ -173,6 +176,8 @@ export interface ComposerProps {
   groupsFirst?: PickerGroup[]
   // home: more controls beside the profile pill, such as the repository
   extra?: ReactNode
+  // run: how full the agent's context is, shown beside the send button
+  context?: { used: number; size: number }
   onSubmit: (text: string, images: ImageUpload[]) => Promise<unknown>
   onStop?: () => void
   onConfig: (id: string, value: string) => void
@@ -227,6 +232,105 @@ function AddPictures({ disabled, variant }: { disabled?: boolean; variant: "home
   )
 }
 
+// ContextMeter says how full the agent's context is, all the time and not
+// only once it is nearly full: a small ring and the share in percent.
+function ContextMeter({ used, size }: { used: number; size: number }) {
+  if (size <= 0) return null
+  const p = Math.max(0, Math.min(100, Math.round((used / size) * 100)))
+  return (
+    <span
+      className={cn("hidden shrink-0 items-center gap-1.5 px-1 text-xs tnum sm:inline-flex", p >= 90 ? "text-foreground" : "text-muted-foreground")}
+      title={`The agent's context: ${used.toLocaleString()} of ${size.toLocaleString()} tokens`}
+    >
+      <svg viewBox="0 0 16 16" aria-hidden className="size-3.5 -rotate-90">
+        <circle cx="8" cy="8" r="6" fill="none" strokeWidth="2.5" className="stroke-accent" />
+        <circle cx="8" cy="8" r="6" fill="none" strokeWidth="2.5" stroke="currentColor" pathLength={100} strokeDasharray={`${p} 100`} />
+      </svg>
+      {p}% context
+    </span>
+  )
+}
+
+// CommandMenu lists the agent's slash commands above the composer: the name
+// and what it takes in mono, the description below it in one line, the
+// chosen one in full. Arrow keys move, Tab or Enter take one, Escape hides.
+function CommandMenu({
+  id,
+  commands,
+  current,
+  onHover,
+  onChoose,
+}: {
+  id: string
+  commands: AgentCommand[]
+  current: number
+  onHover: (i: number) => void
+  onChoose: (c: AgentCommand) => void
+}) {
+  const list = useRef<HTMLDivElement>(null)
+  // Browsers send a mouse move when the list scrolls under a resting pointer;
+  // only a pointer that really moved takes the choice from the keyboard.
+  const pointer = useRef("")
+  useEffect(() => {
+    list.current?.children[current]?.scrollIntoView({ block: "nearest" })
+  }, [current])
+
+  return (
+    <div className="absolute inset-x-0 bottom-full z-20 mb-2 flex max-h-[min(26rem,55vh)] flex-col overflow-hidden rounded-lg border bg-popover text-popover-foreground shadow-float">
+      <div ref={list} id={id} role="listbox" aria-label="Commands" className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5">
+        {commands.map((c, i) => {
+          const on = i === current
+          return (
+            <div
+              key={c.name}
+              id={`${id}-${i}`}
+              role="option"
+              aria-selected={on}
+              onMouseMove={(e) => {
+                const at = `${e.clientX},${e.clientY}`
+                if (at === pointer.current) return
+                pointer.current = at
+                if (!on) onHover(i)
+              }}
+              onMouseDown={(e) => {
+                e.preventDefault()
+                onChoose(c)
+              }}
+              className={cn("flex cursor-pointer flex-col gap-0.5 rounded-md px-3 py-2", on && "bg-accent text-accent-foreground")}
+            >
+              <span className="flex min-w-0 items-baseline gap-2">
+                <span className="mono shrink-0 whitespace-nowrap font-medium text-sm">/{c.name}</span>
+                {c.hint && <span className="mono truncate text-muted-foreground text-xs">{c.hint}</span>}
+              </span>
+              {c.description && (
+                <span className={cn("text-muted-foreground text-sm leading-snug", on ? "line-clamp-3" : "truncate")}>{c.description}</span>
+              )}
+            </div>
+          )
+        })}
+      </div>
+      <div className="hidden shrink-0 items-center gap-4 border-t px-4 py-2 text-muted-foreground text-xs sm:flex">
+        <span className="inline-flex items-center gap-1.5">
+          <Kbd>↑</Kbd>
+          <Kbd>↓</Kbd>
+          choose
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <Kbd>Tab</Kbd>
+          insert
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <Kbd>Esc</Kbd>
+          close
+        </span>
+        <span className="ml-auto tnum">
+          {commands.length} {commands.length === 1 ? "command" : "commands"}
+        </span>
+      </div>
+    </div>
+  )
+}
+
 function ComposerInner({
   variant,
   options,
@@ -239,13 +343,15 @@ function ComposerInner({
   groups,
   groupsFirst,
   extra,
+  context,
   onSubmit,
   onStop,
   onConfig,
 }: ComposerProps) {
   const { textInput, attachments } = usePromptInputController()
   const [sending, setSending] = useState(false)
-  const [pick, setPick] = useState(0)
+  // The chosen command, for the query it was chosen at; a new query starts at the top.
+  const [pick, setPick] = useState({ query: "", at: 0 })
   const box = useRef<HTMLDivElement>(null)
   const text = textInput.value
 
@@ -257,40 +363,31 @@ function ComposerInner({
     return () => window.removeEventListener("factory:new-run", focus)
   }, [variant])
 
-  // Slash commands are offered while the first word is being typed.
+  // Slash commands are offered while the first word is being typed. Escape
+  // hides them until the text changes.
   const slash = /^\/(\S*)$/.exec(text)
-  const matches = useMemo(() => {
-    if (!slash) return []
-    const q = slash[1].toLowerCase()
-    return commands.filter((c) => c.name.toLowerCase().includes(q)).slice(0, 8)
-  }, [slash?.[1], commands])
+  const query = slash?.[1]
+  const [dismissed, setDismissed] = useState<string | null>(null)
+  const matches = useMemo(() => (query === undefined ? [] : matchCommands(commands, query)), [query, commands])
+  const open = matches.length > 0 && dismissed !== text
+  const current = !open ? -1 : pick.query === query ? Math.min(pick.at, matches.length - 1) : 0
+  const pickAt = (at: number) => setPick({ query: query ?? "", at })
   const choose = (c: AgentCommand) => {
     textInput.setInput(`/${c.name} `)
-    setPick(0)
   }
-
   const canSend = !disabled && !sending && (text.trim() !== "" || attachments.files.length > 0)
   const home = variant === "home"
 
   return (
     <div className="relative" ref={box}>
-      {matches.length > 0 && (
-        <div className="absolute inset-x-0 bottom-full z-20 mb-2 overflow-hidden rounded-lg border bg-popover p-1.5 shadow-float">
-          {matches.map((c, i) => (
-            <button
-              key={c.name}
-              type="button"
-              onMouseDown={(e) => {
-                e.preventDefault()
-                choose(c)
-              }}
-              className={cn("flex w-full cursor-pointer items-baseline gap-3 rounded-full px-3 py-1.5 text-left", i === pick % matches.length && "bg-accent")}
-            >
-              <span className="mono">/{c.name}</span>
-              {c.description && <span className="truncate text-muted-foreground text-sm">{c.description}</span>}
-            </button>
-          ))}
-        </div>
+      {open && (
+        <CommandMenu
+          id={`commands-${variant}`}
+          commands={matches}
+          current={current}
+          onHover={pickAt}
+          onChoose={choose}
+        />
       )}
       <PromptInput
         accept="image/*"
@@ -300,8 +397,8 @@ function ComposerInner({
         maxFileSize={40 * 1024 * 1024}
         onError={(e) => toast.error(e.message)}
         className={cn(
-          "rounded-xl border bg-card",
-          home ? "px-3.5 pt-4.5 pb-3 pl-4.5 shadow-float" : "px-2.5 pt-3.5 pb-2.5 pl-4",
+          "rounded-box bg-card",
+          home ? "px-3 pt-4 pb-3 pl-4" : "px-2.5 pt-3 pb-2.5 pl-3.5",
         )}
         onSubmit={async ({ text, files }) => {
           const t = text.trim()
@@ -336,16 +433,21 @@ function ComposerInner({
               "w-full placeholder:text-muted-foreground",
               home ? "min-h-12 text-lg tracking-[-.01em]" : "text-md",
             )}
+            role={open ? "combobox" : undefined}
+            aria-expanded={open ? true : undefined}
+            aria-controls={open ? `commands-${variant}` : undefined}
+            aria-activedescendant={open ? `commands-${variant}-${current}` : undefined}
             onKeyDown={(e) => {
-              if (matches.length === 0) return
+              if (!open || e.nativeEvent.isComposing) return
               if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                 e.preventDefault()
-                setPick((p) => (p + (e.key === "ArrowDown" ? 1 : matches.length - 1)) % matches.length)
+                pickAt((current + (e.key === "ArrowDown" ? 1 : matches.length - 1)) % matches.length)
               } else if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
                 e.preventDefault()
-                choose(matches[pick % matches.length])
+                choose(matches[current])
               } else if (e.key === "Escape") {
-                textInput.setInput(text + " ")
+                e.preventDefault()
+                setDismissed(text)
               }
             }}
           />
@@ -391,12 +493,13 @@ function ComposerInner({
               </span>
             )}
             <span className="min-w-0 flex-1" />
+            {!home && context && <ContextMeter used={context.used} size={context.size} />}
             {busy && onStop && (
-              <Button type="button" variant="secondary" size="icon-lg" className="shrink-0" aria-label="Stop the agent" onClick={onStop}>
+              <Button type="button" variant="secondary" size="icon-lg" className="shrink-0 rounded-full" aria-label="Stop the agent" onClick={onStop}>
                 <StopIcon weight="fill" />
               </Button>
             )}
-            <Button type="submit" size="icon-lg" className="shrink-0" aria-label={home ? "Start run" : "Send"} disabled={!canSend}>
+            <Button type="submit" size="icon-lg" className="shrink-0 rounded-full" aria-label={home ? "Start run" : "Send"} disabled={!canSend}>
               <ArrowUpIcon weight="bold" />
             </Button>
           </div>

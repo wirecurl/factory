@@ -16,7 +16,6 @@ import { api, type Catalog, type Credential, type CredentialKind, type Credentia
 
 import { Empty, LabeledMeter, ListCard, Page, PageHeader, Segmented } from "./bits"
 import { ago, resetsAt, until, spendLine } from "./format"
-import { BackToSettings } from "./settings-page"
 
 // Usage is a subscription's use in its two windows, as the server reads it
 // from the rate limit headers of the provider's answers.
@@ -113,7 +112,6 @@ export function CredentialsPage() {
   return (
     <Page>
       <PageHeader
-        back={<BackToSettings />}
         title="Credentials"
         sub="Agents borrow these through the server. A sandbox only ever holds a placeholder; the server puts in the secret as a request leaves."
         action={<Button size="lg" onClick={() => setAdding(true)}>Connect credential</Button>}

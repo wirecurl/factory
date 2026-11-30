@@ -34,12 +34,12 @@ export function ContextDock({ run, owner, usage, commands, onDone }: {
     api.send(run, "/compact", owner).then(onDone, (e) => toast.error(e.message)).finally(() => setBusy(false))
   }
   return (
-    <div role="status" className="animate-rise rounded-xl border border-input bg-card shadow-float">
-      <div className="flex items-center gap-3 px-4.5 pt-4 text-sm">
+    <div role="status" className="animate-rise rounded-box bg-card">
+      <div className="flex items-center gap-3 px-4 pt-3.5 text-sm">
         <span className="flex-1 font-medium">The agent's context is {Math.round(share * 100)}% full</span>
         <span className="text-muted-foreground tnum">{tokens(usage.used)} of {tokens(usage.size)}</span>
       </div>
-      <div className="flex flex-col gap-3 px-4.5 pt-2.5 pb-4.5">
+      <div className="flex flex-col gap-3 px-4 pt-2 pb-4">
         <Meter value={share * 100} />
         <p className="text-muted-foreground text-sm">
           Each step of the agent reads all of it. Compacting replaces the conversation so far with a summary: later turns cost less and have room again, but details of earlier work are gone.

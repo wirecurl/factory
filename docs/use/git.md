@@ -42,15 +42,17 @@ When the first sandbox starts, it clones the repository into `/work` and checks 
 
 The agent is told about the repository in its instructions: which branch it is on, that it should commit as it goes, that `git push` publishes the branch, and that it should end with a summary of what it changed and how it checked it.
 
-## The Branch tab
+## The branch line
 
-A run in a repository has a **Branch** tab in its workspace:
+A run in a repository has a line under the tabs of its workspace, whatever the workspace shows:
 
-- the branch, its base, and how many commits it is ahead of the base
-- whether anything is uncommitted and whether the branch is on GitHub
+- the branch, its base, how many commits it is ahead of the base, whether anything is uncommitted and whether the branch is on GitHub
+- **Push**, and **Open pull request**
+
+A click on the line opens the branch's own view:
+
 - the commits on the branch; those not pushed yet are marked
 - the uncommitted files, with **Commit all** and a message, or **Ask the agent to commit**, which sends the agent a message to commit and push with messages of its own
-- **Push**, and **Open pull request**
 
 These steps run in the run's sandbox. If it is asleep, it wakes for them. While the agent is working on a turn, they wait, so that nothing is committed halfway.
 
@@ -62,7 +64,7 @@ If a pull request from the branch is open already, Factory takes it up instead o
 
 ## When the work state goes
 
-The work state of a run is removed after its retention time, or when you delete the run. What was pushed stays on GitHub. What was not is kept first: unpushed commits as a Git bundle, uncommitted changes, new files too, as a patch. The run's log notes it, and its Branch tab offers both for download. To get the work back in a clone of the repository:
+The work state of a run is removed after its retention time, or when you delete the run. What was pushed stays on GitHub. What was not is kept first: unpushed commits as a Git bundle, uncommitted changes, new files too, as a patch. The run's log notes it, and the branch's view offers both for download. To get the work back in a clone of the repository:
 
 ```sh
 git fetch <run>-work.bundle factory/<run>:factory/<run>

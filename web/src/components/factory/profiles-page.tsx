@@ -19,7 +19,7 @@ import { usePolled } from "@/hooks/use-run"
 import { api, type ConfigOption, type Credential, type LibraryView, type Profile, type Role } from "@/lib/api"
 import { modeLabels } from "@/lib/states"
 
-import { Empty, ListCard, Page, PageHeader, Segmented, SectionLabel } from "./bits"
+import { Empty, ListCard, Page, PageHeader, Segmented, SectionLabel, SaveBar } from "./bits"
 import { choiceLabel, selectOptions, shownOptions, triggerLabel } from "./composer"
 import { BackToSettings } from "./settings-page"
 
@@ -93,7 +93,6 @@ export function ProfilesPage() {
   return (
     <Page>
       <PageHeader
-        back={<BackToSettings />}
         title="Agent profiles"
         sub="What each role does, and which agent does it with which model, instructions, skills and rights. A run starts from a profile; what is picked in the composer goes on top."
         action={<Button size="lg" onClick={() => navigate("/settings/profiles/new/worker")}>New profile</Button>}
@@ -234,7 +233,7 @@ function Section({ title, sub, children }: { title: string; sub?: ReactNode; chi
         <SectionLabel>{title}</SectionLabel>
         {sub && <p className="text-muted-foreground text-sm">{sub}</p>}
       </div>
-      <div className="flex flex-col gap-3.5 rounded-lg border bg-card p-4 shadow-card">{children}</div>
+      <div className="flex flex-col gap-3.5 rounded-box bg-card p-4">{children}</div>
     </section>
   )
 }
@@ -249,6 +248,20 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 }
 
 const lines = (s: string) => s.split("\n").map((l) => l.trim()).filter(Boolean)
+
+// canon orders an object's keys, so that two profiles compare by what they
+// hold, not by the order their fields were set in.
+const canon = (v: unknown): unknown =>
+  Array.isArray(v)
+    ? v.map(canon)
+    : v && typeof v === "object"
+      ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon((v as Record<string, unknown>)[k])]))
+      : v
+
+// asSaved is a profile as saving would store it: lists that are absent are
+// empty.
+const asSaved = (x: Partial<Profile>) =>
+  JSON.stringify(canon({ ...x, allow: x.allow ?? [], deny: x.deny ?? [], skills: x.skills ?? [], helpers: x.helpers ?? [] }))
 
 // ProfilePage edits one profile, or makes a new one for a role.
 export function ProfilePage({ id, role }: { id?: string; role?: Role }) {
@@ -293,9 +306,13 @@ export function ProfilePage({ id, role }: { id?: string; role?: Role }) {
     setP({ ...p, [key]: on ? [...(p[key] ?? []), itemId] : (p[key] ?? []).filter((x) => x !== itemId) })
   const roleText = lib?.roles[p.role ?? "worker"]
 
+  const edited = { ...p, allow: lines(allow), deny: lines(deny) }
+  // A new profile is a change until it is created or given up.
+  const changed = !existing || asSaved(edited) !== asSaved(existing)
+  const discard = () => (existing ? setP(undefined) : navigate("/settings/profiles"))
   const save = () => {
     setBusy(true)
-    api.saveProfile({ ...p, allow: lines(allow), deny: lines(deny) }).then(
+    api.saveProfile(edited).then(
       (out) => {
         toast.success(`${out.name} saved. Runs get it with their next sandbox.`)
         navigate("/settings/profiles")
@@ -305,7 +322,19 @@ export function ProfilePage({ id, role }: { id?: string; role?: Role }) {
   }
 
   return (
-    <Page>
+    <Page
+      bar={
+        <SaveBar
+          changed={changed}
+          saving={busy}
+          disabled={!p.name?.trim()}
+          onSave={save}
+          onDiscard={discard}
+          note={existing ? "Unsaved changes" : p.name?.trim() ? `New ${p.role === "advisor" ? "advisor" : "profile"}` : "Give it a name to create it"}
+          label={existing ? "Save changes" : "Create"}
+        />
+      }
+    >
       <PageHeader
         back={<BackToSettings to="/settings/profiles" label="Agent profiles" />}
         title={p.id ? existing?.name : `New ${p.role === "advisor" ? "advisor" : "profile"}`}
@@ -317,14 +346,11 @@ export function ProfilePage({ id, role }: { id?: string; role?: Role }) {
             : "Applies to runs that start from it, from their next sandbox on."
         }
         action={
-          <div className="flex gap-2">
-            {existing?.builtin && existing.changed && (
-              <Button variant="ghost" size="lg" onClick={() => api.resetProfile(existing.id).then(() => { toast.success("Back to Factory's version"); navigate("/settings/profiles") }, (e) => toast.error(e.message))}>
-                Reset to Factory's version
-              </Button>
-            )}
-            <Button size="lg" onClick={save} disabled={busy || !p.name?.trim()}>Save</Button>
-          </div>
+          existing?.builtin && existing.changed && (
+            <Button variant="ghost" size="lg" onClick={() => api.resetProfile(existing.id).then(() => { toast.success("Back to Factory's version"); navigate("/settings/profiles") }, (e) => toast.error(e.message))}>
+              Reset to Factory's version
+            </Button>
+          )
         }
       />
 

@@ -1,10 +1,13 @@
-import { useMemo, useRef, useState } from "react"
+import { useMemo, useState } from "react"
+import { ArrowSquareOutIcon, CaretRightIcon } from "@phosphor-icons/react"
 
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import type { FileStat, RunDiff } from "@/lib/api"
+import { isGenerated } from "@/lib/generated"
 import { cn } from "@/lib/utils"
 
-import { DiffCount, Empty } from "./bits"
+import { Chip, DiffCount, Empty } from "./bits"
 import { DiffBlock, parsePatch, splitPatch } from "./diff"
 import { ago, splitPath } from "./format"
 
@@ -15,87 +18,129 @@ export const statusWord: Record<FileStat["status"], string> = {
   renamed: "renamed",
 }
 
-// summary is the one line above a file's diff. The agent does not describe
-// its changes per file yet, so it says what happened to the file.
-function summary(f: FileStat): string {
-  switch (f.status) {
-    case "added":
-      return "New file"
-    case "deleted":
-      return "Deleted"
-    case "renamed":
-      return `Renamed from ${f.oldPath}`
-    default:
-      return "Changed"
-  }
+// signature tells one state of a file's changes from the next, so a file
+// marked as viewed shows again once the agent changes it further.
+function signature(f: FileStat, patch?: string): string {
+  return `${f.status}:${f.additions}:${f.deletions}:${patch?.length ?? 0}`
 }
 
-// Changes shows everything the run changed since its first sandbox started:
-// the files as pill rows, then one diff per file.
-export function Changes({ diff, error, onOpen }: { diff?: RunDiff; error?: string; onOpen: (path: string) => void }) {
+// useViewed keeps which files of a run's changes a person has looked at, in
+// this browser. The run view is made anew for every run, so reading once is
+// enough.
+function useViewed(run: string) {
+  const key = `factory.viewed.${run}`
+  const [viewed, setViewed] = useState((): Record<string, string> => {
+    try {
+      const v = JSON.parse(localStorage.getItem(key) ?? "{}")
+      return v && typeof v === "object" ? v : {}
+    } catch {
+      return {}
+    }
+  })
+  const mark = (path: string, sig: string | undefined) => {
+    const next = { ...viewed }
+    if (sig) next[path] = sig
+    else delete next[path]
+    setViewed(next)
+    localStorage.setItem(key, JSON.stringify(next))
+  }
+  return { viewed, mark }
+}
+
+function FileChanges({ file, patch, open, viewed, onToggle, onViewed, onOpen }: {
+  file: FileStat
+  patch?: string
+  open: boolean
+  viewed: boolean
+  onToggle: () => void
+  onViewed: (on: boolean) => void
+  onOpen: () => void
+}) {
+  const { name, dir } = splitPath(file.path)
+  const lines = useMemo(() => (open && patch ? parsePatch(patch) : []), [open, patch])
+  const generated = isGenerated(file.path)
+  return (
+    <section className="border-b">
+      <header className="sticky top-0 z-1 flex h-8.5 items-center gap-1 bg-card pr-1.5 pl-1 text-sm">
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={open}
+          title={file.status === "renamed" && file.oldPath ? `Renamed from ${file.oldPath}` : file.path}
+          className="flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-2 text-left transition-colors duration-(--duration-quick) hover:bg-muted"
+        >
+          <CaretRightIcon weight="bold" className={cn("size-3 shrink-0 text-muted-foreground transition-transform duration-(--duration-base)", open && "rotate-90")} />
+          {/* The folder gives way before the name does. */}
+          <span className={cn("mono flex min-w-0", (viewed || generated) && "text-muted-foreground")}>
+            {dir && <span className="min-w-0 truncate text-muted-foreground">{dir}</span>}
+            <span className="shrink-0">{dir && <span className="text-muted-foreground">/</span>}{name}</span>
+          </span>
+          {file.status !== "modified" && <Chip>{statusWord[file.status]}</Chip>}
+          {generated && <span className="shrink-0 text-muted-foreground text-xs">generated</span>}
+        </button>
+        {file.binary ? <span className="shrink-0 text-muted-foreground text-xs">binary</span> : <DiffCount add={file.additions} del={file.deletions} className="shrink-0" />}
+        <label className="flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md pr-1 pl-2 text-muted-foreground text-xs hover:text-foreground">
+          <Checkbox checked={viewed} onCheckedChange={(on) => onViewed(!!on)} className="size-3.5" />
+          Viewed
+        </label>
+        <Button variant="ghost" size="icon-sm" aria-label={`Open ${name} in a tab`} title="Open in a tab" onClick={onOpen}>
+          <ArrowSquareOutIcon weight="bold" />
+        </Button>
+      </header>
+      {open && (
+        file.binary || !patch ? (
+          <p className="px-4 py-3 text-muted-foreground text-sm">{file.binary ? "Binary file, not shown" : "No text changes"}</p>
+        ) : (
+          // A new file is all additions: tinting every line says nothing.
+          <DiffBlock lines={lines} plain={file.status === "added"} className="rounded-none border-t" />
+        )
+      )}
+    </section>
+  )
+}
+
+// Changes shows everything the run changed since its first sandbox started,
+// one section per file. A section folds; lock files and generated code start
+// folded, and so does what was marked as viewed.
+export function Changes({ run, diff, error, onOpen }: { run: string; diff?: RunDiff; error?: string; onOpen: (path: string) => void }) {
   const parts = useMemo(() => splitPatch(diff?.patch ?? ""), [diff?.patch])
-  const [selected, setSelected] = useState<string>()
-  const refs = useRef(new Map<string, HTMLDivElement>())
+  const { viewed, mark } = useViewed(run)
+  // what a person folded or unfolded by hand, which beats the default
+  const [chosen, setChosen] = useState<Record<string, boolean>>({})
 
   if (error) return <Empty title="Changes are not available">{error}</Empty>
   if (!diff) return <Empty title="Loading changes" />
   if (diff.files.length === 0) return <Empty title="No changes yet">Files the agent changes show up here.</Empty>
 
+  const seen = diff.files.filter((f) => viewed[f.path] === signature(f, parts.get(f.path))).length
   return (
     <div className="flex flex-col">
-      <div className="flex flex-col gap-0.5 px-2 pb-2">
-        {diff.files.map((f) => {
-          const { name, dir } = splitPath(f.path)
-          return (
-            <button
-              key={f.path}
-              type="button"
-              onDoubleClick={() => onOpen(f.path)}
-              onClick={() => {
-                setSelected(f.path)
-                refs.current.get(f.path)?.scrollIntoView({ behavior: "smooth", block: "start" })
-              }}
-              className={cn(
-                "flex h-(--row-h-compact) w-full cursor-pointer items-center gap-2.5 rounded-full px-3 text-left transition-colors duration-(--duration-quick) hover:bg-sidebar-accent",
-                selected === f.path && "bg-sidebar-accent",
-              )}
-            >
-              <span className="font-medium">{name}</span>
-              <span className="min-w-0 flex-1 truncate text-muted-foreground text-sm">{dir}</span>
-              <span className="text-muted-foreground text-xs">{statusWord[f.status]}</span>
-              <span className="w-16 text-right">
-                {f.binary ? <span className="text-muted-foreground text-xs">binary</span> : <DiffCount add={f.additions} del={f.deletions} />}
-              </span>
-            </button>
-          )
-        })}
-      </div>
-      {diff.truncated && <p className="px-4 pb-2 text-muted-foreground text-sm">The diff is too large to show completely.</p>}
+      {diff.truncated && <p className="border-b px-4 py-2 text-muted-foreground text-sm">The diff is too large to show completely.</p>}
       {diff.files.map((f) => {
         const patch = parts.get(f.path)
+        const sig = signature(f, patch)
+        const isViewed = viewed[f.path] === sig
+        const open = chosen[f.path] ?? (!isViewed && !isGenerated(f.path) && !f.binary)
         return (
-          <div
+          <FileChanges
             key={f.path}
-            ref={(el) => {
-              if (el) refs.current.set(f.path, el)
-              else refs.current.delete(f.path)
+            file={f}
+            patch={patch}
+            open={open}
+            viewed={isViewed}
+            onToggle={() => setChosen((c) => ({ ...c, [f.path]: !open }))}
+            onViewed={(on) => {
+              mark(f.path, on ? sig : undefined)
+              setChosen((c) => ({ ...c, [f.path]: !on }))
             }}
-            className="scroll-mt-2 border-t"
-          >
-            <div className="flex items-center gap-2 pt-1.5 pr-2 pb-1 pl-4">
-              <span className="font-medium">{splitPath(f.path).name}</span>
-              <span className="min-w-0 flex-1 truncate text-muted-foreground text-sm">{summary(f)}</span>
-              <Button variant="ghost" size="sm" onClick={() => onOpen(f.path)}>Open in tab</Button>
-            </div>
-            {f.binary || !patch ? (
-              <p className="px-4 pb-3 text-muted-foreground text-sm">{f.binary ? "Binary file, not shown" : "No text changes"}</p>
-            ) : (
-              <DiffBlock lines={parsePatch(patch)} className="mx-3 mb-3" />
-            )}
-          </div>
+            onOpen={() => onOpen(f.path)}
+          />
         )
       })}
-      <p className="border-t px-4 py-3 text-center text-muted-foreground text-xs">Since the run started, {ago(diff.since)}</p>
+      <p className="px-4 py-3 text-muted-foreground text-xs">
+        Since the run started, {ago(diff.since)}
+        {seen > 0 && ` · ${seen} of ${diff.files.length} viewed`}
+      </p>
     </div>
   )
 }

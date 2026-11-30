@@ -1,7 +1,11 @@
 # Build the web interface, then the binary that embeds it. The web build
 # needs Node; without it, the binary serves only the API.
 
-.PHONY: all ui factory dist test docs clean
+.PHONY: all ui factory dist test test-ui docs clean
+
+# One after the other, also under "make -j": the binary embeds what the web
+# build wrote, so it must not be built beside it.
+.NOTPARALLEL:
 
 all: ui factory
 
@@ -23,6 +27,11 @@ dist:
 test:
 	go vet ./...
 	go test -race ./...
+
+# The tests of the web interface's own logic. They need Node 24 or newer,
+# which runs TypeScript as it is; nothing is installed for them.
+test-ui:
+	cd web && npm test
 
 # The documentation website, as static HTML in docs/.vitepress/dist.
 docs:

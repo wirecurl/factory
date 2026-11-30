@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Factory · machines · busy · 1434 · dark</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&amp;family=Fira+Sans:wght@400;500;600&amp;display=swap">
+<style>
+
+body{margin:0}
+sc-for,sc-if{display:contents}
+.th-dark{--bg:#0b0b0c;--panel:#111113;--raised:#18181b;--hover:#202024;--line:#26262a;--line2:#3b3b41;--fg:#f4f4f5;--fg2:#a8a8b0;--fg3:#8b8b94;--inv:#f4f4f5;--invfg:#0b0b0c;--add:#11261a;--addfg:#a6dbb7;--del:#2b1517;--delfg:#eba9a9}
+.th-light{--bg:#ffffff;--panel:#fafafa;--raised:#f4f4f5;--hover:#ececef;--line:#e4e4e7;--line2:#cdcdd4;--fg:#0a0a0b;--fg2:#4b4b55;--fg3:#66666f;--inv:#18181b;--invfg:#fafafa;--add:#e8f5ec;--addfg:#17592f;--del:#fbeaea;--delfg:#8c1f1f}
+.fx{font-family:'Fira Sans',system-ui,sans-serif;font-size:14px;line-height:1.45;color:var(--fg);background:var(--bg);box-sizing:border-box;overflow:hidden;display:flex}
+.fx *{box-sizing:border-box}
+.fx a{color:inherit;text-decoration:none}
+.fx button,.fx textarea{font:inherit;color:inherit}
+.fx textarea{border:0;outline:0;resize:none;background:transparent;width:100%;padding:0;display:block}
+.fx textarea::placeholder{color:var(--fg3)}
+.mono{font-family:'Fira Code',ui-monospace,monospace;font-size:12.5px}
+.mut{color:var(--fg2)}
+.dim{color:var(--fg3)}
+.h{font-weight:600}
+.lbl{font-size:11.5px;font-weight:500;letter-spacing:.05em;text-transform:uppercase;color:var(--fg3)}
+.tr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.cl2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.btn{height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--line2);background:transparent;font-size:13px;font-weight:500;cursor:pointer;white-space:nowrap;flex:none}
+.btn-p{background:var(--inv);color:var(--invfg) !important;border-color:var(--inv)}
+.btn-g{border-color:transparent;color:var(--fg2) !important}
+.chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border-radius:6px;border:1px solid var(--line2);background:transparent;font-size:12px;color:var(--fg2);white-space:nowrap;flex:none}
+.chip-i{background:var(--inv);color:var(--invfg) !important;border-color:var(--inv);font-weight:500}
+.card{border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.tool{display:flex;align-items:center;gap:10px;width:100%;min-height:34px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:transparent;text-align:left;font-size:13px;color:var(--fg2) !important;cursor:pointer}
+.ib{width:40px;height:40px;border-radius:10px;border:0;background:transparent;display:grid;place-items:center;color:var(--fg2) !important;cursor:pointer}
+.ib svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.th-dark{--bg0:#060607}
+.th-light{--bg0:#efeff1}
+.th-dark.lu{--bg:#121214;--panel:#18181b;--raised:#202024;--hover:#26262b;--line:#2a2a2f;--line2:#3f3f46}
+.th-light.lu{--panel:#f6f6f7;--raised:#f0f0f2}
+.lu{background:var(--bg0);padding:8px;gap:8px}
+.lu .btn{border-radius:999px;padding:0 14px}
+.lu .chip{border-radius:999px;padding:0 10px}
+.lu .card{border-radius:18px}
+.lu .tool{border-radius:14px}
+.lu .rb{border-radius:20px !important}
+.pane{background:var(--bg);border:1px solid var(--line);border-radius:20px;box-shadow:0 1px 2px rgba(0,0,0,.05),0 10px 30px rgba(0,0,0,.07);overflow:hidden;min-width:0;min-height:0}
+.sw{width:34px;height:20px;border-radius:10px;border:1px solid var(--line2);background:transparent;padding:0;position:relative;flex:none;cursor:pointer}
+.sw::after{content:'';position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:7px;background:var(--fg3)}
+.sw-on{background:var(--inv);border-color:var(--inv)}
+.sw-on::after{left:16px;background:var(--invfg)}
+.sg{height:100%;border-radius:2px;min-width:2px}
+.sg-work{background:var(--fg)}
+.sg-wait{background:repeating-linear-gradient(135deg,var(--fg) 0 3px,transparent 3px 6px);box-shadow:inset 0 0 0 1px var(--fg)}
+.sg-ready{box-shadow:inset 0 0 0 1px var(--fg2)}
+.sg-start{background:var(--fg3)}
+.sg-queue{border:1px dashed var(--fg2)}
+.sg-fail{background:var(--fg3)}
+.sg-ghost{border:1px dashed var(--line2)}
+.tl-t{font-size:12.5px;line-height:16px;white-space:nowrap}
+.sw{width:34px;height:20px;border-radius:10px;border:1px solid var(--line2);background:transparent;padding:0;position:relative;flex:none;cursor:pointer}
+.sw::after{content:'';position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:7px;background:var(--fg3)}
+.sw-on{background:var(--inv);border-color:var(--inv)}
+.sw-on::after{left:16px;background:var(--invfg)}
+.sg{height:100%;border-radius:2px;min-width:2px}
+.sg-work{background:var(--fg)}
+.sg-wait{background:repeating-linear-gradient(135deg,var(--fg) 0 3px,transparent 3px 6px);box-shadow:inset 0 0 0 1px var(--fg)}
+.sg-ready{box-shadow:inset 0 0 0 1px var(--fg2)}
+.sg-start{background:var(--fg3)}
+.sg-queue{border:1px dashed var(--fg2)}
+.sg-fail{background:var(--fg3)}
+.sg-ghost{border:1px dashed var(--line2)}
+.tl-t{font-size:12.5px;line-height:16px;white-space:nowrap}
+.sw{width:34px;height:20px;border-radius:10px;border:1px solid var(--line2);background:transparent;padding:0;position:relative;flex:none;cursor:pointer}
+.sw::after{content:'';position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:7px;background:var(--fg3)}
+.sw-on{background:var(--inv);border-color:var(--inv)}
+.sw-on::after{left:16px;background:var(--invfg)}
+.sg{height:100%;border-radius:2px;min-width:2px}
+.sg-work{background:var(--fg)}
+.sg-wait{background:repeating-linear-gradient(135deg,var(--fg) 0 3px,transparent 3px 6px);box-shadow:inset 0 0 0 1px var(--fg)}
+.sg-ready{box-shadow:inset 0 0 0 1px var(--fg2)}
+.sg-start{background:var(--fg3)}
+.sg-queue{border:1px dashed var(--fg2)}
+.sg-fail{background:var(--fg3)}
+.sg-ghost{border:1px dashed var(--line2)}
+.tl-t{font-size:12.5px;line-height:16px;white-space:nowrap}
+.fx{--track:var(--line)}
+.th-dark.e{--nav:#19191c;--nav2:#101012;--bg:#070708;--panel:#131316;--raised:#212125;--hover:#2b2b30;--line:transparent;--line2:#44444b;--fg3:#9a9aa3;--track:#303035}
+.th-light.e{--nav:#f6f6f8;--nav2:#ececf0;--bg:#e1e1e6;--panel:#ffffff;--raised:#d4d4da;--hover:#cacad1;--line:transparent;--line2:#bcbcc5;--fg3:#55555e;--track:#d6d6dc}
+.e .btn{border-radius:999px;padding:0 14px;border-color:transparent;background:var(--raised)}
+.e .btn-p{background:var(--inv)}
+.e .btn-g{background:transparent}
+.e .chip{border-radius:999px;padding:0 10px;border-color:transparent;background:var(--raised)}
+.e .chip-i{background:var(--inv)}
+.e .card{border:0;border-radius:18px}
+.e .tool{border-radius:12px;border-color:transparent;background:var(--panel)}
+.e .rb{border-radius:18px !important;border-color:transparent !important;background:var(--panel) !important}
+.e > aside:first-child nav a{border-radius:999px !important;padding:0 14px !important}
+.e > aside:nth-child(2) nav a{border-radius:14px !important}
+.e section[aria-label="Result"]{background:var(--panel);border-radius:18px;margin:0 12px 12px 0;overflow:hidden}
+.e aside[aria-label="Properties"],.e aside[aria-label="About this profile"]{border-radius:18px;margin:0 12px 12px 0}
+.ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.e .btn{display:inline-flex;align-items:center;gap:7px}
+.e .ibt{width:32px;height:32px;border-radius:10px;border:0;background:transparent;color:var(--fg2);display:grid;place-items:center;flex:none;cursor:pointer;padding:0}
+.e .ibt-f{background:var(--raised);color:var(--fg)}
+.e .ibt-p{background:var(--inv);color:var(--invfg);border-radius:16px}
+.e .ibt .ic{width:17px;height:17px}
+
+</style>
+</head>
+<body>
+
+<div class="fx th-dark e" style="width:100%;min-width:1434px;height:1480px">
+<aside style="width:200px;flex:none;border-right:1px solid var(--line);background:var(--nav);display:flex;flex-direction:column;min-height:0">
+<div style="display:flex;align-items:center;gap:10px;height:56px;padding:0 16px;flex:none"><span aria-hidden="true" style="width:22px;height:22px;border:2px solid var(--fg);border-radius:7px;flex:none"></span><span style="font-weight:600;font-size:15px">Factory</span><span class="dim tr" style="font-size:12.5px;flex:1">kestrel</span></div>
+<nav aria-label="Main" style="flex:1;min-height:0;padding:4px 8px;display:flex;flex-direction:column;gap:18px">
+<div style="display:flex;flex-direction:column;gap:1px">
+<div class="lbl" style="padding:6px 14px">Work</div>
+<a href="E-Overview.dc.html" style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;background:transparent;font-weight:400"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"></rect></svg><span class="tr" style="flex:1">Overview</span><span style="font-size:12.5px;font-weight:400;opacity:0.65"></span></a>
+<a href="E-Overview.dc.html" style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;background:transparent;font-weight:400"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2.5"></rect><path d="M7.5 9.5l3 2.5-3 2.5M13 15h3.5"></path></svg><span class="tr" style="flex:1">Runs</span><span style="font-size:12.5px;font-weight:400;opacity:0.65">15</span></a>
+<a href="E-Overview.dc.html" style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;background:transparent;font-weight:400"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="6" r="2"></circle><circle cx="7" cy="18" r="2"></circle><circle cx="17" cy="8" r="2"></circle><path d="M7 8v8M17 10v1a4 4 0 0 1-4 4H7"></path></svg><span class="tr" style="flex:1">Repositories</span><span style="font-size:12.5px;font-weight:400;opacity:0.65">3</span></a>
+</div>
+<div style="display:flex;flex-direction:column;gap:1px">
+<div class="lbl" style="padding:6px 14px">Agents</div>
+<a href="E-Overview.dc.html" style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;background:transparent;font-weight:400"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="8" width="14" height="11" rx="3"></rect><path d="M12 8V4.5M9.5 13v1.5M14.5 13v1.5"></path></svg><span class="tr" style="flex:1">Profiles</span><span style="font-size:12.5px;font-weight:400;opacity:0.65">4</span></a>
+<a href="E-Overview.dc.html" style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;background:transparent;font-weight:400"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.5A1.5 1.5 0 0 1 6.5 4H19v13H6.5A1.5 1.5 0 0 0 5 18.5z"></path><path d="M5 18.5A1.5 1.5 0 0 0 6.5 20H19"></path></svg><span class="tr" style="flex:1">Skills</span><span style="font-size:12.5px;font-weight:400;opacity:0.65">6</span></a>
+</div>
+<div style="display:flex;flex-direction:column;gap:1px">
+<div class="lbl" style="padding:6px 14px">Infrastructure</div>
+<a href="E-Overview.dc.html" style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;background:var(--hover);font-weight:600"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="6" rx="1.5"></rect><rect x="3.5" y="13.5" width="17" height="6" rx="1.5"></rect><path d="M7 7.5h.01M7 16.5h.01"></path></svg><span class="tr" style="flex:1">Machines</span><span style="font-size:12.5px;font-weight:400;opacity:0.65">3</span></a>
+<a href="E-Overview.dc.html" style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;background:transparent;font-weight:400"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l7.5 4.2v8.6L12 20.5l-7.5-4.2V7.7z"></path><path d="M4.5 7.7L12 12l7.5-4.3M12 12v8.5"></path></svg><span class="tr" style="flex:1">Sandbox image</span><span style="font-size:12.5px;font-weight:400;opacity:0.65"></span></a>
+<a href="E-Overview.dc.html" style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;background:transparent;font-weight:400"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"></circle><path d="M3.5 12h17M12 3.5c2.5 2.6 2.5 14.4 0 17M12 3.5c-2.5 2.6-2.5 14.4 0 17"></path></svg><span class="tr" style="flex:1">Network</span><span style="font-size:12.5px;font-weight:400;opacity:0.65">14</span></a>
+</div>
+<div style="display:flex;flex-direction:column;gap:1px">
+<div class="lbl" style="padding:6px 14px">Organization</div>
+<a href="E-Overview.dc.html" style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;background:transparent;font-weight:400"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="3.5"></circle><path d="M10.5 12.5L19 4M15.5 7.5l2.5 2.5"></path></svg><span class="tr" style="flex:1">Credentials</span><span style="font-size:12.5px;font-weight:400;opacity:0.65">3</span></a>
+<a href="E-Overview.dc.html" style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;background:transparent;font-weight:400"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3"></circle><path d="M3.5 19c.5-3.2 2.8-5 5.5-5s5 1.8 5.5 5M15.5 5.8a3 3 0 0 1 0 5.4M17.5 14.5c1.7.7 2.8 2.3 3 4.5"></path></svg><span class="tr" style="flex:1">Members</span><span style="font-size:12.5px;font-weight:400;opacity:0.65">3</span></a>
+<a href="E-Overview.dc.html" style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;background:transparent;font-weight:400"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19.5V11M12 19.5V4.5M19 19.5V14"></path></svg><span class="tr" style="flex:1">Usage</span><span style="font-size:12.5px;font-weight:400;opacity:0.65"></span></a>
+<a href="E-Overview.dc.html" style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;background:transparent;font-weight:400"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"></path><circle cx="16" cy="7" r="2"></circle><circle cx="8" cy="17" r="2"></circle></svg><span class="tr" style="flex:1">Settings</span><span style="font-size:12.5px;font-weight:400;opacity:0.65"></span></a>
+</div>
+</nav>
+<div style="border-top:1px solid var(--line);padding:14px 16px;flex:none"><div style="display:flex;align-items:center;gap:10px"><span aria-hidden="true" style="width:26px;height:26px;border-radius:13px;background:var(--raised);border:1px solid var(--line2);display:grid;place-items:center;font-size:12px;font-weight:600;flex:none">A</span><span class="tr" style="flex:1;font-size:13px">you@kestrel.dev</span><button class="ibt" aria-label="Account settings"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"></path><circle cx="16" cy="7" r="2"></circle><circle cx="8" cy="17" r="2"></circle></svg></button></div></div>
+</aside>
+<aside aria-label="Machines" style="width:312px;flex:none;border-right:1px solid var(--line);background:var(--nav2);display:flex;flex-direction:column;min-height:0">
+<div style="display:flex;align-items:center;gap:2px;height:52px;padding:0 10px 0 18px;flex:none"><span class="h" style="font-size:15px;flex:1">Machines</span><button class="ibt" aria-label="Filter"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16M7 12h10M10 17.5h4"></path></svg></button><button class="ibt" aria-label="Sort"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14M4 16l3 3 3-3M17 19V5M14 8l3-3 3 3"></path></svg></button></div>
+<div style="display:flex;align-items:center;gap:7px;padding:0 18px 10px;flex:none"><span aria-hidden="true" style="width:6px;height:6px;border-radius:3px;background:var(--fg)"></span><span class="mut tr" style="font-size:12.5px">Live · 9 of 12 slots</span></div>
+<nav aria-label="Machines" style="flex:1;min-height:0;overflow:hidden;padding:0 8px;display:flex;flex-direction:column;gap:10px">
+
+<div style="display:flex;flex-direction:column;gap:1px">
+<div style="display:flex;align-items:baseline;gap:8px;padding:6px 10px"><span class="lbl">Fleet</span><span class="dim" style="font-size:12px">3</span><span class="dim tr" style="font-size:12px;margin-left:auto"></span></div>
+
+<a href="E-Run.dc.html" style="display:flex;gap:10px;align-items:flex-start;border-radius:10px;background:var(--hover);padding:7px 10px">
+<span aria-hidden="true" class="mut" style="flex:none;text-align:center;font-size:12px;line-height:20px;min-width:0"></span>
+<span style="display:flex;flex-direction:column;min-width:0;flex:1"><span class="tr" style="font-weight:600">All machines</span><span class="tr dim" style="font-size:12.5px">3 machines · 9 of 12 slots</span></span>
+<span class="dim" style="font-size:12px;flex:none;line-height:20px"></span>
+</a>
+
+<a href="E-Run.dc.html" style="display:flex;gap:10px;align-items:flex-start;border-radius:10px;background:transparent;padding:7px 10px">
+<span aria-hidden="true" class="mut" style="flex:none;text-align:center;font-size:12px;line-height:20px;min-width:0"></span>
+<span style="display:flex;flex-direction:column;min-width:0;flex:1"><span class="tr" style="font-weight:500">fsn1-01</span><span class="tr dim" style="font-size:12.5px">CPU 62% · RAM 71%</span></span>
+<span class="dim" style="font-size:12px;flex:none;line-height:20px">3/4</span>
+</a>
+
+<a href="E-Run.dc.html" style="display:flex;gap:10px;align-items:flex-start;border-radius:10px;background:transparent;padding:7px 10px">
+<span aria-hidden="true" class="mut" style="flex:none;text-align:center;font-size:12px;line-height:20px;min-width:0"></span>
+<span style="display:flex;flex-direction:column;min-width:0;flex:1"><span class="tr" style="font-weight:500">fsn1-02</span><span class="tr dim" style="font-size:12.5px">CPU 81% · RAM 77% · 1 queued</span></span>
+<span class="dim" style="font-size:12px;flex:none;line-height:20px">4/4</span>
+</a>
+
+<a href="E-Run.dc.html" style="display:flex;gap:10px;align-items:flex-start;border-radius:10px;background:transparent;padding:7px 10px">
+<span aria-hidden="true" class="mut" style="flex:none;text-align:center;font-size:12px;line-height:20px;min-width:0"></span>
+<span style="display:flex;flex-direction:column;min-width:0;flex:1"><span class="tr" style="font-weight:500">hel1-01</span><span class="tr dim" style="font-size:12.5px">CPU 24% · RAM 38%</span></span>
+<span class="dim" style="font-size:12px;flex:none;line-height:20px">2/4</span>
+</a>
+
+</div>
+
+<div style="display:flex;flex-direction:column;gap:1px">
+<div style="display:flex;align-items:baseline;gap:8px;padding:6px 10px"><span class="lbl">Scheduling</span><span class="dim" style="font-size:12px"></span><span class="dim tr" style="font-size:12px;margin-left:auto"></span></div>
+
+<a href="E-Run.dc.html" style="display:flex;gap:10px;align-items:flex-start;border-radius:10px;background:transparent;padding:7px 10px">
+<span aria-hidden="true" class="mut" style="flex:none;text-align:center;font-size:12px;line-height:20px;min-width:0"></span>
+<span style="display:flex;flex-direction:column;min-width:0;flex:1"><span class="tr" style="font-weight:500">Queue</span><span class="tr dim" style="font-size:12.5px">Backfill missing invoice numbers waits for fsn1-02</span></span>
+<span class="dim" style="font-size:12px;flex:none;line-height:20px">1</span>
+</a>
+
+<a href="E-Run.dc.html" style="display:flex;gap:10px;align-items:flex-start;border-radius:10px;background:transparent;padding:7px 10px">
+<span aria-hidden="true" class="mut" style="flex:none;text-align:center;font-size:12px;line-height:20px;min-width:0"></span>
+<span style="display:flex;flex-direction:column;min-width:0;flex:1"><span class="tr" style="font-weight:500">Placement and limits</span><span class="tr dim" style="font-size:12.5px">4 slots per machine · sleep after 30 min</span></span>
+<span class="dim" style="font-size:12px;flex:none;line-height:20px"></span>
+</a>
+
+<a href="E-Run.dc.html" style="display:flex;gap:10px;align-items:flex-start;border-radius:10px;background:transparent;padding:7px 10px">
+<span aria-hidden="true" class="mut" style="flex:none;text-align:center;font-size:12px;line-height:20px;min-width:0"></span>
+<span style="display:flex;flex-direction:column;min-width:0;flex:1"><span class="tr" style="font-weight:500">Sandbox image</span><span class="tr dim" style="font-size:12.5px">factory/sandbox:2026.11 · 4.1 GB</span></span>
+<span class="dim" style="font-size:12px;flex:none;line-height:20px"></span>
+</a>
+
+</div>
+
+</nav>
+
+</aside>
+<div style="flex:1;min-width:0;display:flex;flex-direction:column">
+<div style="display:flex;align-items:center;gap:4px;height:52px;padding:0 16px 0 12px;flex:none">
+<button class="ibt" aria-label="Toggle sidebars"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"></rect><path d="M9.5 4.5v15"></path></svg></button><button class="ibt" aria-label="Back"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg></button><button class="ibt" aria-label="Forward"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+<span class="mut tr" style="font-size:13px;margin-left:8px">kestrel / Machines</span>
+<span style="flex:1"></span>
+<button class="ibt" aria-label="Search, Command K"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="M16 16l4.5 4.5"></path></svg></button>
+<button class="ibt" aria-label="2 runs need you" style="position:relative"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 16.5v-5a5.5 5.5 0 0 1 11 0v5l1.5 2h-14zM10 20.5h4"></path></svg><span aria-hidden="true" style="position:absolute;top:6px;right:7px;width:6px;height:6px;border-radius:3px;background:var(--fg)"></span></button>
+<button class="ibt ibt-p" aria-label="New run" style="margin-left:6px"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5H6.5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V12"></path><path d="M17.8 3.9a1.6 1.6 0 0 1 2.3 2.3L12 14.3l-3 .7.7-3z"></path></svg></button>
+</div>
+<main style="flex:1;min-height:0;overflow:hidden;padding:28px 32px;display:flex;flex-direction:column;gap:28px">
+<div style="display:flex;align-items:flex-end;gap:16px"><div style="display:flex;flex-direction:column;gap:4px;flex:1;min-width:0"><h1 style="margin:0;font-size:24px;font-weight:600;letter-spacing:-0.01em">Machines</h1><span class="mut">Servers that run sandboxes. Each run gets its own sandbox on one machine. 9 of 12 slots are in use and 1 run is queued.</span></div><button class="ibt ibt-f" aria-label="Placement rules"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"></path><circle cx="16" cy="7" r="2"></circle><circle cx="8" cy="17" r="2"></circle></svg></button><button class="ibt ibt-p" aria-label="Add machine"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></button></div>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px">
+
+<div class="card" style="padding:18px;display:flex;flex-direction:column;gap:16px;min-width:0">
+<div style="display:flex;align-items:center;gap:10px"><span class="mut" style="width:32px;height:32px;border-radius:10px;background:var(--raised);display:grid;place-items:center;flex:none"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="6" rx="1.5"></rect><rect x="3.5" y="13.5" width="17" height="6" rx="1.5"></rect><path d="M7 7.5h.01M7 16.5h.01"></path></svg></span><span class="mono h" style="font-size:15px;color:var(--fg)">fsn1-01</span><span class="chip">Online</span><span style="flex:1"></span><button class="ibt" aria-label="Machine actions"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"></path></svg></button></div>
+<span class="dim tr" style="font-size:12.5px;margin-top:-10px">16 cores · 64 GB RAM · 512 GB NVMe · Falkenstein</span>
+<div style="display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;align-items:center;gap:12px"><span class="mut" style="width:40px;font-size:12.5px;flex:none">CPU</span><div style="flex:1;height:4px;border-radius:2px;background:var(--track)"><div style="height:4px;border-radius:2px;background:var(--fg);width:62%"></div></div><span class="mono" style="width:108px;text-align:right;flex:none;color:var(--fg);white-space:nowrap">62%</span></div><div style="display:flex;align-items:center;gap:12px"><span class="mut" style="width:40px;font-size:12.5px;flex:none">RAM</span><div style="flex:1;height:4px;border-radius:2px;background:var(--track)"><div style="height:4px;border-radius:2px;background:var(--fg);width:71%"></div></div><span class="mono" style="width:108px;text-align:right;flex:none;color:var(--fg);white-space:nowrap">45 of 64 GB</span></div><div style="display:flex;align-items:center;gap:12px"><span class="mut" style="width:40px;font-size:12.5px;flex:none">Disk</span><div style="flex:1;height:4px;border-radius:2px;background:var(--track)"><div style="height:4px;border-radius:2px;background:var(--fg);width:58%"></div></div><span class="mono" style="width:108px;text-align:right;flex:none;color:var(--fg);white-space:nowrap">297 of 512 GB</span></div>
+</div>
+<div style="display:flex;flex-direction:column;border-top:1px solid var(--line);padding-top:12px;gap:2px">
+<div style="display:flex;align-items:center;gap:10px;padding-bottom:6px"><span class="h" style="flex:1">Sandboxes</span><span style="display:flex;gap:3px"><span style="width:10px;height:10px;border-radius:2px;background:var(--fg)"></span><span style="width:10px;height:10px;border-radius:2px;background:var(--fg)"></span><span style="width:10px;height:10px;border-radius:2px;background:var(--fg)"></span><span style="width:10px;height:10px;border-radius:2px;border:1px solid var(--line2)"></span></span><span class="dim" style="font-size:12.5px">3 of 4 slots</span></div>
+<a href="E-Run.dc.html" style="display:flex;align-items:center;gap:10px;height:34px"><span aria-hidden="true" class="mut" style="width:14px;text-align:center;font-size:12px;flex:none">◆</span><span class="tr" style="flex:1">Migrate checkout to Stripe Payment Element</span><span class="dim" style="font-size:12.5px;flex:none">Needs you</span></a><a href="E-Run.dc.html" style="display:flex;align-items:center;gap:10px;height:34px"><span aria-hidden="true" class="mut" style="width:14px;text-align:center;font-size:12px;flex:none">●</span><span class="tr" style="flex:1">Add rate limiting to the public API</span><span class="dim" style="font-size:12.5px;flex:none">Working</span></a><a href="E-Run.dc.html" style="display:flex;align-items:center;gap:10px;height:34px"><span aria-hidden="true" class="mut" style="width:14px;text-align:center;font-size:12px;flex:none">✓</span><span class="tr" style="flex:1">Replace moment.js with date-fns</span><span class="dim" style="font-size:12.5px;flex:none">Ready</span></a>
+<span class="dim" style="font-size:12.5px;padding-top:6px">1 sandbox asleep here · 0.6 GB kept</span>
+</div>
+<span class="dim" style="font-size:12.5px;border-top:1px solid var(--line);padding-top:12px">Agent v0.9.2 · last seen 4 s ago</span>
+</div>
+
+<div class="card" style="padding:18px;display:flex;flex-direction:column;gap:16px;min-width:0">
+<div style="display:flex;align-items:center;gap:10px"><span class="mut" style="width:32px;height:32px;border-radius:10px;background:var(--raised);display:grid;place-items:center;flex:none"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="6" rx="1.5"></rect><rect x="3.5" y="13.5" width="17" height="6" rx="1.5"></rect><path d="M7 7.5h.01M7 16.5h.01"></path></svg></span><span class="mono h" style="font-size:15px;color:var(--fg)">fsn1-02</span><span class="chip">Online</span><span style="flex:1"></span><button class="ibt" aria-label="Machine actions"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"></path></svg></button></div>
+<span class="dim tr" style="font-size:12.5px;margin-top:-10px">16 cores · 64 GB RAM · 512 GB NVMe · Falkenstein</span>
+<div style="display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;align-items:center;gap:12px"><span class="mut" style="width:40px;font-size:12.5px;flex:none">CPU</span><div style="flex:1;height:4px;border-radius:2px;background:var(--track)"><div style="height:4px;border-radius:2px;background:var(--fg);width:81%"></div></div><span class="mono" style="width:108px;text-align:right;flex:none;color:var(--fg);white-space:nowrap">81%</span></div><div style="display:flex;align-items:center;gap:12px"><span class="mut" style="width:40px;font-size:12.5px;flex:none">RAM</span><div style="flex:1;height:4px;border-radius:2px;background:var(--track)"><div style="height:4px;border-radius:2px;background:var(--fg);width:77%"></div></div><span class="mono" style="width:108px;text-align:right;flex:none;color:var(--fg);white-space:nowrap">49 of 64 GB</span></div><div style="display:flex;align-items:center;gap:12px"><span class="mut" style="width:40px;font-size:12.5px;flex:none">Disk</span><div style="flex:1;height:4px;border-radius:2px;background:var(--track)"><div style="height:4px;border-radius:2px;background:var(--fg);width:64%"></div></div><span class="mono" style="width:108px;text-align:right;flex:none;color:var(--fg);white-space:nowrap">328 of 512 GB</span></div>
+</div>
+<div style="display:flex;flex-direction:column;border-top:1px solid var(--line);padding-top:12px;gap:2px">
+<div style="display:flex;align-items:center;gap:10px;padding-bottom:6px"><span class="h" style="flex:1">Sandboxes</span><span style="display:flex;gap:3px"><span style="width:10px;height:10px;border-radius:2px;background:var(--fg)"></span><span style="width:10px;height:10px;border-radius:2px;background:var(--fg)"></span><span style="width:10px;height:10px;border-radius:2px;background:var(--fg)"></span><span style="width:10px;height:10px;border-radius:2px;background:var(--fg)"></span></span><span class="dim" style="font-size:12.5px">4 of 4 slots</span></div>
+<a href="E-Run.dc.html" style="display:flex;align-items:center;gap:10px;height:34px"><span aria-hidden="true" class="mut" style="width:14px;text-align:center;font-size:12px;flex:none">◆</span><span class="tr" style="flex:1">Fix flaky invoice PDF test</span><span class="dim" style="font-size:12.5px;flex:none">Needs you</span></a><a href="E-Run.dc.html" style="display:flex;align-items:center;gap:10px;height:34px"><span aria-hidden="true" class="mut" style="width:14px;text-align:center;font-size:12px;flex:none">●</span><span class="tr" style="flex:1">Upgrade to React 19 and fix type errors</span><span class="dim" style="font-size:12.5px;flex:none">Working</span></a><a href="E-Run.dc.html" style="display:flex;align-items:center;gap:10px;height:34px"><span aria-hidden="true" class="mut" style="width:14px;text-align:center;font-size:12px;flex:none">◔</span><span class="tr" style="flex:1">Dark mode for the admin dashboard</span><span class="dim" style="font-size:12.5px;flex:none">Starting</span></a><a href="E-Run.dc.html" style="display:flex;align-items:center;gap:10px;height:34px"><span aria-hidden="true" class="mut" style="width:14px;text-align:center;font-size:12px;flex:none">✓</span><span class="tr" style="flex:1">Add OpenTelemetry tracing to the worker</span><span class="dim" style="font-size:12.5px;flex:none">Ready</span></a>
+<span class="dim" style="font-size:12.5px;padding-top:6px">1 sandbox asleep here · 0.3 GB kept</span>
+</div>
+<span class="dim" style="font-size:12.5px;border-top:1px solid var(--line);padding-top:12px">Agent v0.9.2 · last seen 2 s ago</span>
+</div>
+
+<div class="card" style="padding:18px;display:flex;flex-direction:column;gap:16px;min-width:0">
+<div style="display:flex;align-items:center;gap:10px"><span class="mut" style="width:32px;height:32px;border-radius:10px;background:var(--raised);display:grid;place-items:center;flex:none"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="6" rx="1.5"></rect><rect x="3.5" y="13.5" width="17" height="6" rx="1.5"></rect><path d="M7 7.5h.01M7 16.5h.01"></path></svg></span><span class="mono h" style="font-size:15px;color:var(--fg)">hel1-01</span><span class="chip">Online</span><span style="flex:1"></span><button class="ibt" aria-label="Machine actions"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"></path></svg></button></div>
+<span class="dim tr" style="font-size:12.5px;margin-top:-10px">8 cores · 32 GB RAM · 240 GB NVMe · Helsinki</span>
+<div style="display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;align-items:center;gap:12px"><span class="mut" style="width:40px;font-size:12.5px;flex:none">CPU</span><div style="flex:1;height:4px;border-radius:2px;background:var(--track)"><div style="height:4px;border-radius:2px;background:var(--fg);width:24%"></div></div><span class="mono" style="width:108px;text-align:right;flex:none;color:var(--fg);white-space:nowrap">24%</span></div><div style="display:flex;align-items:center;gap:12px"><span class="mut" style="width:40px;font-size:12.5px;flex:none">RAM</span><div style="flex:1;height:4px;border-radius:2px;background:var(--track)"><div style="height:4px;border-radius:2px;background:var(--fg);width:38%"></div></div><span class="mono" style="width:108px;text-align:right;flex:none;color:var(--fg);white-space:nowrap">12 of 32 GB</span></div><div style="display:flex;align-items:center;gap:12px"><span class="mut" style="width:40px;font-size:12.5px;flex:none">Disk</span><div style="flex:1;height:4px;border-radius:2px;background:var(--track)"><div style="height:4px;border-radius:2px;background:var(--fg);width:91%"></div></div><span class="mono" style="width:108px;text-align:right;flex:none;color:var(--fg);white-space:nowrap">218 of 240 GB</span></div>
+</div>
+<div style="display:flex;flex-direction:column;border-top:1px solid var(--line);padding-top:12px;gap:2px">
+<div style="display:flex;align-items:center;gap:10px;padding-bottom:6px"><span class="h" style="flex:1">Sandboxes</span><span style="display:flex;gap:3px"><span style="width:10px;height:10px;border-radius:2px;background:var(--fg)"></span><span style="width:10px;height:10px;border-radius:2px;background:var(--fg)"></span><span style="width:10px;height:10px;border-radius:2px;border:1px solid var(--line2)"></span><span style="width:10px;height:10px;border-radius:2px;border:1px solid var(--line2)"></span></span><span class="dim" style="font-size:12.5px">2 of 4 slots</span></div>
+<a href="E-Run.dc.html" style="display:flex;align-items:center;gap:10px;height:34px"><span aria-hidden="true" class="mut" style="width:14px;text-align:center;font-size:12px;flex:none">●</span><span class="tr" style="flex:1">Write a runbook for Postgres failover</span><span class="dim" style="font-size:12.5px;flex:none">Working</span></a><a href="E-Run.dc.html" style="display:flex;align-items:center;gap:10px;height:34px"><span aria-hidden="true" class="mut" style="width:14px;text-align:center;font-size:12px;flex:none">✓</span><span class="tr" style="flex:1">Explain the retry logic in the webhook consumer</span><span class="dim" style="font-size:12.5px;flex:none">Ready</span></a>
+<span class="dim" style="font-size:12.5px;padding-top:6px">No sandboxes asleep here</span>
+</div>
+<span class="dim" style="font-size:12.5px;border-top:1px solid var(--line);padding-top:12px">Agent v0.9.1 · update available · last seen 6 s ago</span>
+</div>
+
+</div>
+<div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap">
+<div class="card" style="flex:1 1 420px;min-width:0;overflow:hidden">
+<div style="display:flex;justify-content:space-between;align-items:baseline;padding:14px 16px"><span class="h" style="display:flex;align-items:center;gap:8px"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"></path><circle cx="16" cy="7" r="2"></circle><circle cx="8" cy="17" r="2"></circle></svg>Placement and limits</span><span class="dim" style="font-size:12.5px">applies to every machine</span></div>
+<div style="display:flex;align-items:center;gap:12px;min-height:48px;padding:6px 16px;border-top:1px solid var(--line)"><span style="flex:1;min-width:0;display:flex;flex-direction:column"><span style="font-weight:500">Slots per machine</span><span class="dim" style="font-size:12.5px">How many sandboxes may be awake at once</span></span><button class="btn">4 ▾</button></div><div style="display:flex;align-items:center;gap:12px;min-height:48px;padding:6px 16px;border-top:1px solid var(--line)"><span style="flex:1;min-width:0;display:flex;flex-direction:column"><span style="font-weight:500">Sandbox size</span><span class="dim" style="font-size:12.5px">CPU and memory limit for one sandbox</span></span><button class="btn">4 cores · 8 GB ▾</button></div><div style="display:flex;align-items:center;gap:12px;min-height:48px;padding:6px 16px;border-top:1px solid var(--line)"><span style="flex:1;min-width:0;display:flex;flex-direction:column"><span style="font-weight:500">Placement</span><span class="dim" style="font-size:12.5px">Where a new run starts</span></span><button class="btn">Prefer warm repository cache ▾</button></div><div style="display:flex;align-items:center;gap:12px;min-height:48px;padding:6px 16px;border-top:1px solid var(--line)"><span style="flex:1;min-width:0;display:flex;flex-direction:column"><span style="font-weight:500">Sleep when idle</span><span class="dim" style="font-size:12.5px">Stops the sandbox and keeps the work</span></span><button class="btn">After 30 min ▾</button></div><div style="display:flex;align-items:center;gap:12px;min-height:48px;padding:6px 16px;border-top:1px solid var(--line)"><span style="flex:1;min-width:0;display:flex;flex-direction:column"><span style="font-weight:500">Sandbox image</span><span class="dim" style="font-size:12.5px">Pulled on every machine</span></span><button class="btn">factory/sandbox:2026.11 ▾</button></div>
+</div>
+<div style="flex:1 1 420px;min-width:0;display:flex;flex-direction:column;gap:16px">
+<div class="card" style="overflow:hidden">
+<div style="display:flex;justify-content:space-between;align-items:baseline;padding:14px 16px"><span class="h" style="display:flex;align-items:center;gap:8px"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 7.5V12l3 2"></path></svg>Queue</span><span class="dim" style="font-size:12.5px">1 run waiting</span></div>
+<a href="E-Run.dc.html" style="display:flex;align-items:center;gap:12px;height:50px;padding:0 16px;border-top:1px solid var(--line)"><span aria-hidden="true" class="mut" style="width:16px;text-align:center;flex:none">◌</span><span style="flex:1;min-width:0;display:flex;flex-direction:column"><span class="tr" style="font-weight:500">Backfill missing invoice numbers</span><span class="tr dim" style="font-size:12.5px">Second in line for a slot on fsn1-02</span></span><button class="btn">Move to hel1-01</button></a>
+</div>
+<div class="card" style="padding:16px;display:flex;flex-direction:column;gap:10px">
+<span class="h" style="display:flex;align-items:center;gap:8px"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Add a machine</span>
+<span class="mut" style="font-size:13.5px;line-height:1.5">Run this on any Linux server with Docker. It installs the Factory agent and registers the machine here.</span>
+<div class="mono" style="background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;color:var(--fg);overflow:hidden;white-space:nowrap;text-overflow:ellipsis">curl -fsSL https://factory.kestrel.dev/install-agent.sh | sh -s -- --token fct_••••••••</div>
+<div style="display:flex;gap:8px"><button class="btn"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2"></rect><path d="M15.5 8.5v-2a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"></path></svg>Copy command</button><button class="btn btn-g">New token</button></div>
+</div>
+</div>
+</div>
+</main>
+<div class="mono" style="display:flex;align-items:center;gap:20px;height:28px;padding:0 16px;background:var(--nav2);font-size:11.5px;color:var(--fg3);flex:none;white-space:nowrap;overflow:hidden"><span style="display:flex;align-items:center;gap:7px"><span aria-hidden="true" style="width:6px;height:6px;border-radius:3px;background:var(--fg2)"></span>Connected to factory.kestrel.dev</span><span>3 machines · 9 of 12 slots</span><span>5 h 64% · week 41%</span><span style="flex:1"></span><span>1 run queued for fsn1-02</span><span>v0.9.2</span></div>
+</div>
+</div>
+
+</body>
+</html>

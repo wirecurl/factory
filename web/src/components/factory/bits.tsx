@@ -1,22 +1,25 @@
 // Small building blocks every screen shares. They carry the rules of
-// design/DESIGN.md so that screens stay plain layout: list rows are 56px with
-// hairlines, meters are grey and turn ink from 90%, section labels are 13px
-// medium and muted.
+// the design so that screens stay plain layout: boxes are borderless fills on
+// the content ground, list rows are 46px, meters are grey and turn ink from
+// 90%, section labels are 13px medium and muted.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react"
 import { Link } from "wouter"
 
-import { columns, useLayout } from "@/hooks/use-layout"
+import { Button } from "@/components/ui/button"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { columns } from "@/hooks/use-layout"
 import { cn } from "@/lib/utils"
 
 export function SectionLabel({ className, ...props }: ComponentProps<"h2">) {
   return <h2 className={cn("font-medium text-muted-foreground text-sm", className)} {...props} />
 }
 
-// Count is the small filled pill that counts what needs the user.
+// Count is the number beside a label that counts what needs the user: a
+// plain figure in full ink, no badge around it.
 export function Count({ n, className }: { n: number; className?: string }) {
   return (
-    <span key={n} className={cn("inline-flex h-4.5 animate-pop items-center rounded-full bg-signal px-1.75 font-semibold text-[11px] text-signal-foreground leading-none tnum", className)}>
+    <span key={n} className={cn("inline-block animate-pop font-semibold text-signal-text tnum", className)}>
       {n}
     </span>
   )
@@ -27,6 +30,25 @@ export function Kbd({ children, className }: { children: ReactNode; className?: 
     <kbd className={cn("inline-flex h-5 min-w-5 items-center justify-center rounded-[6px] px-1.25 font-medium font-sans text-[11px] leading-none opacity-60 shadow-[inset_0_0_0_1px_currentColor]", className)}>
       {children}
     </kbd>
+  )
+}
+
+// IconButton is an action without words: 32px, with a tooltip that names it
+// and its shortcut. Actions are icon buttons; text stays on the one primary
+// action of a page.
+export function IconButton({ label, keys, className, children, ...props }: ComponentProps<typeof Button> & { label: string; keys?: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button variant="ghost" size="icon" aria-label={label} className={cn("rounded-[10px]", className)} {...props}>
+          {children}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent sideOffset={6}>
+        {label}
+        {keys && <kbd data-slot="kbd" className="font-sans opacity-70">{keys}</kbd>}
+      </TooltipContent>
+    </Tooltip>
   )
 }
 
@@ -66,19 +88,10 @@ export function LabeledMeter({ label, value, note, className }: { label: string;
   )
 }
 
-export function Ring({ value, className }: { value: number; className?: string }) {
-  const p = Math.max(0, Math.min(100, value))
-  return (
-    <svg viewBox="0 0 36 36" aria-hidden className={cn("size-7 shrink-0 -rotate-90", p >= 90 ? "text-foreground" : "text-muted-foreground", className)}>
-      <circle cx="18" cy="18" r="15.9155" fill="none" strokeWidth="4" className="stroke-accent" />
-      <circle cx="18" cy="18" r="15.9155" fill="none" strokeWidth="4" strokeLinecap="round" stroke="currentColor" strokeDasharray={`${p} 100`} className="transition-[stroke-dasharray] duration-700 ease-(--ease-out-soft)" />
-    </svg>
-  )
-}
-
-// ListCard holds list rows; rows are separated by hairlines.
+// ListCard holds list rows in a borderless box. Nothing parts the rows but
+// their height; the row under the pointer is filled.
 export function ListCard({ className, ...props }: ComponentProps<"div">) {
-  return <div className={cn("overflow-hidden rounded-lg border bg-card shadow-card [&>*+*]:border-t", className)} {...props} />
+  return <div className={cn("overflow-hidden rounded-box bg-card py-1", className)} {...props} />
 }
 
 const rowClass = "flex min-h-(--row-h) w-full items-center gap-3 px-4 py-2.5 text-left transition-colors duration-(--duration-quick)"
@@ -123,7 +136,7 @@ export function RowText({ title, sub, className, strong = true }: { title: React
   )
 }
 
-// Segmented is a pill track with one selected segment. The selection
+// Segmented is a track with one selected segment. The selection
 // slides from one segment to the next.
 export function Segmented<T extends string>({
   value,
@@ -131,12 +144,14 @@ export function Segmented<T extends string>({
   options,
   className,
   label,
+  size = "default",
 }: {
   value: T
   onChange: (v: T) => void
   options: { value: T; label: ReactNode; count?: number }[]
   className?: string
   label?: string
+  size?: "default" | "sm"
 }) {
   const track = useRef<HTMLDivElement>(null)
   const buttons = useRef(new Map<string, HTMLButtonElement>())
@@ -159,13 +174,13 @@ export function Segmented<T extends string>({
     if (mark && !moved) requestAnimationFrame(() => setMoved(true))
   }, [mark, moved])
   return (
-    <div ref={track} role="tablist" aria-label={label} className={cn("relative inline-flex flex-wrap gap-0.5 rounded-full bg-muted p-[3px]", className)}>
+    <div ref={track} role="tablist" aria-label={label} className={cn("relative inline-flex flex-wrap gap-0.5 rounded-md bg-muted", size === "sm" ? "p-0.5" : "p-[3px]", className)}>
       {mark && (
         <span
           aria-hidden
           style={{ left: mark.left, top: mark.top, width: mark.width, height: mark.height }}
           className={cn(
-            "absolute rounded-full bg-card shadow-[0_1px_2px_oklch(0_0_0/.12)] dark:bg-accent dark:shadow-[inset_0_1px_0_oklch(1_0_0/.06)]",
+            "absolute rounded-[5px] bg-card shadow-[0_1px_2px_oklch(0_0_0/.12)] dark:bg-accent dark:shadow-[inset_0_1px_0_oklch(1_0_0/.06)]",
             moved && "transition-[left,top,width,height] duration-(--duration-base) ease-(--ease-out-soft)",
           )}
         />
@@ -182,7 +197,8 @@ export function Segmented<T extends string>({
           aria-selected={o.value === value}
           onClick={() => onChange(o.value)}
           className={cn(
-            "relative inline-flex h-7 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3 font-medium text-muted-foreground text-sm transition-colors duration-(--duration-quick) hover:text-foreground",
+            "relative inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[5px] font-medium text-muted-foreground transition-colors duration-(--duration-quick) hover:text-foreground",
+            size === "sm" ? "h-5.5 px-2 text-xs" : "h-7 px-3 text-sm",
             o.value === value && "text-foreground",
           )}
         >
@@ -215,13 +231,67 @@ export function Reveal({ open, children, className }: { open: boolean; children:
   )
 }
 
-// Page is the scrolling content of a page with a centered column.
-export function Page({ width, className, children }: { width?: string; className?: string; children: ReactNode }) {
-  const { layout } = useLayout()
-  width ??= columns.page[layout.width]
+// Page is the scrolling content of a page: one column with a measure, in
+// the middle of its area on every page, also beside the navigation of the
+// settings. The area that scrolls spans the whole space, so the scroll bar
+// sits at the edge.
+// Page is the scrolling content of a page. bar, such as a SaveBar, stays at
+// the bottom of the view: below short content, over long content.
+export function Page({ width = columns.page, className, bar, children }: { width?: string; className?: string; bar?: ReactNode; children: ReactNode }) {
   return (
-    <div className="h-full overflow-y-auto">
-      <div className={cn("mx-auto flex w-full flex-col gap-6 px-8 pt-10 pb-16", width, className)}>{children}</div>
+    <div className="flex h-full min-w-0 flex-1 flex-col overflow-y-auto">
+      <div className={cn("mx-auto flex w-full shrink-0 grow flex-col gap-6 px-8 pt-8 pb-16", width, className)}>{children}</div>
+      {bar}
+    </div>
+  )
+}
+
+// SaveBar holds the one primary action of a form page. It rises once
+// something is changed and stays in view while one scrolls, so the way to
+// keep a change is always where the change was made; a disabled button in
+// the header said neither that there was something to save nor where. ⌘S
+// saves, and closing or reloading the browser page asks first.
+export function SaveBar({ changed, saving, disabled, onSave, onDiscard, label = "Save changes", note = "Unsaved changes" }: {
+  changed: boolean
+  saving?: boolean
+  // the change cannot be saved as it is, e.g. a name is missing
+  disabled?: boolean
+  onSave: () => void
+  onDiscard: () => void
+  label?: string
+  note?: ReactNode
+}) {
+  const blocked = !!saving || !!disabled
+  useEffect(() => {
+    if (!changed) return
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "s") return
+      e.preventDefault()
+      if (!blocked) onSave()
+    }
+    const onLeave = (e: BeforeUnloadEvent) => e.preventDefault()
+    window.addEventListener("keydown", onKey)
+    window.addEventListener("beforeunload", onLeave)
+    return () => {
+      window.removeEventListener("keydown", onKey)
+      window.removeEventListener("beforeunload", onLeave)
+    }
+  }, [changed, blocked, onSave])
+  if (!changed) return null
+  return (
+    <div className="pointer-events-none sticky bottom-0 z-20 flex shrink-0 justify-center px-8 pb-5">
+      <div
+        role="region"
+        aria-label="Unsaved changes"
+        className="pointer-events-auto flex animate-in items-center gap-1 rounded-[14px] bg-secondary py-1.5 pr-1.5 pl-4 shadow-[0_10px_30px_-6px_rgb(0_0_0/.45)] duration-(--duration-quick) fade-in-0 slide-in-from-bottom-3"
+      >
+        <span className="mr-2 text-muted-foreground text-sm">{note}</span>
+        <Button variant="ghost" className="hover:bg-accent" onClick={onDiscard} disabled={saving}>Discard</Button>
+        <Button onClick={onSave} disabled={blocked}>
+          {saving ? "Saving…" : label}
+          <Kbd className="ml-0.5">⌘S</Kbd>
+        </Button>
+      </div>
     </div>
   )
 }
@@ -250,13 +320,13 @@ export function Empty({ title, children, className }: { title: string; children?
   )
 }
 
-// Tag is a neutral pill for ports and similar labels; selected is ink.
+// Tag is a neutral label for ports and the like; selected is ink.
 export function Tag({ selected, className, ...props }: ComponentProps<"button"> & { selected?: boolean }) {
   return (
     <button
       type="button"
       className={cn(
-        "inline-flex h-6 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 font-medium text-xs leading-none transition-colors duration-(--duration-quick)",
+        "inline-flex h-6 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-sm px-2.5 font-medium text-xs leading-none transition-colors duration-(--duration-quick)",
         selected ? "bg-foreground text-background" : "bg-muted text-muted-foreground hover:text-foreground",
         className,
       )}
@@ -283,6 +353,22 @@ export function DiffCount({ add, del, className }: { add: number; del: number; c
   return (
     <span className={cn("mono whitespace-nowrap tnum", className)}>
       <span className="text-diff-add">+{add}</span> <span className="text-diff-del">−{del}</span>
+    </span>
+  )
+}
+
+// Chip is a small outlined label beside a name: a pull request number,
+// "new", "default". It says something; it is not clicked.
+export function Chip({ className, ...props }: ComponentProps<"span">) {
+  return <span className={cn("inline-flex h-4.5 shrink-0 items-center rounded-full border border-input px-1.5 text-[11px] text-muted-foreground leading-none tnum", className)} {...props} />
+}
+
+// MiniMeter is a meter the height of a hairline, for single lines.
+export function MiniMeter({ value, className }: { value: number; className?: string }) {
+  const p = Math.max(0, Math.min(100, value))
+  return (
+    <span className={cn("block h-1 overflow-hidden rounded-[2px] bg-accent", className)}>
+      <i className={cn("block h-full rounded-[2px] transition-[width,background-color] duration-500 ease-(--ease-out-soft)", p >= 90 ? "bg-foreground" : "bg-muted-foreground")} style={{ width: `${p}%` }} />
     </span>
   )
 }

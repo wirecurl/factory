@@ -4,18 +4,19 @@ import { CaretRightIcon, CheckIcon, CircleNotchIcon } from "@phosphor-icons/reac
 import { Conversation, ConversationContent, ConversationScrollButton } from "@/components/ai-elements/conversation"
 import { MessageResponse } from "@/components/ai-elements/message"
 import { attachmentURL } from "@/lib/api"
+import { fold, summarizeRoutine } from "@/lib/routine"
 import type { Item, PlanEntry, RunView } from "@/lib/run-view"
 import { cn } from "@/lib/utils"
 
-import { Empty, Meter, Reveal } from "./bits"
-import { clock, money, tokens, took } from "./format"
+import { Avatar, Empty, Meter, Reveal } from "./bits"
+import { clock, money, timeSpan, tokens, took } from "./format"
 import { StateGlyph } from "./glyph"
-import { ToolGroup, type GroupItem } from "./tool-card"
+import { Steps, type StepItem } from "./steps"
 
 function Plan({ entries }: { entries: PlanEntry[] }) {
   const done = entries.filter((e) => e.status === "completed").length
   return (
-    <div className="flex flex-col gap-1.5 rounded-lg border bg-card px-4 pt-3.5 pb-2.5 shadow-card">
+    <div className="flex flex-col gap-1.5 rounded-box bg-card px-4 pt-3.5 pb-2.5">
       <div className="flex items-center gap-2.5 pb-1">
         <span className="flex-1 font-semibold">Plan</span>
         <span className="text-muted-foreground text-sm tnum">{done} of {entries.length}</span>
@@ -41,28 +42,6 @@ function Plan({ entries }: { entries: PlanEntry[] }) {
   )
 }
 
-function Thought({ item }: { item: Extract<Item, { kind: "thought" }> }) {
-  const [open, setOpen] = useState(false)
-  const ms = Date.parse(item.last) - Date.parse(item.started)
-  const label = item.done ? (ms >= 1000 ? `Thought for ${took(ms, true)}` : "Thought briefly") : "Thinking"
-  return (
-    <div className="-my-1.5 flex flex-col gap-1.5">
-      <button
-        type="button"
-        onClick={() => setOpen(!open)}
-        aria-expanded={open}
-        className={cn("-ml-2 inline-flex h-6 cursor-pointer items-center gap-1.5 self-start rounded-full px-2 text-muted-foreground text-sm transition-colors duration-(--duration-quick) hover:bg-secondary hover:text-foreground", !item.done && "animate-state-pulse")}
-      >
-        {label}
-        <CaretRightIcon weight="bold" className={cn("size-3.5 transition-transform duration-(--duration-base)", open && "rotate-90")} />
-      </button>
-      <Reveal open={open}>
-        <p className="whitespace-pre-wrap border-l-2 pl-3 text-muted-foreground text-sm">{item.text}</p>
-      </Reveal>
-    </div>
-  )
-}
-
 const severityStyle: Record<string, string> = {
   blocker: "text-state-failed",
   concern: "text-state-waiting",
@@ -83,7 +62,7 @@ function Advice({ item }: { item: Extract<Item, { kind: "advice" }> }) {
   if (item.state === "failed") return <Line>{who} could not review turn {item.turn}: {item.message} · {clock(item.time)}</Line>
   if (item.notes.length === 0) return <Line>{who}: nothing to add to turn {item.turn} · {clock(item.time)}</Line>
   return (
-    <div className="flex flex-col gap-2 rounded-lg border bg-card px-4 py-3 shadow-card">
+    <div className="flex flex-col gap-2 rounded-box bg-card px-4 py-3">
       <span className="text-muted-foreground text-xs">{who} on turn {item.turn} · {clock(item.time)}</span>
       {item.notes.map((n, i) => (
         <div key={i} className="flex gap-2.5 text-sm">
@@ -98,19 +77,21 @@ function Advice({ item }: { item: Extract<Item, { kind: "advice" }> }) {
   )
 }
 
+// UserMessage is what a person, or the advisor, told the agent: a box across
+// the column that says who and when, so the eye finds every turn's start at
+// the same left edge as everything else.
 function UserMessage({ item, run }: { item: Extract<Item, { kind: "user" }>; run: string }) {
-  if (item.advisor) {
-    return (
-      <div className="flex flex-col gap-1 border-l-2 pl-3 text-sm">
-        <span className="text-muted-foreground text-xs">{item.owner ?? "Advisor"} to the agent · {clock(item.time)}</span>
-        <p className="whitespace-pre-wrap text-pretty text-muted-foreground">{item.text}</p>
-      </div>
-    )
-  }
+  const who = item.advisor ? `${item.owner ?? "Advisor"} to the agent` : item.owner
   return (
-    <div className="flex max-w-[84%] flex-col items-end gap-1.5 self-end">
+    <div className="flex flex-col gap-1.5 rounded-box bg-secondary px-3.5 py-2.5">
+      <div className="flex min-w-0 items-center gap-2 text-muted-foreground text-xs tnum">
+        {!item.advisor && <Avatar name={item.owner} className="size-5 text-[9px] text-foreground" />}
+        {who && <span className={cn("truncate font-medium", !item.advisor && "text-foreground")}>{who}</span>}
+        <span className="shrink-0">{clock(item.time)}</span>
+        {item.joined && <span className="truncate">sent while the agent worked</span>}
+      </div>
       {item.images && item.images.length > 0 && (
-        <div className="flex flex-wrap justify-end gap-1.5">
+        <div className="flex flex-wrap gap-1.5">
           {item.images.map((img) => (
             <a key={img.id} href={attachmentURL(run, img.id)} target="_blank" rel="noreferrer" title={img.name}>
               <img src={attachmentURL(run, img.id)} alt={img.name ?? "picture"} loading="lazy" className="h-16 w-24 rounded-sm border bg-muted object-cover" />
@@ -118,22 +99,52 @@ function UserMessage({ item, run }: { item: Extract<Item, { kind: "user" }>; run
           ))}
         </div>
       )}
-      {item.text && (
-        <div className="rounded-[20px_20px_6px_20px] bg-secondary px-4 py-2.5">
-          <p className="whitespace-pre-wrap text-pretty text-md">{item.text}</p>
-        </div>
-      )}
-      <span className="text-muted-foreground text-xs tnum">
-        {[item.owner, clock(item.time), item.joined && "sent while the agent worked"].filter(Boolean).join(" · ")}
-      </span>
+      {item.text && <p className={cn("whitespace-pre-wrap text-pretty", item.advisor ? "text-muted-foreground text-sm" : "text-md")}>{item.text}</p>}
     </div>
   )
 }
 
+// Line is a small note in the stream: a turn that ended, a sandbox that
+// slept. It starts at the left edge and runs out in a hairline.
+const lineClass = "flex items-center gap-2.5 text-xs tnum after:h-px after:min-w-4 after:flex-1 after:bg-border"
+
 function Line({ children, strong }: { children: React.ReactNode; strong?: boolean }) {
   return (
-    <div className={cn("flex items-center justify-center gap-1.5 text-center text-xs tnum", strong ? "text-foreground" : "text-muted-foreground")}>
-      {children}
+    <div className={cn(lineClass, strong ? "text-foreground" : "text-muted-foreground")}>
+      <span className="flex min-w-0 items-center gap-1.5">{children}</span>
+    </div>
+  )
+}
+
+type Notice = Extract<Item, { kind: "notice" }>
+
+function NoticeLine({ item }: { item: Notice }) {
+  return <Line strong={item.tone !== "info"}>{item.text} · {clock(item.time)}</Line>
+}
+
+// Routine is a row of housekeeping notices as one line that opens: a
+// sandbox that slept, woke and restarted its servers while nobody wrote.
+function Routine({ items }: { items: Notice[] }) {
+  const [open, setOpen] = useState(false)
+  const sum = summarizeRoutine(items)
+  return (
+    <div className="flex flex-col">
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className={cn(lineClass, "cursor-pointer text-left text-muted-foreground transition-colors duration-(--duration-quick) hover:text-foreground")}>
+        <span className="flex min-w-0 items-center gap-1.5">
+          <CaretRightIcon weight="bold" className={cn("size-2.5 shrink-0 transition-transform duration-(--duration-base)", open && "rotate-90")} />
+          <span className="min-w-0 truncate">
+            {sum.parts.map((p, i) => (
+              <span key={i} className={cn(sum.warnings > 0 && i === sum.parts.length - 1 && "text-foreground")}>{i > 0 && " · "}{p}</span>
+            ))}
+            {" · "}{timeSpan(sum.from, sum.to)}
+          </span>
+        </span>
+      </button>
+      <Reveal open={open}>
+        <div className="flex flex-col gap-2.5 pt-2.5 pl-4">
+          {items.map((it) => <NoticeLine key={it.key} item={it} />)}
+        </div>
+      </Reveal>
     </div>
   )
 }
@@ -152,7 +163,8 @@ function TurnLine({ item }: { item: Extract<Item, { kind: "turn" }> }) {
       parts.push(`Ended: ${item.message}`)
       break
     case "failed":
-      parts.push(item.message ?? "The turn failed")
+      // What the server says when the sandbox stopped under a turn.
+      parts.push(item.message === "context canceled" ? "Cut off before it finished" : (item.message ?? "The turn failed"))
   }
   if (item.outcome !== "failed") {
     if (item.tokens) parts.push(`${tokens(item.tokens)} tokens`)
@@ -168,27 +180,37 @@ function TurnLine({ item }: { item: Extract<Item, { kind: "turn" }> }) {
 }
 
 type Block =
-  | { kind: "group"; key: string; items: GroupItem[] }
+  | { kind: "group"; key: string; items: StepItem[] }
   | { kind: "item"; key: string; item: Item }
+  | { kind: "routine"; key: string; items: Notice[] }
 
-// blocks groups consecutive tool calls and answered requests into one card.
-// The open request is not in the stream; it is docked above the composer.
+type RoutineBlock = { kind: "item"; key: string; item: Notice } & { routine: Notice["routine"]; tone: Notice["tone"]; time: string }
+
+// blocks groups what the agent does between two things it says: tool calls,
+// thoughts and answered requests become one group of steps. The open
+// request is not in the stream; it is docked above the composer.
+// Housekeeping notices that follow each other become one line.
 function blocks(items: Item[], open?: string): Block[] {
-  const out: Block[] = []
+  type Raw = Exclude<Block, { kind: "routine" }> | RoutineBlock
+  const out: Raw[] = []
   // A question is also a tool call of its own; the question says more.
   const asked = new Set(items.flatMap((it) => (it.kind === "question" && it.request.toolId ? [it.request.toolId] : [])))
   for (const it of items) {
     if ((it.kind === "permission" || it.kind === "question") && it.key === open) continue
     if (it.kind === "tool" && asked.has(it.tool.id)) continue
-    if (it.kind === "tool" || it.kind === "permission" || it.kind === "question") {
+    if (it.kind === "tool" || it.kind === "thought" || it.kind === "permission" || it.kind === "question") {
       const last = out[out.length - 1]
       if (last?.kind === "group") last.items.push(it)
       else out.push({ kind: "group", key: it.key, items: [it] })
+    } else if (it.kind === "notice" && it.routine) {
+      out.push({ kind: "item", key: it.key, item: it, routine: it.routine, tone: it.tone, time: it.time })
     } else {
       out.push({ kind: "item", key: it.key, item: it })
     }
   }
-  return out
+  return fold(out, (b): b is RoutineBlock => "routine" in b).map((b) =>
+    "row" in b ? { kind: "routine", key: b.row[0].key, items: b.row.map((r) => r.item) } : b,
+  )
 }
 
 function ChatItem({ item, run, animating }: { item: Item; run: string; animating: boolean }) {
@@ -201,14 +223,12 @@ function ChatItem({ item, run, animating }: { item: Item; run: string; animating
           <MessageResponse isAnimating={animating}>{item.text}</MessageResponse>
         </div>
       )
-    case "thought":
-      return <Thought item={item} />
     case "plan":
       return <Plan entries={item.entries} />
     case "advice":
       return <Advice item={item} />
     case "notice":
-      return <Line strong={item.tone !== "info"}>{item.text} · {clock(item.time)}</Line>
+      return <NoticeLine item={item} />
     case "turn":
       return <TurnLine item={item} />
     default:
@@ -216,19 +236,21 @@ function ChatItem({ item, run, animating }: { item: Item; run: string; animating
   }
 }
 
-export function Chat({ run, view, openKey, footer, width = "max-w-165" }: { run: string; view: RunView; openKey?: string; footer?: React.ReactNode; width?: string }) {
+export function Chat({ run, view, openKey, footer, width }: { run: string; view: RunView; openKey?: string; footer?: React.ReactNode; width: string }) {
   const working = view.openTurns.length > 0 && !openKey
   const list = blocks(view.items, openKey)
   return (
     <Conversation className="min-h-0 w-full flex-1">
-      <ConversationContent className={cn("mx-auto flex w-full flex-col gap-5 px-6 pt-1 pb-5", width)}>
+      <ConversationContent className={cn("mx-auto flex w-full flex-col gap-4 px-6 pt-5 pb-5", width)}>
         {list.length === 0 ? (
           <Empty title="Nothing here yet">The conversation appears here as it happens.</Empty>
         ) : (
           list.map((b, i) => (
             <div key={b.key} className="flex animate-enter flex-col">
               {b.kind === "group" ? (
-                <ToolGroup items={b.items} />
+                <Steps items={b.items} live={i === list.length - 1 && view.openTurns.length > 0} />
+              ) : b.kind === "routine" ? (
+                <Routine items={b.items} />
               ) : (
                 <ChatItem item={b.item} run={run} animating={i === list.length - 1 && view.openTurns.length > 0} />
               )}

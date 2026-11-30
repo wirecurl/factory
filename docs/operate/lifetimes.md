@@ -31,6 +31,6 @@ Every minute, and on demand, each host compares its runs with what Docker has an
 
 Objects younger than two minutes are left alone, so cleanup never races a run being created. Cleanup only touches objects Factory labeled, and only its own host's.
 
-**Settings → Sandboxes and runs** lists all runs with their sandbox and work state, lets you put several to sleep or delete their work at once, and runs the cleanup, first as a **preview** that lists what it would do and why.
+**Settings → Cleanup** runs the cleanup by hand, first as a **preview** that lists what it would do and why. **Runs** lists all runs with their state and machine; tick several to put them to sleep or delete their work at once.
 
 On the command line, `factory gc --dry-run` shows the same for the local machine; `--min-free-gb` additionally expires the oldest idle runs until enough disk is free.

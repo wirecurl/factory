@@ -3,6 +3,7 @@
 // the work. Waiting is the only solid glyph.
 
 import type { SVGProps } from "react"
+import { CheckIcon, CircleDashedIcon, CircleIcon, DiamondIcon, MinusIcon, XIcon } from "lucide-react"
 
 import markSvg from "@design/logo/mark.svg?raw"
 import type { ViewState } from "@/lib/states"
@@ -61,6 +62,39 @@ export function StateGlyph({
       )}
       {g.fill && <path d={g.fill} fill="currentColor" fillRule="evenodd" />}
     </svg>
+  )
+}
+
+// StateMark is the state of a run as the lists of the navigation draw it: a
+// small plain shape in the line of the title. Solid shapes work or wait,
+// outlines rest.
+export function StateMark({ state, className }: { state: ViewState; className?: string }) {
+  const shape = () => {
+    switch (state) {
+      case "waiting":
+        return <DiamondIcon className="size-2.5 fill-current" />
+      case "running":
+        return <span className="size-2 animate-state-pulse rounded-full bg-current" />
+      case "starting":
+        return <span className="size-1 animate-state-pulse rounded-full bg-current" />
+      case "queued":
+        return <CircleDashedIcon className="size-2.5" strokeWidth={2.5} />
+      case "idle":
+        return <CheckIcon className="size-3" strokeWidth={2.25} />
+      case "failed":
+        return <XIcon className="size-3" strokeWidth={2.25} />
+      case "interrupted":
+        return <span className="size-2 rounded-[2px] bg-current" />
+      case "sleeping":
+        return <CircleIcon className="size-2.5" strokeWidth={2.5} />
+      case "expired":
+        return <MinusIcon className="size-2.5" strokeWidth={2.5} />
+    }
+  }
+  return (
+    <span role="img" aria-label={stateLabel[state]} className={cn("flex h-5 w-3.5 shrink-0 items-center justify-center text-muted-foreground", className)}>
+      {shape()}
+    </span>
   )
 }
 

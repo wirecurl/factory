@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect } from "react"
 import { Redirect, Route, Switch, useLocation } from "wouter"
 
 import iconDark from "@design/logo/app-icon-dark.svg?url"
@@ -19,11 +19,14 @@ import { GitPage } from "@/components/factory/git-page"
 import { ImagePage } from "@/components/factory/image-page"
 import { IntegrationsPage } from "@/components/factory/integrations-page"
 import { AuthProvider, useAuth } from "@/hooks/use-auth"
-import { LifetimesPage, SandboxesPage, ServerPage, SettingsPage } from "@/components/factory/settings-page"
-import { Sidebar } from "@/components/factory/sidebar"
-import { ResizeHandle } from "@/components/factory/resize-handle"
+import { CleanupPage, LifetimesPage, ServerPage } from "@/components/factory/settings-page"
+import { SecondNav } from "@/components/factory/second-nav"
+import { PrimaryNav } from "@/components/factory/sidebar"
+import { StatusBar } from "@/components/factory/status-bar"
+import { Toolbar } from "@/components/factory/toolbar"
+import { areaOf, settingsHome } from "@/lib/nav"
 import { HostsProvider } from "@/hooks/use-hosts"
-import { LayoutProvider, layoutDefaults, sidebarBounds, useLayout } from "@/hooks/use-layout"
+import { LayoutProvider, useLayout } from "@/hooks/use-layout"
 import { RunsProvider, usePolled, useRuns } from "@/hooks/use-run"
 import type { Catalog } from "@/lib/api"
 import { api } from "@/lib/api"
@@ -45,61 +48,64 @@ function Favicon() {
   return null
 }
 
-// Shell: the sidebar, a handle to size it, and the content panel.
+// The pages under /settings: the areas that live there, and the settings.
+function SettingsRoutes() {
+  return (
+    <Switch>
+      <Route path="/settings"><Redirect to={settingsHome} replace /></Route>
+      <Route path="/settings/hosts"><HostsPage /></Route>
+      <Route path="/settings/hosts/:id">{(p) => <HostPage id={p.id} />}</Route>
+      <Route path="/settings/cleanup"><CleanupPage /></Route>
+      <Route path="/settings/sandboxes"><Redirect to="/settings/cleanup" replace /></Route>
+      <Route path="/settings/lifetimes"><LifetimesPage /></Route>
+      <Route path="/settings/server"><ServerPage /></Route>
+      <Route path="/settings/domains"><DomainsPage /></Route>
+      <Route path="/settings/account"><AccountPage /></Route>
+      <Route path="/settings/image"><ImagePage /></Route>
+      <Route path="/settings/git"><GitPage /></Route>
+      <Route path="/settings/integrations"><IntegrationsPage /></Route>
+      <Route path="/settings/people"><PeoplePage /></Route>
+      <Route path="/settings/credentials"><CredentialsPage /></Route>
+      <Route path="/settings/network"><NetworkPage /></Route>
+      <Route path="/settings/profiles"><ProfilesPage /></Route>
+      <Route path="/settings/profiles/new/:role">{(p) => <ProfilePage key={`new-${p.role}`} role={p.role === "advisor" ? "advisor" : "worker"} />}</Route>
+      <Route path="/settings/profiles/:id">{(p) => <ProfilePage key={p.id} id={p.id} />}</Route>
+      <Route path="/settings/library"><LibraryPage /></Route>
+      <Route><Redirect to={settingsHome} replace /></Route>
+    </Switch>
+  )
+}
+
+// Shell: the primary navigation picks an area, the second navigation lists
+// its objects, the content shows the one that is open between a toolbar and
+// a status bar. The three columns are flush and told apart by their
+// surfaces, not by lines.
 function Shell({ catalog }: { catalog?: Catalog }) {
-  const { layout, set } = useLayout()
-  const [live, setLive] = useState<number>()
   const [location] = useLocation()
+  const { layout } = useLayout()
   // A page fades in; within the run view only a new run counts as a new page.
   const page = location.startsWith("/runs/") ? location.split("/").slice(0, 3).join("/") : location
   return (
-    <div className="flex h-dvh overflow-hidden bg-sidebar text-foreground">
-      <Sidebar catalog={catalog} width={live ?? layout.sidebar} />
-      <ResizeHandle
-        label="Sidebar width"
-        value={live ?? layout.sidebar}
-        min={sidebarBounds.min}
-        max={sidebarBounds.max}
-        direction={1}
-        onChange={(w, done) => {
-          if (done) {
-            setLive(undefined)
-            set({ sidebar: w })
-          } else setLive(w)
-        }}
-        onReset={() => set({ sidebar: layoutDefaults.sidebar })}
-      />
-      <main className="my-2 mr-2 min-w-0 flex-1 overflow-hidden rounded-xl border bg-background">
-        <div key={page} className="h-full animate-fade">
-        <Switch>
-          <Route path="/runs/:id">{(p) => <RunPage key={p.id} id={p.id} catalog={catalog} />}</Route>
-          <Route path="/runs"><RunsPage /></Route>
-          <Route path="/wake/:key/:port">{(p) => <WakePage previewKey={p.key} port={p.port} />}</Route>
-          <Route path="/settings"><SettingsPage /></Route>
-          <Route path="/settings/hosts"><HostsPage /></Route>
-          <Route path="/settings/hosts/:id">{(p) => <HostPage id={p.id} />}</Route>
-          <Route path="/settings/sandboxes"><SandboxesPage /></Route>
-          <Route path="/settings/lifetimes"><LifetimesPage /></Route>
-          <Route path="/settings/server"><ServerPage /></Route>
-          <Route path="/settings/domains"><DomainsPage /></Route>
-          <Route path="/settings/account"><AccountPage /></Route>
-          <Route path="/settings/image"><ImagePage /></Route>
-          <Route path="/settings/git"><GitPage /></Route>
-          <Route path="/settings/integrations"><IntegrationsPage /></Route>
-          <Route path="/settings/people"><PeoplePage /></Route>
-          <Route path="/setup"><Redirect to="/" /></Route>
-          <Route path="/invite"><Redirect to="/" /></Route>
-          <Route path="/settings/credentials"><CredentialsPage /></Route>
-          <Route path="/settings/network"><NetworkPage /></Route>
-          <Route path="/settings/profiles"><ProfilesPage /></Route>
-          <Route path="/settings/profiles/new/:role">{(p) => <ProfilePage key={`new-${p.role}`} role={p.role === "advisor" ? "advisor" : "worker"} />}</Route>
-          <Route path="/settings/profiles/:id">{(p) => <ProfilePage key={p.id} id={p.id} />}</Route>
-          <Route path="/settings/library"><LibraryPage /></Route>
-          <Route path="/hosts"><Redirect to="/settings/hosts" /></Route>
-          <Route path="/new"><Redirect to="/" /></Route>
-          <Route><Home catalog={catalog} /></Route>
-        </Switch>
+    <div className="flex h-dvh overflow-hidden bg-background text-foreground">
+      {layout.navOpen && <PrimaryNav />}
+      {layout.navOpen && <SecondNav area={areaOf(location)} />}
+      <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
+        <Toolbar />
+        <div key={page} className="min-h-0 flex-1 animate-fade">
+          <Switch>
+            <Route path="/runs/:id">{(p) => <RunPage key={p.id} id={p.id} catalog={catalog} />}</Route>
+            <Route path="/runs"><RunsPage /></Route>
+            <Route path="/wake/:key/:port">{(p) => <WakePage previewKey={p.key} port={p.port} />}</Route>
+            <Route path="/setup"><Redirect to="/" /></Route>
+            <Route path="/invite"><Redirect to="/" /></Route>
+            <Route path="/hosts"><Redirect to="/settings/hosts" /></Route>
+            <Route path="/new"><Redirect to="/" /></Route>
+            <Route path="/settings"><SettingsRoutes /></Route>
+            <Route path="/settings/*"><SettingsRoutes /></Route>
+            <Route><Home catalog={catalog} /></Route>
+          </Switch>
         </div>
+        <StatusBar catalog={catalog} />
       </main>
     </div>
   )
@@ -116,7 +122,7 @@ export default function App() {
 // Gate shows the sign-in screen until someone is signed in.
 function Gate() {
   const { state, user } = useAuth()
-  if (!state) return <div className="h-dvh bg-sidebar" />
+  if (!state) return <div className="h-dvh bg-background" />
   if (!user) return <SignIn />
   return <SignedIn />
 }

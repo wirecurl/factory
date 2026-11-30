@@ -1,0 +1,60 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+
+import { apply, emptyView, type Item } from "./run-view.ts"
+
+let seq = 0
+const ev = (type: string, data: Record<string, unknown> = {}) => ({ seq: seq++, time: new Date(Date.UTC(2026, 10, 21, 10, 0, seq)).toISOString(), run: "r", type, data })
+const tools = (items: Item[]) => items.flatMap((it) => (it.kind === "tool" ? [it.tool.status] : []))
+
+test("a tool call that never ended is interrupted when the sandbox stops", () => {
+  seq = 0
+  const v = apply(emptyView, [
+    ev("sandbox.started", {}),
+    ev("turn.started", { turn: 1 }),
+    ev("tool.started", { id: "a", kind: "execute", status: "completed" }),
+    ev("tool.started", { id: "b", kind: "execute", status: "in_progress" }),
+    ev("sandbox.stopped", { reason: "factory service stopped" }),
+  ])
+  assert.deepEqual(tools(v.items), ["completed", "interrupted"])
+  assert.equal(v.openTurns.length, 0)
+})
+
+test("a tool call that is open when its turn fails is interrupted", () => {
+  seq = 0
+  const v = apply(emptyView, [
+    ev("turn.started", { turn: 1 }),
+    ev("tool.started", { id: "a", kind: "read", status: "pending" }),
+    ev("turn.failed", { turn: 1, message: "context canceled" }),
+  ])
+  assert.deepEqual(tools(v.items), ["interrupted"])
+})
+
+test("a tool call stays open while another turn still runs", () => {
+  seq = 0
+  const v = apply(emptyView, [
+    ev("turn.started", { turn: 1 }),
+    ev("turn.started", { turn: 2 }),
+    ev("tool.started", { id: "a", kind: "read", status: "in_progress" }),
+    ev("turn.completed", { turn: 1 }),
+  ])
+  assert.deepEqual(tools(v.items), ["in_progress"])
+})
+
+test("sleeping, waking and servers are routine; the first start is not", () => {
+  seq = 0
+  const v = apply(emptyView, [
+    ev("sandbox.started", {}),
+    ev("sandbox.stopped", { reason: "idle for 15m" }),
+    ev("sandbox.started", { resumed: true }),
+    ev("service.started", { port: 3000, command: "node server.js" }),
+    ev("service.exited", { port: 3000, code: 1, output: "boom" }),
+  ])
+  assert.deepEqual(v.items.map((it) => (it.kind === "notice" ? [it.routine, it.tone] : [])), [
+    [undefined, "info"],
+    ["sleep", "info"],
+    ["wake", "info"],
+    ["server", "info"],
+    ["server", "warn"],
+  ])
+})

@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { toast } from "sonner"
 import { Link } from "wouter"
 import {
-  ArrowSquareOutIcon, ArrowUpIcon, ChatCircleTextIcon, CheckIcon, GitBranchIcon, GitCommitIcon, GitMergeIcon, GitPullRequestIcon,
+  ArrowSquareOutIcon, ChatCircleTextIcon, CheckIcon, GitBranchIcon, GitCommitIcon, GitMergeIcon, GitPullRequestIcon,
 } from "@phosphor-icons/react"
 
 import { Button } from "@/components/ui/button"
@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { api, savedURL, type PullRequest, type RunGit, type RunRepo } from "@/lib/api"
+import { branchSummary, needsPush } from "@/lib/branch"
 import { cn } from "@/lib/utils"
 
 import { Empty, SectionLabel } from "./bits"
@@ -34,9 +35,9 @@ export function PullRequestChip({ pr, className }: { pr: PullRequest; className?
       rel="noreferrer"
       title={pr.title}
       className={cn(
-        "inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full bg-muted px-2.5 font-medium text-xs transition-colors duration-(--duration-quick)",
+        "inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2.5 font-medium text-sm shadow-[inset_0_0_0_1px_var(--input)] transition-colors duration-(--duration-quick)",
         pr.state === "open" ? "text-foreground" : "text-muted-foreground",
-        "hover:text-foreground",
+        "hover:bg-secondary hover:text-foreground",
         className,
       )}
     >
@@ -45,24 +46,25 @@ export function PullRequestChip({ pr, className }: { pr: PullRequest; className?
   )
 }
 
-// RepoChip names the run's repository and branch, linking to the branch.
-export function RepoChip({ repo }: { repo: RunRepo }) {
+// RepoLine names the run's repository and branch in a line of text,
+// linking to the branch.
+export function RepoLine({ repo }: { repo: RunRepo }) {
   return (
     <a
       href={`https://github.com/${repo.name}/tree/${repo.branch}`}
       target="_blank"
       rel="noreferrer"
       title={`${repo.name} · branch ${repo.branch}${repo.base ? ` from ${repo.base}` : ""}`}
-      className="inline-flex h-6 min-w-0 items-center gap-1.5 rounded-full bg-muted px-2.5 font-medium text-muted-foreground text-xs transition-colors duration-(--duration-quick) hover:text-foreground"
+      className="inline-flex min-w-0 items-center gap-1.5 transition-colors duration-(--duration-quick) hover:text-foreground"
     >
+      <span className="shrink-0">{repo.name}</span>
       <GitBranchIcon weight="bold" className="size-3.5 shrink-0" />
-      <span className="truncate">{repo.name.split("/")[1]}</span>
-      <span className="truncate font-normal opacity-80">{repo.branch}</span>
+      <span className="mono truncate text-[12px]">{repo.branch}</span>
     </a>
   )
 }
 
-function OpenPullDialog({ run, title, open, onOpenChange, onDone }: {
+export function OpenPullDialog({ run, title, open, onOpenChange, onDone }: {
   run: string
   title: string
   open: boolean
@@ -116,26 +118,93 @@ function OpenPullDialog({ run, title, open, onOpenChange, onDone }: {
   )
 }
 
-// Branch is the run's repository in the workspace: where the branch stands
-// against its base and on GitHub, its commits and uncommitted changes, and
-// the steps to hand the work over.
-export function Branch({ run, title, version, busy, owner }: { run: string; title: string; version: number; busy: boolean; owner: string }) {
+// useBranch follows where a run's branch stands, and carries out what is
+// done with it. The line under the workspace's tabs and the branch's own
+// view share one of these.
+export function useBranch(run: string, version: number, enabled: boolean) {
   const [git, setGit] = useState<RunGit>()
   const [error, setError] = useState<string>()
   const [tick, setTick] = useState(0)
-  const [message, setMessage] = useState("")
   const [working, setWorking] = useState<string>()
-  const [dialog, setDialog] = useState(false)
   useEffect(() => {
+    if (!enabled) return
     let alive = true
     api.runGit(run).then((g) => alive && (setGit(g), setError(undefined)), (e) => alive && setError(e.message))
     return () => { alive = false }
-  }, [run, version, tick])
-  const reload = () => setTick((t) => t + 1)
+  }, [run, version, tick, enabled])
+  const reload = useCallback(() => setTick((t) => t + 1), [])
   const act = (what: string, p: Promise<unknown>, ok: (r: any) => string | undefined) => {
     setWorking(what)
     p.then((r) => { const m = ok(r); if (m) toast.success(m); reload() }, (e) => { toast.error(e.message); reload() }).finally(() => setWorking(undefined))
   }
+  const push = () => act("push", api.gitPush(run), (r) => (r.nothing ? "Already up to date." : "Pushed to GitHub."))
+  return { git, error, working, reload, act, push }
+}
+
+export type BranchState = ReturnType<typeof useBranch>
+
+const blockedWhy = "The agent is working; wait for it, or stop it first."
+
+// GitLine is the branch in one line, always there under the workspace's
+// tabs: where the branch goes, where it stands, and the two steps that hand
+// the work over. The line opens the branch's own view.
+export function GitLine({ repo, b, busy, active, onDetails, onOpenPull }: {
+  repo: RunRepo
+  b: BranchState
+  busy: boolean
+  active: boolean
+  onDetails: () => void
+  onOpenPull: () => void
+}) {
+  const git = b.git
+  const st = git?.status
+  const pr = git?.repo?.pullRequest ?? repo.pullRequest
+  const openPr = pr?.state === "open" ? pr : undefined
+  const blocked = busy ? blockedWhy : undefined
+  return (
+    <div className="flex h-10 shrink-0 items-center gap-2 border-b pr-2 pl-1.5 text-sm">
+      <button
+        type="button"
+        onClick={onDetails}
+        aria-pressed={active}
+        title="Commits, uncommitted changes and what was kept"
+        className={cn(
+          "flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md px-1.5 text-left text-muted-foreground transition-colors duration-(--duration-quick) hover:bg-secondary hover:text-foreground",
+          active && "bg-secondary text-foreground",
+        )}
+      >
+        <GitBranchIcon weight="bold" className="size-3.5 shrink-0" />
+        <span className="mono max-w-[45%] min-w-0 shrink-0 truncate text-foreground">{repo.branch}</span>
+        {repo.base && <span className="shrink-0 max-sm:hidden">→ {repo.base}</span>}
+        <span className="min-w-0 flex-1 truncate">
+          {b.error ? "not available" : st ? `· ${branchSummary(st)}` : git?.error ? `· ${git.error}` : ""}
+        </span>
+      </button>
+      {git?.canPush && st && needsPush(st) && (
+        <Button variant="outline" size="sm" disabled={!!b.working || !!blocked} title={blocked} onClick={b.push}>
+          {b.working === "push" ? "Pushing…" : "Push"}
+        </Button>
+      )}
+      {git?.canPush && (openPr ? (
+        <Button asChild variant="secondary" size="sm">
+          <a href={openPr.url} target="_blank" rel="noreferrer"><GitPullRequestIcon weight="bold" />#{openPr.number}</a>
+        </Button>
+      ) : (
+        <Button size="sm" onClick={onOpenPull} disabled={!!b.working || !!blocked || !st || st.commits.length === 0}
+          title={blocked ?? (st && st.commits.length === 0 ? "Commit something first" : undefined)}>
+          Open pull request
+        </Button>
+      ))}
+    </div>
+  )
+}
+
+// Branch is the branch's own view in the workspace: its commits and
+// uncommitted changes, committing them, and what was kept when the work
+// state went. Pushing and the pull request are in the line above it.
+export function Branch({ run, b, busy, owner }: { run: string; b: BranchState; busy: boolean; owner: string }) {
+  const [message, setMessage] = useState("")
+  const { git, error, working, act } = b
 
   if (error) return <Empty title="The branch is not available">{error}</Empty>
   if (!git) return <Empty title="Loading the branch" />
@@ -148,16 +217,12 @@ export function Branch({ run, title, version, busy, owner }: { run: string; titl
     )
   }
   const st = git.status
-  const pr = repo.pullRequest
-  // A closed or merged pull request is history; a new one can be opened.
-  const openPr = pr?.state === "open" ? pr : undefined
   const dirty = st?.changeCount ?? 0
-  const canPush = !!st && st.commits.length > 0 && (st.unpushed > 0 || !st.pushed)
-  const blocked = busy ? "The agent is working; wait for it, or stop it first." : undefined
+  const blocked = busy ? blockedWhy : undefined
 
   return (
-    <div className="flex flex-col gap-4 px-3 pb-4">
-      <div className="flex flex-col gap-3 rounded-sm border bg-background p-3.5">
+    <div className="flex flex-col gap-5 px-4 pt-4 pb-5">
+      <div className="flex flex-col gap-3">
         <div className="flex min-w-0 items-start gap-2.5">
           <GitBranchIcon weight="bold" className="mt-0.5 size-4.5 shrink-0" />
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -173,14 +238,13 @@ export function Branch({ run, title, version, busy, owner }: { run: string; titl
           </a>
         </div>
         {st && (
-          <div className="flex flex-wrap gap-1.5 text-xs">
-            <span className={cn("inline-flex h-6 items-center gap-1 rounded-full bg-muted px-2.5", dirty ? "font-medium text-foreground" : "text-muted-foreground")}>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm">
+            <span className={cn(dirty ? "font-medium text-foreground" : "text-muted-foreground")}>
               {dirty ? `${dirty} uncommitted ${dirty === 1 ? "file" : "files"}` : "Nothing uncommitted"}
             </span>
-            <span className={cn("inline-flex h-6 items-center gap-1 rounded-full bg-muted px-2.5", st.unpushed ? "font-medium text-foreground" : "text-muted-foreground")}>
+            <span className={cn("inline-flex items-center gap-1", st.unpushed ? "font-medium text-foreground" : "text-muted-foreground")}>
               {!st.pushed ? (st.commits.length ? "Not on GitHub yet" : "No commits yet") : st.unpushed ? `${st.unpushed} not pushed` : <><CheckIcon weight="bold" className="size-3" />On GitHub</>}
             </span>
-            {pr && <PullRequestChip pr={pr} />}
           </div>
         )}
         {git.error && <p className="text-muted-foreground text-sm">{git.error}</p>}
@@ -203,62 +267,40 @@ export function Branch({ run, title, version, busy, owner }: { run: string; titl
             Pushing and pull requests need a GitHub token. <Link href="/settings/git" className="underline underline-offset-2">Connect GitHub</Link>
           </p>
         )}
-        {(git.canPush || dirty > 0) && (st || git.saved !== undefined || pr) && (
-          <div className="flex flex-wrap gap-2">
-            {git.canPush && (openPr ? (
-              <Button asChild variant="secondary">
-                <a href={openPr.url} target="_blank" rel="noreferrer"><GitPullRequestIcon weight="bold" />View #{openPr.number}</a>
-              </Button>
-            ) : (
-              <Button onClick={() => setDialog(true)} disabled={!!working || !!blocked || (!!st && st.commits.length === 0)}
-                title={blocked ?? (st && st.commits.length === 0 ? "Commit something first" : undefined)}>
-                <GitPullRequestIcon weight="bold" />Open pull request
-              </Button>
-            ))}
-            {git.canPush && canPush && (
-              <Button variant="secondary" disabled={!!working || !!blocked} title={blocked}
-                onClick={() => act("push", api.gitPush(run), (r) => (r.nothing ? "Already up to date." : "Pushed to GitHub."))}>
-                <ArrowUpIcon weight="bold" />{working === "push" ? "Pushing…" : openPr ? "Push to the pull request" : "Push"}
-              </Button>
-            )}
-            {st && dirty > 0 && (
-              <Button variant="ghost" disabled={busy}
-                onClick={() => act("ask", api.send(run, "Commit your work with clear commit messages and push the branch.", owner), () => "Asked the agent to commit and push.")}>
-                <ChatCircleTextIcon weight="bold" />Ask the agent to commit
-              </Button>
-            )}
-          </div>
-        )}
       </div>
 
       {st && dirty > 0 && (
         <section className="flex flex-col gap-2">
-          <SectionLabel className="px-1">Uncommitted</SectionLabel>
+          <SectionLabel>Uncommitted</SectionLabel>
           <div className="flex flex-col gap-0.5">
             {st.changes.map((c) => (
-              <div key={c.path} className="flex h-8 items-center gap-2.5 rounded-full px-3 text-sm">
+              <div key={c.path} className="flex h-7 items-center gap-2.5 px-1 text-sm">
                 <span className="mono min-w-0 flex-1 truncate">{c.path}</span>
                 <span className="shrink-0 text-muted-foreground text-xs">{changeWord(c.code)}</span>
               </div>
             ))}
-            {st.changeCount > st.changes.length && <span className="px-3 text-muted-foreground text-xs">and {st.changeCount - st.changes.length} more</span>}
+            {st.changeCount > st.changes.length && <span className="px-1 text-muted-foreground text-xs">and {st.changeCount - st.changes.length} more</span>}
           </div>
           {(
-            <form className="flex gap-2 px-1" onSubmit={(e) => { e.preventDefault(); act("commit", api.gitCommit(run, message), (r) => { setMessage(""); return r.nothing ? "Nothing to commit." : "Committed." }) }}>
+            <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); act("commit", api.gitCommit(run, message), (r) => { setMessage(""); return r.nothing ? "Nothing to commit." : "Committed." }) }}>
               <Input value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Commit message" aria-label="Commit message" disabled={!!blocked} />
               <Button type="submit" variant="secondary" disabled={!message.trim() || !!working || !!blocked} title={blocked}>
                 <GitCommitIcon weight="bold" />{working === "commit" ? "Committing…" : "Commit all"}
               </Button>
             </form>
           )}
+          <Button variant="ghost" className="-ml-2 self-start" disabled={busy} title={blocked}
+            onClick={() => act("ask", api.send(run, "Commit your work with clear commit messages and push the branch.", owner), () => "Asked the agent to commit and push.")}>
+            <ChatCircleTextIcon weight="bold" />Ask the agent to commit
+          </Button>
         </section>
       )}
 
       {st && (
         <section className="flex flex-col gap-2">
-          <SectionLabel className="px-1">Commits on the branch</SectionLabel>
+          <SectionLabel>Commits on the branch</SectionLabel>
           {st.commits.length === 0 ? (
-            <p className="px-1 text-muted-foreground text-sm">None yet. The agent commits as it works, or commit its changes above.</p>
+            <p className="text-muted-foreground text-sm">None yet. The agent commits as it works, or commit its changes above.</p>
           ) : (
             <div className="flex flex-col">
               {st.commits.map((c, i) => {
@@ -272,7 +314,7 @@ export function Branch({ run, title, version, busy, owner }: { run: string; titl
                     <span className="shrink-0 text-muted-foreground text-xs">{ago(c.time)}</span>
                   </>
                 )
-                const cls = "flex min-w-0 items-center gap-2.5 rounded-full px-3 py-1.5"
+                const cls = "-mx-1 flex min-w-0 items-center gap-2.5 rounded-md px-2 py-1.5"
                 return online ? (
                   <a key={c.sha} href={`https://github.com/${repo.name}/commit/${c.sha}`} target="_blank" rel="noreferrer"
                     className={cn(cls, "transition-colors duration-(--duration-quick) hover:bg-sidebar-accent")}>{row}</a>
@@ -284,7 +326,6 @@ export function Branch({ run, title, version, busy, owner }: { run: string; titl
           )}
         </section>
       )}
-      <OpenPullDialog run={run} title={title} open={dialog} onOpenChange={setDialog} onDone={reload} />
     </div>
   )
 }

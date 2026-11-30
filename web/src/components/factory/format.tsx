@@ -24,6 +24,17 @@ export function age(iso?: string): string {
   return `${Math.floor(s / 86400)} d`
 }
 
+// ageShort is age for narrow places such as the sidebar: "now", "4m",
+// "3h", "2d".
+export function ageShort(iso?: string): string {
+  if (!iso) return ""
+  const s = (Date.now() - new Date(iso).getTime()) / 1000
+  if (s < 60) return "now"
+  if (s < 3600) return `${Math.floor(s / 60)}m`
+  if (s < 86400) return `${Math.floor(s / 3600)}h`
+  return `${Math.floor(s / 86400)}d`
+}
+
 export function until(iso?: string): string {
   if (!iso) return ""
   const s = (new Date(iso).getTime() - Date.now()) / 1000
@@ -48,6 +59,18 @@ export function resetsAt(epochSeconds?: number): string {
 
 export function clock(iso: string): string {
   return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+}
+
+// timeSpan says from when to when: "08:25 – 10:01", with the weekdays when
+// the two are not on the same day, and one time when they are the same.
+export function timeSpan(from: string, to: string): string {
+  const a = new Date(from)
+  const b = new Date(to)
+  if (a.toDateString() !== b.toDateString()) {
+    const day = (d: Date) => d.toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })
+    return `${day(a)} – ${day(b)}`
+  }
+  return clock(from) === clock(to) ? clock(from) : `${clock(from)} – ${clock(to)}`
 }
 
 // countdown is a ticking timer: "25:48", or "1:02:03" above an hour.

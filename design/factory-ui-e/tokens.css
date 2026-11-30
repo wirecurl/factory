@@ -1,0 +1,56 @@
+/* Factory UI · direction E "Control plane" · design tokens
+   Monochrome. No accent colour. Separation comes from surface steps, not lines. */
+:root, .dark {
+  --surface-content: #070708;  /* main content ground (darkest) */
+  --surface-nav2:    #101012;  /* second navigation column, status bar */
+  --surface-nav:     #19191c;  /* primary navigation (lightest of the three) */
+  --surface-box:     #131316;  /* cards / boxes on the content ground */
+  --surface-raised:  #212125;  /* buttons, chips, inputs, user message bubble, attention cards */
+  --surface-hover:   #2b2b30;  /* hover and selected item */
+  --outline:         #44444b;  /* only for: free slots, switches, dashed reviewer note */
+  --track:           #303035;  /* meter and progress tracks */
+  --text:            #f4f4f5;
+  --text-secondary:  #a8a8b0;
+  --text-muted:      #9a9aa3;  /* >= 4.5:1 on every surface above */
+  --inverse:         #f4f4f5;  /* primary action, "Needs you" label */
+  --inverse-text:    #0b0b0c;
+  --diff-add: #11261a; --diff-add-text: #a6dbb7;
+  --diff-del: #2b1517; --diff-del-text: #eba9a9;
+}
+.light {
+  --surface-content: #e1e1e6;
+  --surface-nav2:    #ececf0;
+  --surface-nav:     #f6f6f8;
+  --surface-box:     #ffffff;
+  --surface-raised:  #d4d4da;
+  --surface-hover:   #cacad1;
+  --outline:         #bcbcc5;
+  --track:           #d6d6dc;
+  --text:            #0a0a0b;
+  --text-secondary:  #4b4b55;
+  --text-muted:      #55555e;
+  --inverse:         #18181b;
+  --inverse-text:    #fafafa;
+  --diff-add: #e8f5ec; --diff-add-text: #17592f;
+  --diff-del: #fbeaea; --diff-del-text: #8c1f1f;
+}
+:root {
+  --font-sans: 'Fira Sans', system-ui, sans-serif;
+  --font-mono: 'Fira Code', ui-monospace, monospace;
+  --text-base: 14px;      /* UI */
+  --text-chat: 15px;      /* conversation, line-height 1.6 */
+  --text-small: 12.5px;   /* secondary lines, mono */
+  --text-label: 11.5px;   /* uppercase group labels, letter-spacing .05em */
+  --text-title: 22px;     /* page / run title, weight 600 */
+  --radius-pill: 999px;   /* buttons, chips, primary nav items */
+  --radius-box: 18px;     /* cards, composer, result pane */
+  --radius-item: 14px;    /* second-nav items */
+  --radius-icon-button: 10px; /* 32x32 icon buttons; primary icon button is round */
+  --radius-tool: 12px;    /* tool-call rows */
+  --w-nav: 200px;         /* 216px from ~2000px window width */
+  --w-nav2: 312px;        /* 340px from ~2000px window width */
+  --h-toolbar: 52px;
+  --h-statusbar: 28px;
+  --pad-page: 28px 32px;
+  --gap-box: 16px;
+}

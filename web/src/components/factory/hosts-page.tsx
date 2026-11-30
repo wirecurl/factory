@@ -197,7 +197,6 @@ export function HostsPage() {
   return (
     <Page>
       <PageHeader
-        back={<BackToSettings />}
         title="Hosts"
         sub="The machines that run sandboxes. Each connects out to this server."
         action={<Button size="lg" onClick={() => setAdding(true)}>Add host</Button>}
@@ -394,7 +393,7 @@ export function HostPage({ id }: { id: string }) {
 
       <section className="flex flex-col gap-2.5">
         <SectionLabel className="px-1">Mirroring and identity</SectionLabel>
-        <div className="rounded-lg border bg-card p-4 shadow-card">
+        <div className="rounded-box bg-card p-4">
           <Facts
             className="grid-cols-[160px_minmax(0,1fr)]"
             items={[

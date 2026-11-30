@@ -10,9 +10,8 @@ import { usePolled } from "@/hooks/use-run"
 import { api, type CertStatus, type DomainsCheck, type DomainsRequest, type DomainsView } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
-import { ListCard, Page, PageHeader, Row, RowText, Segmented, SectionLabel } from "./bits"
+import { ListCard, Page, PageHeader, SaveBar, Row, RowText, Segmented, SectionLabel } from "./bits"
 import { ago, until } from "./format"
-import { BackToSettings } from "./settings-page"
 
 function draftOf(v: DomainsView): DomainsRequest {
   return {
@@ -93,16 +92,14 @@ export function DomainsPage() {
   const previewsServed = !!data && (data.plainPreviews || !!draft?.https)
 
   return (
-    <Page>
+    <Page bar={<SaveBar changed={changed} saving={saving} onSave={save} onDiscard={() => data && setDraft(draftOf(data))} />}>
       <PageHeader
-        back={<BackToSettings />}
         title="Domains and HTTPS"
         sub="How the interface and the previews are reached from outside. Factory gets its certificates from Let's Encrypt and renews them by itself; no proxy in front is needed."
-        action={draft && <Button size="lg" onClick={save} disabled={!changed || saving}>{saving ? "Saving…" : "Save"}</Button>}
       />
 
       {data && data.warnings.length > 0 && (
-        <div className="flex flex-col gap-1.5 rounded-lg border border-state-failed/40 bg-card px-4 py-3 text-sm shadow-card">
+        <div className="flex flex-col gap-1.5 rounded-box bg-card px-4 py-3 text-sm">
           {data.warnings.map((w) => <Status key={w} ok={false}>{w}</Status>)}
         </div>
       )}

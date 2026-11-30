@@ -36,7 +36,7 @@ function buildTree(entries: TreeEntry[]): Node[] {
   return root.children
 }
 
-const row = "flex h-(--row-h-compact) w-full cursor-pointer items-center gap-2 rounded-full pr-3 text-left transition-colors duration-(--duration-quick) hover:bg-sidebar-accent disabled:cursor-default disabled:opacity-60"
+const row = "flex h-(--row-h-compact) w-full cursor-pointer items-center gap-2 rounded-md pr-3 text-left transition-colors duration-(--duration-quick) hover:bg-sidebar-accent disabled:cursor-default disabled:opacity-60"
 
 function TreeNode({ node, depth, selected, changed, onSelect, onOpen }: {
   node: Node
@@ -178,15 +178,15 @@ export function Files({ run, version, changes, patches, onOpen }: {
   if (error) return <Empty title="Files are not available">{error}</Empty>
 
   return (
-    <div className="flex min-h-0 flex-1 flex-wrap items-stretch border-t">
-      <div className="flex w-52 shrink-0 grow-0 flex-col gap-0.5 overflow-y-auto p-2">
+    <div className="flex min-h-0 flex-1 flex-wrap items-stretch">
+      <div className="flex w-52 shrink-0 grow-0 flex-col gap-px overflow-y-auto border-r p-2">
         {entries && entries.length === 0 && <p className="p-2 text-muted-foreground text-sm">The work directory is empty.</p>}
         {tree.map((n) => (
           <TreeNode key={n.entry.path} node={n} depth={0} selected={selected} changed={changed} onSelect={setSelected} onOpen={onOpen} />
         ))}
         {truncated && <p className="p-2 text-muted-foreground text-xs">Only the first entries are shown.</p>}
       </div>
-      <div className="flex min-w-0 flex-[999_1_260px] overflow-auto py-2 pr-3 pb-3">
+      <div className="flex min-w-0 flex-[999_1_260px] overflow-auto p-3">
         {selected ? (
           <FileView
             run={run}

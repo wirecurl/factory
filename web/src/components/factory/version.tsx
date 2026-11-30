@@ -1,37 +1,42 @@
-import { useState } from "react"
-import { ArrowClockwiseIcon, InfoIcon } from "@phosphor-icons/react"
+import { useEffect, useState } from "react"
+import { ArrowUpCircleIcon, RefreshCwIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { useUpdate } from "@/hooks/use-update"
 import { api } from "@/lib/api"
 import { useStaleBuild } from "@/lib/build"
 import { cn } from "@/lib/utils"
 
-// VersionButton sits at the bottom of the sidebar: which Factory this is,
-// and a mark when the server runs a newer interface than this page. Later it
-// is also where new releases and updates show.
+import { UpdatePanel } from "./update"
+
+// VersionButton sits at the end of the status bar: which Factory this is,
+// in full ink when the server runs a newer interface than this page, and
+// when a new release is out, which admins update to from here.
 export function VersionButton() {
   const stale = useStaleBuild()
   const [info, setInfo] = useState<{ version: string; build: string }>()
   const [error, setError] = useState<string>()
-  const load = (open: boolean) => {
-    if (open) api.version().then((v) => { setInfo(v); setError(undefined) }, (e) => setError(e.message))
-  }
+  const update = useUpdate()
+  const available = !stale && !!update.state?.newer
+  const load = () => api.version().then((v) => { setInfo(v); setError(undefined) }, (e) => setError(e.message))
+  useEffect(() => {
+    load()
+  }, [stale])
   return (
-    <Popover onOpenChange={load}>
+    <Popover onOpenChange={(open) => open && load()}>
       <PopoverTrigger asChild>
-        <Button
-          variant="ghost"
-          size="icon"
-          className={cn("relative -mt-2 shrink-0", stale ? "text-foreground" : "text-muted-foreground")}
-          aria-label={stale ? "A new version of Factory is ready" : "About this Factory"}
-          title={stale ? "A new version of Factory is ready" : "About this Factory"}
+        <button
+          type="button"
+          aria-label={stale ? "A new version of Factory is ready" : available ? "A new version of Factory is out" : "About this Factory"}
+          className={cn("flex shrink-0 cursor-pointer items-center gap-1.5 rounded-sm transition-colors duration-(--duration-quick) hover:text-foreground", (stale || available) && "font-semibold text-foreground")}
         >
-          {stale ? <ArrowClockwiseIcon weight="bold" /> : <InfoIcon weight="bold" />}
-          {stale && <span aria-hidden className="absolute top-1.5 right-1.5 size-2 rounded-full bg-signal" />}
-        </Button>
+          {stale && <RefreshCwIcon className="size-3" />}
+          {available && <ArrowUpCircleIcon className="size-3" />}
+          {stale ? "New version, reload" : available ? `${update.state?.latest?.version} is out` : info?.version ?? "Factory"}
+        </button>
       </PopoverTrigger>
-      <PopoverContent side="top" align="end" className="w-72">
+      <PopoverContent side="top" align="end" className="w-72 font-sans text-foreground">
         <div className="flex flex-col gap-1">
           <span className="font-semibold">Factory</span>
           <span className="text-muted-foreground text-sm">
@@ -46,7 +51,9 @@ export function VersionButton() {
             <Button onClick={() => window.location.reload()}>Reload</Button>
           </div>
         ) : (
-          <p className="text-muted-foreground text-sm">This page runs the interface the server has.</p>
+          <div className="text-sm">
+            <UpdatePanel update={update} compact />
+          </div>
         )}
       </PopoverContent>
     </Popover>

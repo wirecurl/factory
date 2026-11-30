@@ -88,7 +88,7 @@ export function GettingStarted({ hasRuns }: { hasRuns: boolean }) {
   if (steps.every((s) => s.state === "done") || (ready && hasRuns)) return null
 
   return (
-    <section aria-label="Getting started" className="mt-10 flex animate-enter flex-col gap-3 rounded-lg border bg-card p-4 shadow-card">
+    <section aria-label="Getting started" className="mt-10 flex animate-enter flex-col gap-3 rounded-box bg-card p-4">
       <div className="flex items-start gap-3">
         <div className="flex flex-1 flex-col gap-0.5">
           <h2 className="font-semibold text-md">{ready ? "Ready for the first run" : "Getting started"}</h2>

@@ -89,7 +89,7 @@ export function LimitDock({ run, owner, message, prompt, onDone }: {
   }
 
   return (
-    <div role="alert" className="animate-rise rounded-xl border border-input bg-card shadow-float">
+    <div role="alert" className="animate-rise rounded-box bg-card">
       <div className="flex items-center gap-2 px-4.5 pt-4 text-sm">
         <StateGlyph state="waiting" size={14} label={false} />
         <span className="flex-1 font-medium">{now ? `${now.name} reached its limit` : "The credential reached its limit"}</span>

@@ -14,7 +14,6 @@ import { usePolled } from "@/hooks/use-run"
 import { api, type Helper, type Profile, type Skill } from "@/lib/api"
 
 import { ListCard, Page, PageHeader, SectionLabel } from "./bits"
-import { BackToSettings } from "./settings-page"
 
 type Entry = { kind: "skill"; item: Partial<Skill> } | { kind: "helper"; item: Partial<Helper> }
 
@@ -34,7 +33,6 @@ export function LibraryPage() {
   return (
     <Page>
       <PageHeader
-        back={<BackToSettings />}
         title="Skills and helpers"
         sub="What profiles can give their agents. Skills are instructions an agent loads when a task matches; helpers are smaller agents it can hand work to. Pick them per profile under Agent profiles."
         action={<Button size="lg" onClick={() => setEditing({ kind: "skill", item: { name: "", description: "", body: "" } })}>New skill</Button>}

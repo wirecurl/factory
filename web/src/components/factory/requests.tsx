@@ -280,7 +280,7 @@ function CommandLine({ command }: { command: string }) {
 export function RequestCard({ run, title, owner, item }: { run: string; title: string; owner: string; item: RequestItem }) {
   const d = describe(item)
   return (
-    <article className="flex animate-enter flex-col gap-3 rounded-lg border bg-card p-4 shadow-card">
+    <article className="flex animate-enter flex-col gap-3 rounded-box bg-card p-4">
       <Link href={`/runs/${run}`} className="flex min-w-0 items-center gap-2 text-muted-foreground text-sm hover:text-foreground">
         <StateGlyph state="waiting" />
         <span className="truncate">{title} · {age(item.time) === "now" ? "just now" : `${age(item.time)} ago`}</span>
@@ -302,15 +302,15 @@ export function RequestCard({ run, title, owner, item }: { run: string; title: s
 export function RequestDock({ run, owner, item }: { run: string; owner: string; item: RequestItem }) {
   const d = describe(item)
   return (
-    <div role="alert" data-request-dock className="animate-rise rounded-xl border border-input bg-card shadow-float">
-      <div className="flex items-center gap-2 px-4.5 pt-4 text-sm">
+    <div role="alert" data-request-dock className="animate-rise rounded-box bg-card">
+      <div className="flex items-center gap-2 px-4 pt-3.5 text-sm">
         <StateGlyph state="waiting" size={14} label={false} />
         <span className="flex-1 font-medium">{item.kind === "permission" ? "Waiting for your OK" : "Waiting for your answer"}</span>
         <span className="text-muted-foreground tnum">{age(item.time)}</span>
       </div>
-      <div className="flex flex-col gap-3 px-4.5 pt-2.5 pb-4.5">
+      <div className="flex flex-col gap-3 px-4 pt-2 pb-4">
         <div className="flex flex-col gap-1">
-          <h2 className="text-pretty font-semibold text-lg">{d.headline}</h2>
+          <h2 className="text-pretty font-semibold text-[16px] leading-6">{d.headline}</h2>
           {d.detail && <p className="text-muted-foreground text-sm">{d.detail}</p>}
         </div>
         {d.command && <CommandLine command={d.command} />}

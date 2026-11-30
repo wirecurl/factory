@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Factory · run · busy · 2436 · dark</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500&amp;family=Fira+Sans:wght@400;500;600&amp;display=swap">
+<style>
+
+body{margin:0}
+sc-for,sc-if{display:contents}
+.th-dark{--bg:#0b0b0c;--panel:#111113;--raised:#18181b;--hover:#202024;--line:#26262a;--line2:#3b3b41;--fg:#f4f4f5;--fg2:#a8a8b0;--fg3:#8b8b94;--inv:#f4f4f5;--invfg:#0b0b0c;--add:#11261a;--addfg:#a6dbb7;--del:#2b1517;--delfg:#eba9a9}
+.th-light{--bg:#ffffff;--panel:#fafafa;--raised:#f4f4f5;--hover:#ececef;--line:#e4e4e7;--line2:#cdcdd4;--fg:#0a0a0b;--fg2:#4b4b55;--fg3:#66666f;--inv:#18181b;--invfg:#fafafa;--add:#e8f5ec;--addfg:#17592f;--del:#fbeaea;--delfg:#8c1f1f}
+.fx{font-family:'Fira Sans',system-ui,sans-serif;font-size:14px;line-height:1.45;color:var(--fg);background:var(--bg);box-sizing:border-box;overflow:hidden;display:flex}
+.fx *{box-sizing:border-box}
+.fx a{color:inherit;text-decoration:none}
+.fx button,.fx textarea{font:inherit;color:inherit}
+.fx textarea{border:0;outline:0;resize:none;background:transparent;width:100%;padding:0;display:block}
+.fx textarea::placeholder{color:var(--fg3)}
+.mono{font-family:'Fira Code',ui-monospace,monospace;font-size:12.5px}
+.mut{color:var(--fg2)}
+.dim{color:var(--fg3)}
+.h{font-weight:600}
+.lbl{font-size:11.5px;font-weight:500;letter-spacing:.05em;text-transform:uppercase;color:var(--fg3)}
+.tr{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.cl2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.btn{height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--line2);background:transparent;font-size:13px;font-weight:500;cursor:pointer;white-space:nowrap;flex:none}
+.btn-p{background:var(--inv);color:var(--invfg) !important;border-color:var(--inv)}
+.btn-g{border-color:transparent;color:var(--fg2) !important}
+.chip{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border-radius:6px;border:1px solid var(--line2);background:transparent;font-size:12px;color:var(--fg2);white-space:nowrap;flex:none}
+.chip-i{background:var(--inv);color:var(--invfg) !important;border-color:var(--inv);font-weight:500}
+.card{border:1px solid var(--line);border-radius:12px;background:var(--panel)}
+.tool{display:flex;align-items:center;gap:10px;width:100%;min-height:34px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:transparent;text-align:left;font-size:13px;color:var(--fg2) !important;cursor:pointer}
+.ib{width:40px;height:40px;border-radius:10px;border:0;background:transparent;display:grid;place-items:center;color:var(--fg2) !important;cursor:pointer}
+.ib svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.th-dark{--bg0:#060607}
+.th-light{--bg0:#efeff1}
+.th-dark.lu{--bg:#121214;--panel:#18181b;--raised:#202024;--hover:#26262b;--line:#2a2a2f;--line2:#3f3f46}
+.th-light.lu{--panel:#f6f6f7;--raised:#f0f0f2}
+.lu{background:var(--bg0);padding:8px;gap:8px}
+.lu .btn{border-radius:999px;padding:0 14px}
+.lu .chip{border-radius:999px;padding:0 10px}
+.lu .card{border-radius:18px}
+.lu .tool{border-radius:14px}
+.lu .rb{border-radius:20px !important}
+.pane{background:var(--bg);border:1px solid var(--line);border-radius:20px;box-shadow:0 1px 2px rgba(0,0,0,.05),0 10px 30px rgba(0,0,0,.07);overflow:hidden;min-width:0;min-height:0}
+.sw{width:34px;height:20px;border-radius:10px;border:1px solid var(--line2);background:transparent;padding:0;position:relative;flex:none;cursor:pointer}
+.sw::after{content:'';position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:7px;background:var(--fg3)}
+.sw-on{background:var(--inv);border-color:var(--inv)}
+.sw-on::after{left:16px;background:var(--invfg)}
+.sg{height:100%;border-radius:2px;min-width:2px}
+.sg-work{background:var(--fg)}
+.sg-wait{background:repeating-linear-gradient(135deg,var(--fg) 0 3px,transparent 3px 6px);box-shadow:inset 0 0 0 1px var(--fg)}
+.sg-ready{box-shadow:inset 0 0 0 1px var(--fg2)}
+.sg-start{background:var(--fg3)}
+.sg-queue{border:1px dashed var(--fg2)}
+.sg-fail{background:var(--fg3)}
+.sg-ghost{border:1px dashed var(--line2)}
+.tl-t{font-size:12.5px;line-height:16px;white-space:nowrap}
+.sw{width:34px;height:20px;border-radius:10px;border:1px solid var(--line2);background:transparent;padding:0;position:relative;flex:none;cursor:pointer}
+.sw::after{content:'';position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:7px;background:var(--fg3)}
+.sw-on{background:var(--inv);border-color:var(--inv)}
+.sw-on::after{left:16px;background:var(--invfg)}
+.sg{height:100%;border-radius:2px;min-width:2px}
+.sg-work{background:var(--fg)}
+.sg-wait{background:repeating-linear-gradient(135deg,var(--fg) 0 3px,transparent 3px 6px);box-shadow:inset 0 0 0 1px var(--fg)}
+.sg-ready{box-shadow:inset 0 0 0 1px var(--fg2)}
+.sg-start{background:var(--fg3)}
+.sg-queue{border:1px dashed var(--fg2)}
+.sg-fail{background:var(--fg3)}
+.sg-ghost{border:1px dashed var(--line2)}
+.tl-t{font-size:12.5px;line-height:16px;white-space:nowrap}
+.sw{width:34px;height:20px;border-radius:10px;border:1px solid var(--line2);background:transparent;padding:0;position:relative;flex:none;cursor:pointer}
+.sw::after{content:'';position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:7px;background:var(--fg3)}
+.sw-on{background:var(--inv);border-color:var(--inv)}
+.sw-on::after{left:16px;background:var(--invfg)}
+.sg{height:100%;border-radius:2px;min-width:2px}
+.sg-work{background:var(--fg)}
+.sg-wait{background:repeating-linear-gradient(135deg,var(--fg) 0 3px,transparent 3px 6px);box-shadow:inset 0 0 0 1px var(--fg)}
+.sg-ready{box-shadow:inset 0 0 0 1px var(--fg2)}
+.sg-start{background:var(--fg3)}
+.sg-queue{border:1px dashed var(--fg2)}
+.sg-fail{background:var(--fg3)}
+.sg-ghost{border:1px dashed var(--line2)}
+.tl-t{font-size:12.5px;line-height:16px;white-space:nowrap}
+.fx{--track:var(--line)}
+.th-dark.e{--nav:#19191c;--nav2:#101012;--bg:#070708;--panel:#131316;--raised:#212125;--hover:#2b2b30;--line:transparent;--line2:#44444b;--fg3:#9a9aa3;--track:#303035}
+.th-light.e{--nav:#f6f6f8;--nav2:#ececf0;--bg:#e1e1e6;--panel:#ffffff;--raised:#d4d4da;--hover:#cacad1;--line:transparent;--line2:#bcbcc5;--fg3:#55555e;--track:#d6d6dc}
+.e .btn{border-radius:999px;padding:0 14px;border-color:transparent;background:var(--raised)}
+.e .btn-p{background:var(--inv)}
+.e .btn-g{background:transparent}
+.e .chip{border-radius:999px;padding:0 10px;border-color:transparent;background:var(--raised)}
+.e .chip-i{background:var(--inv)}
+.e .card{border:0;border-radius:18px}
+.e .tool{border-radius:12px;border-color:transparent;background:var(--panel)}
+.e .rb{border-radius:18px !important;border-color:transparent !important;background:var(--panel) !important}
+.e > aside:first-child nav a{border-radius:999px !important;padding:0 14px !important}
+.e > aside:nth-child(2) nav a{border-radius:14px !important}
+.e section[aria-label="Result"]{background:var(--panel);border-radius:18px;margin:0 12px 12px 0;overflow:hidden}
+.e aside[aria-label="Properties"],.e aside[aria-label="About this profile"]{border-radius:18px;margin:0 12px 12px 0}
+.ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.e .btn{display:inline-flex;align-items:center;gap:7px}
+.e .ibt{width:32px;height:32px;border-radius:10px;border:0;background:transparent;color:var(--fg2);display:grid;place-items:center;flex:none;cursor:pointer;padding:0}
+.e .ibt-f{background:var(--raised);color:var(--fg)}
+.e .ibt-p{background:var(--inv);color:var(--invfg);border-radius:16px}
+.e .ibt .ic{width:17px;height:17px}
+
+</style>
+</head>
+<body>
+
+<div class="fx th-dark e" style="width:100%;min-width:2436px;height:1480px">
+<aside style="width:216px;flex:none;border-right:1px solid var(--line);background:var(--nav);display:flex;flex-direction:column;min-height:0">
+<div style="display:flex;align-items:center;gap:10px;height:56px;padding:0 16px;flex:none"><span aria-hidden="true" style="width:22px;height:22px;border:2px solid var(--fg);border-radius:7px;flex:none"></span><span style="font-weight:600;font-size:15px">Factory</span><span class="dim tr" style="font-size:12.5px;flex:1">kestrel</span></div>
+<nav aria-label="Main" style="flex:1;min-height:0;padding:4px 8px;display:flex;flex-direction:column;gap:18px">
+<div style="display:flex;flex-direction:column;gap:1px">
+<div class="lbl" style="padding:6px 14px">Work</div>
+<a href="E-Overview.dc.html" style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;background:transparent;font-weight:400"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"></rect><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"></rect><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"></rect></svg><span class="tr" style="flex:1">Overview</span><span style="font-size:12.5px;font-weight:400;opacity:0.65"></span></a>
+<a href="E-Overview.dc.html" style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;background:var(--hover);font-weight:600"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2.5"></rect><path d="M7.5 9.5l3 2.5-3 2.5M13 15h3.5"></path></svg><span class="tr" style="flex:1">Runs</span><span style="font-size:12.5px;font-weight:400;opacity:0.65">15</span></a>
+<a href="E-Overview.dc.html" style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;background:transparent;font-weight:400"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="6" r="2"></circle><circle cx="7" cy="18" r="2"></circle><circle cx="17" cy="8" r="2"></circle><path d="M7 8v8M17 10v1a4 4 0 0 1-4 4H7"></path></svg><span class="tr" style="flex:1">Repositories</span><span style="font-size:12.5px;font-weight:400;opacity:0.65">3</span></a>
+</div>
+<div style="display:flex;flex-direction:column;gap:1px">
+<div class="lbl" style="padding:6px 14px">Agents</div>
+<a href="E-Overview.dc.html" style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;background:transparent;font-weight:400"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="8" width="14" height="11" rx="3"></rect><path d="M12 8V4.5M9.5 13v1.5M14.5 13v1.5"></path></svg><span class="tr" style="flex:1">Profiles</span><span style="font-size:12.5px;font-weight:400;opacity:0.65">4</span></a>
+<a href="E-Overview.dc.html" style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;background:transparent;font-weight:400"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.5A1.5 1.5 0 0 1 6.5 4H19v13H6.5A1.5 1.5 0 0 0 5 18.5z"></path><path d="M5 18.5A1.5 1.5 0 0 0 6.5 20H19"></path></svg><span class="tr" style="flex:1">Skills</span><span style="font-size:12.5px;font-weight:400;opacity:0.65">6</span></a>
+</div>
+<div style="display:flex;flex-direction:column;gap:1px">
+<div class="lbl" style="padding:6px 14px">Infrastructure</div>
+<a href="E-Overview.dc.html" style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;background:transparent;font-weight:400"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="6" rx="1.5"></rect><rect x="3.5" y="13.5" width="17" height="6" rx="1.5"></rect><path d="M7 7.5h.01M7 16.5h.01"></path></svg><span class="tr" style="flex:1">Machines</span><span style="font-size:12.5px;font-weight:400;opacity:0.65">3</span></a>
+<a href="E-Overview.dc.html" style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;background:transparent;font-weight:400"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l7.5 4.2v8.6L12 20.5l-7.5-4.2V7.7z"></path><path d="M4.5 7.7L12 12l7.5-4.3M12 12v8.5"></path></svg><span class="tr" style="flex:1">Sandbox image</span><span style="font-size:12.5px;font-weight:400;opacity:0.65"></span></a>
+<a href="E-Overview.dc.html" style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;background:transparent;font-weight:400"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"></circle><path d="M3.5 12h17M12 3.5c2.5 2.6 2.5 14.4 0 17M12 3.5c-2.5 2.6-2.5 14.4 0 17"></path></svg><span class="tr" style="flex:1">Network</span><span style="font-size:12.5px;font-weight:400;opacity:0.65">14</span></a>
+</div>
+<div style="display:flex;flex-direction:column;gap:1px">
+<div class="lbl" style="padding:6px 14px">Organization</div>
+<a href="E-Overview.dc.html" style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;background:transparent;font-weight:400"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15" r="3.5"></circle><path d="M10.5 12.5L19 4M15.5 7.5l2.5 2.5"></path></svg><span class="tr" style="flex:1">Credentials</span><span style="font-size:12.5px;font-weight:400;opacity:0.65">3</span></a>
+<a href="E-Overview.dc.html" style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;background:transparent;font-weight:400"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3"></circle><path d="M3.5 19c.5-3.2 2.8-5 5.5-5s5 1.8 5.5 5M15.5 5.8a3 3 0 0 1 0 5.4M17.5 14.5c1.7.7 2.8 2.3 3 4.5"></path></svg><span class="tr" style="flex:1">Members</span><span style="font-size:12.5px;font-weight:400;opacity:0.65">3</span></a>
+<a href="E-Overview.dc.html" style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;background:transparent;font-weight:400"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19.5V11M12 19.5V4.5M19 19.5V14"></path></svg><span class="tr" style="flex:1">Usage</span><span style="font-size:12.5px;font-weight:400;opacity:0.65"></span></a>
+<a href="E-Overview.dc.html" style="display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:10px;background:transparent;font-weight:400"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"></path><circle cx="16" cy="7" r="2"></circle><circle cx="8" cy="17" r="2"></circle></svg><span class="tr" style="flex:1">Settings</span><span style="font-size:12.5px;font-weight:400;opacity:0.65"></span></a>
+</div>
+</nav>
+<div style="border-top:1px solid var(--line);padding:14px 16px;flex:none"><div style="display:flex;align-items:center;gap:10px"><span aria-hidden="true" style="width:26px;height:26px;border-radius:13px;background:var(--raised);border:1px solid var(--line2);display:grid;place-items:center;font-size:12px;font-weight:600;flex:none">A</span><span class="tr" style="flex:1;font-size:13px">you@kestrel.dev</span><button class="ibt" aria-label="Account settings"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"></path><circle cx="16" cy="7" r="2"></circle><circle cx="8" cy="17" r="2"></circle></svg></button></div></div>
+</aside>
+<aside aria-label="Runs" style="width:340px;flex:none;border-right:1px solid var(--line);background:var(--nav2);display:flex;flex-direction:column;min-height:0">
+<div style="display:flex;align-items:center;gap:2px;height:52px;padding:0 10px 0 18px;flex:none"><span class="h" style="font-size:15px;flex:1">Runs</span><button class="ibt" aria-label="Filter"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16M7 12h10M10 17.5h4"></path></svg></button><button class="ibt" aria-label="Sort"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14M4 16l3 3 3-3M17 19V5M14 8l3-3 3 3"></path></svg></button></div>
+<div style="display:flex;align-items:center;gap:7px;padding:0 18px 10px;flex:none"><span aria-hidden="true" style="width:6px;height:6px;border-radius:3px;background:var(--fg)"></span><span class="mut tr" style="font-size:12.5px">Live · 5 active</span></div>
+<nav aria-label="Runs" style="flex:1;min-height:0;overflow:hidden;padding:0 8px;display:flex;flex-direction:column;gap:10px">
+
+<div style="display:flex;flex-direction:column;gap:1px">
+<div style="display:flex;align-items:baseline;gap:8px;padding:6px 10px"><span class="lbl">Needs you</span><span class="dim" style="font-size:12px">2</span><span class="dim tr" style="font-size:12px;margin-left:auto"></span></div>
+
+<a href="E-Run.dc.html" style="display:flex;gap:10px;align-items:flex-start;border-radius:10px;background:var(--hover);padding:7px 10px">
+<span aria-hidden="true" class="mut" style="flex:none;text-align:center;font-size:12px;line-height:20px;min-width:0">◆</span>
+<span style="display:flex;flex-direction:column;min-width:0;flex:1"><span class="tr" style="font-weight:600">Migrate checkout to Stripe Payment Element</span><span class="tr dim" style="font-size:12.5px">Wants to run a command</span></span>
+<span class="dim" style="font-size:12px;flex:none;line-height:20px">12 min</span>
+</a>
+
+<a href="E-Run.dc.html" style="display:flex;gap:10px;align-items:flex-start;border-radius:10px;background:transparent;padding:7px 10px">
+<span aria-hidden="true" class="mut" style="flex:none;text-align:center;font-size:12px;line-height:20px;min-width:0">◆</span>
+<span style="display:flex;flex-direction:column;min-width:0;flex:1"><span class="tr" style="font-weight:600">Fix flaky invoice PDF test</span><span class="tr dim" style="font-size:12.5px">Asked a question</span></span>
+<span class="dim" style="font-size:12px;flex:none;line-height:20px">4 min</span>
+</a>
+
+</div>
+
+<div style="display:flex;flex-direction:column;gap:1px">
+<div style="display:flex;align-items:baseline;gap:8px;padding:6px 10px"><span class="lbl">Active</span><span class="dim" style="font-size:12px">5</span><span class="dim tr" style="font-size:12px;margin-left:auto"></span></div>
+
+<a href="E-Run.dc.html" style="display:flex;gap:10px;align-items:flex-start;border-radius:10px;background:transparent;padding:7px 10px">
+<span aria-hidden="true" class="mut" style="flex:none;text-align:center;font-size:12px;line-height:20px;min-width:0">●</span>
+<span style="display:flex;flex-direction:column;min-width:0;flex:1"><span class="tr" style="font-weight:500">Add rate limiting to the public API</span><span class="tr dim" style="font-size:12.5px">Editing src/middleware/rate-limit.ts</span></span>
+<span class="dim" style="font-size:12px;flex:none;line-height:20px">8 min</span>
+</a>
+
+<a href="E-Run.dc.html" style="display:flex;gap:10px;align-items:flex-start;border-radius:10px;background:transparent;padding:7px 10px">
+<span aria-hidden="true" class="mut" style="flex:none;text-align:center;font-size:12px;line-height:20px;min-width:0">●</span>
+<span style="display:flex;flex-direction:column;min-width:0;flex:1"><span class="tr" style="font-weight:500">Upgrade to React 19 and fix type errors</span><span class="tr dim" style="font-size:12.5px">Running pnpm typecheck, 41 errors left</span></span>
+<span class="dim" style="font-size:12px;flex:none;line-height:20px">47 min</span>
+</a>
+
+<a href="E-Run.dc.html" style="display:flex;gap:10px;align-items:flex-start;border-radius:10px;background:transparent;padding:7px 10px">
+<span aria-hidden="true" class="mut" style="flex:none;text-align:center;font-size:12px;line-height:20px;min-width:0">●</span>
+<span style="display:flex;flex-direction:column;min-width:0;flex:1"><span class="tr" style="font-weight:500">Write a runbook for Postgres failover</span><span class="tr dim" style="font-size:12.5px">Reading ansible/roles/patroni/defaults/main.yml</span></span>
+<span class="dim" style="font-size:12px;flex:none;line-height:20px">3 min</span>
+</a>
+
+<a href="E-Run.dc.html" style="display:flex;gap:10px;align-items:flex-start;border-radius:10px;background:transparent;padding:7px 10px">
+<span aria-hidden="true" class="mut" style="flex:none;text-align:center;font-size:12px;line-height:20px;min-width:0">◔</span>
+<span style="display:flex;flex-direction:column;min-width:0;flex:1"><span class="tr" style="font-weight:500">Dark mode for the admin dashboard</span><span class="tr dim" style="font-size:12.5px">Pulling the sandbox image on fsn1-02</span></span>
+<span class="dim" style="font-size:12px;flex:none;line-height:20px">just now</span>
+</a>
+
+<a href="E-Run.dc.html" style="display:flex;gap:10px;align-items:flex-start;border-radius:10px;background:transparent;padding:7px 10px">
+<span aria-hidden="true" class="mut" style="flex:none;text-align:center;font-size:12px;line-height:20px;min-width:0">◌</span>
+<span style="display:flex;flex-direction:column;min-width:0;flex:1"><span class="tr" style="font-weight:500">Backfill missing invoice numbers</span><span class="tr dim" style="font-size:12.5px">Second in line for a slot on fsn1-02</span></span>
+<span class="dim" style="font-size:12px;flex:none;line-height:20px">2 min</span>
+</a>
+
+</div>
+
+<div style="display:flex;flex-direction:column;gap:1px">
+<div style="display:flex;align-items:baseline;gap:8px;padding:6px 10px"><span class="lbl">Ready</span><span class="dim" style="font-size:12px">3</span><span class="dim tr" style="font-size:12px;margin-left:auto"></span></div>
+
+<a href="E-Run.dc.html" style="display:flex;gap:10px;align-items:flex-start;border-radius:10px;background:transparent;padding:7px 10px">
+<span aria-hidden="true" class="mut" style="flex:none;text-align:center;font-size:12px;line-height:20px;min-width:0">✓</span>
+<span style="display:flex;flex-direction:column;min-width:0;flex:1"><span class="tr" style="font-weight:500">Replace moment.js with date-fns</span><span class="tr dim" style="font-size:12.5px">+214 −380 in 31 files · all 212 tests pass</span></span>
+<span class="dim" style="font-size:12px;flex:none;line-height:20px">26 min</span>
+</a>
+
+<a href="E-Run.dc.html" style="display:flex;gap:10px;align-items:flex-start;border-radius:10px;background:transparent;padding:7px 10px">
+<span aria-hidden="true" class="mut" style="flex:none;text-align:center;font-size:12px;line-height:20px;min-width:0">✓</span>
+<span style="display:flex;flex-direction:column;min-width:0;flex:1"><span class="tr" style="font-weight:500">Add OpenTelemetry tracing to the worker</span><span class="tr dim" style="font-size:12.5px">+167 −12 in 9 files · not committed yet</span></span>
+<span class="dim" style="font-size:12px;flex:none;line-height:20px">1 h</span>
+</a>
+
+<a href="E-Run.dc.html" style="display:flex;gap:10px;align-items:flex-start;border-radius:10px;background:transparent;padding:7px 10px">
+<span aria-hidden="true" class="mut" style="flex:none;text-align:center;font-size:12px;line-height:20px;min-width:0">✓</span>
+<span style="display:flex;flex-direction:column;min-width:0;flex:1"><span class="tr" style="font-weight:500">Explain the retry logic in the webhook consumer</span><span class="tr dim" style="font-size:12.5px">Answered, no files changed</span></span>
+<span class="dim" style="font-size:12px;flex:none;line-height:20px">2 h</span>
+</a>
+
+</div>
+
+<div style="display:flex;flex-direction:column;gap:1px">
+<div style="display:flex;align-items:baseline;gap:8px;padding:6px 10px"><span class="lbl">Stopped</span><span class="dim" style="font-size:12px">2</span><span class="dim tr" style="font-size:12px;margin-left:auto"></span></div>
+
+<a href="E-Run.dc.html" style="display:flex;gap:10px;align-items:flex-start;border-radius:10px;background:transparent;padding:7px 10px">
+<span aria-hidden="true" class="mut" style="flex:none;text-align:center;font-size:12px;line-height:20px;min-width:0">✕</span>
+<span style="display:flex;flex-direction:column;min-width:0;flex:1"><span class="tr" style="font-weight:500">Regenerate API client from the OpenAPI spec</span><span class="tr dim" style="font-size:12.5px">Failed: sandbox ran out of disk space (20 GB)</span></span>
+<span class="dim" style="font-size:12px;flex:none;line-height:20px">3 h</span>
+</a>
+
+<a href="E-Run.dc.html" style="display:flex;gap:10px;align-items:flex-start;border-radius:10px;background:transparent;padding:7px 10px">
+<span aria-hidden="true" class="mut" style="flex:none;text-align:center;font-size:12px;line-height:20px;min-width:0">■</span>
+<span style="display:flex;flex-direction:column;min-width:0;flex:1"><span class="tr" style="font-weight:500">Bump Node to 22 in all Dockerfiles</span><span class="tr dim" style="font-size:12.5px">Interrupted by you after 6 min</span></span>
+<span class="dim" style="font-size:12px;flex:none;line-height:20px">5 h</span>
+</a>
+
+</div>
+
+<div style="display:flex;flex-direction:column;gap:1px">
+<div style="display:flex;align-items:baseline;gap:8px;padding:6px 10px"><span class="lbl">Asleep</span><span class="dim" style="font-size:12px">2</span><span class="dim tr" style="font-size:12px;margin-left:auto">wake with a message</span></div>
+
+<a href="E-Run.dc.html" style="display:flex;gap:10px;align-items:flex-start;border-radius:10px;background:transparent;padding:7px 10px">
+<span aria-hidden="true" class="mut" style="flex:none;text-align:center;font-size:12px;line-height:20px;min-width:0">○</span>
+<span style="display:flex;flex-direction:column;min-width:0;flex:1"><span class="tr" style="font-weight:400">Set up Playwright smoke tests</span></span>
+<span class="dim" style="font-size:12px;flex:none;line-height:20px">2 days</span>
+</a>
+
+<a href="E-Run.dc.html" style="display:flex;gap:10px;align-items:flex-start;border-radius:10px;background:transparent;padding:7px 10px">
+<span aria-hidden="true" class="mut" style="flex:none;text-align:center;font-size:12px;line-height:20px;min-width:0">○</span>
+<span style="display:flex;flex-direction:column;min-width:0;flex:1"><span class="tr" style="font-weight:400">Convert CSV export to streaming</span></span>
+<span class="dim" style="font-size:12px;flex:none;line-height:20px">3 days</span>
+</a>
+
+</div>
+
+<div style="display:flex;flex-direction:column;gap:1px">
+<div style="display:flex;align-items:baseline;gap:8px;padding:6px 10px"><span class="lbl">Expired</span><span class="dim" style="font-size:12px">1</span><span class="dim tr" style="font-size:12px;margin-left:auto">read-only</span></div>
+
+<a href="E-Run.dc.html" style="display:flex;gap:10px;align-items:flex-start;border-radius:10px;background:transparent;padding:7px 10px">
+<span aria-hidden="true" class="mut" style="flex:none;text-align:center;font-size:12px;line-height:20px;min-width:0">–</span>
+<span style="display:flex;flex-direction:column;min-width:0;flex:1"><span class="tr" style="font-weight:400">Investigate memory leak in the image resizer</span></span>
+<span class="dim" style="font-size:12px;flex:none;line-height:20px">5 weeks</span>
+</a>
+
+</div>
+
+</nav>
+
+<div style="border-top:1px solid var(--line);padding:12px 16px;display:flex;flex-direction:column;gap:4px;flex:none">
+
+<div style="display:flex;align-items:center;gap:10px;height:26px"><span class="mono" style="width:62px;color:var(--fg);flex:none">fsn1-01</span><span style="display:flex;gap:3px;flex:none"><span style="width:10px;height:10px;border-radius:2px;background:var(--fg)"></span><span style="width:10px;height:10px;border-radius:2px;background:var(--fg)"></span><span style="width:10px;height:10px;border-radius:2px;background:var(--fg)"></span><span style="width:10px;height:10px;border-radius:2px;border:1px solid var(--line2)"></span></span><span class="dim tr" style="font-size:12px;margin-left:auto">CPU 62% · RAM 71%</span></div>
+
+<div style="display:flex;align-items:center;gap:10px;height:26px"><span class="mono" style="width:62px;color:var(--fg);flex:none">fsn1-02</span><span style="display:flex;gap:3px;flex:none"><span style="width:10px;height:10px;border-radius:2px;background:var(--fg)"></span><span style="width:10px;height:10px;border-radius:2px;background:var(--fg)"></span><span style="width:10px;height:10px;border-radius:2px;background:var(--fg)"></span><span style="width:10px;height:10px;border-radius:2px;background:var(--fg)"></span></span><span class="dim tr" style="font-size:12px;margin-left:auto">CPU 81% · RAM 77% · 1 queued</span></div>
+
+<div style="display:flex;align-items:center;gap:10px;height:26px"><span class="mono" style="width:62px;color:var(--fg);flex:none">hel1-01</span><span style="display:flex;gap:3px;flex:none"><span style="width:10px;height:10px;border-radius:2px;background:var(--fg)"></span><span style="width:10px;height:10px;border-radius:2px;background:var(--fg)"></span><span style="width:10px;height:10px;border-radius:2px;border:1px solid var(--line2)"></span><span style="width:10px;height:10px;border-radius:2px;border:1px solid var(--line2)"></span></span><span class="dim tr" style="font-size:12px;margin-left:auto">CPU 24% · RAM 38%</span></div>
+
+<span class="dim" style="font-size:12.5px;padding-top:4px">1 run queued for fsn1-02</span>
+</div>
+
+</aside>
+<div style="flex:1;min-width:0;display:flex;flex-direction:column">
+<div style="display:flex;align-items:center;gap:4px;height:52px;padding:0 16px 0 12px;flex:none">
+<button class="ibt" aria-label="Toggle sidebars"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"></rect><path d="M9.5 4.5v15"></path></svg></button><button class="ibt" aria-label="Back"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg></button><button class="ibt" aria-label="Forward"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+<span class="mut tr" style="font-size:13px;margin-left:8px">kestrel / Runs / storefront</span>
+<span style="flex:1"></span>
+<button class="ibt" aria-label="Search, Command K"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="M16 16l4.5 4.5"></path></svg></button>
+<button class="ibt" aria-label="1 other run needs you" style="position:relative"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 16.5v-5a5.5 5.5 0 0 1 11 0v5l1.5 2h-14zM10 20.5h4"></path></svg><span aria-hidden="true" style="position:absolute;top:6px;right:7px;width:6px;height:6px;border-radius:3px;background:var(--fg)"></span></button>
+<button class="ibt ibt-p" aria-label="New run" style="margin-left:6px"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.5H6.5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V12"></path><path d="M17.8 3.9a1.6 1.6 0 0 1 2.3 2.3L12 14.3l-3 .7.7-3z"></path></svg></button>
+</div>
+<header style="padding:20px 32px 0;display:flex;flex-direction:column;gap:16px;flex:none;border-bottom:1px solid var(--line)">
+<div style="display:flex;align-items:center;gap:12px"><h1 class="tr" style="margin:0;font-size:22px;font-weight:600;letter-spacing:-0.01em">Migrate checkout to Stripe Payment Element</h1><span class="chip chip-i">Needs you</span><span style="flex:1"></span>
+<button class="ibt ibt-f" aria-label="Stop the run"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2"></rect></svg></button><button class="ibt ibt-f" aria-label="Commit and push"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.5"></circle><path d="M3 12h5.5M15.5 12H21"></path></svg></button><button class="btn btn-p"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="6" r="2"></circle><circle cx="7" cy="18" r="2"></circle><circle cx="17" cy="8" r="2"></circle><path d="M7 8v8M17 10v1a4 4 0 0 1-4 4H7"></path></svg>Create pull request</button>
+
+<button class="ibt" aria-label="More actions"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"></path></svg></button></div>
+<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-bottom:16px;margin-top:-4px"><span class="mut" style="font-size:13px;margin-right:6px">Waiting 12 min for your permission</span><button class="chip" style="height:28px;gap:7px;cursor:pointer;color:var(--fg)"><span class="mut" style="display:flex"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="6" r="2"></circle><circle cx="7" cy="18" r="2"></circle><circle cx="17" cy="8" r="2"></circle><path d="M7 8v8M17 10v1a4 4 0 0 1-4 4H7"></path></svg></span><span class="mono" style="font-size:12px">kestrel/storefront · factory/stripe-payment-element</span></button><button class="chip" style="height:28px;gap:7px;cursor:pointer;color:var(--fg)"><span class="mut" style="display:flex"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="6" rx="1.5"></rect><rect x="3.5" y="13.5" width="17" height="6" rx="1.5"></rect><path d="M7 7.5h.01M7 16.5h.01"></path></svg></span><span class="mono" style="font-size:12px">fsn1-01</span></button><button class="chip" style="height:28px;gap:7px;cursor:pointer;color:var(--fg)"><span class="mut" style="display:flex"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="8" width="14" height="11" rx="3"></rect><path d="M12 8V4.5M9.5 13v1.5M14.5 13v1.5"></path></svg></span>Claude Code + reviewer <span class="dim">· opus-5.5</span></button><button class="chip" style="height:28px;gap:7px;cursor:pointer;color:var(--fg)"><span class="mut" style="display:flex"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19.5V11M12 19.5V4.5M19 19.5V14"></path></svg></span>412k tokens <span class="dim">· $3.84</span></button><button class="chip" style="height:28px;gap:8px;cursor:pointer;color:var(--fg)"><span class="dim">Context</span><span style="width:56px;height:4px;border-radius:2px;background:var(--track);display:block"><span style="display:block;height:4px;border-radius:2px;background:var(--fg);width:61%"></span></span>61%</button><button class="chip" style="height:28px;gap:7px;cursor:pointer;color:var(--fg)"><span class="mut" style="display:flex"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 7.5V12l3 2"></path></svg></span>kept 14 days after sleep</button></div>
+</header>
+<div style="flex:1;min-height:0;display:flex">
+<div style="flex:0 0 680px;min-width:0;display:flex;justify-content:center;border-right:0">
+<div style="width:100%;max-width:100%;display:flex;flex-direction:column;min-height:0">
+<div style="flex:1 1 0;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end;padding:24px 24px 16px">
+<div style="display:flex;flex-direction:column;gap:18px;flex:none">
+<div style="align-self:flex-end;max-width:88%;background:var(--raised);border-radius:12px;padding:12px 16px;font-size:15px;line-height:1.55">Migrate the checkout page from the legacy Card Element to Stripe's Payment Element. Keep the order summary as it is. Staging keys are already in the sandbox env.<div class="dim" style="font-size:12px;margin-top:6px">You · 14:02</div></div>
+<div style="font-size:15px;line-height:1.6">I'll find every place the Card Element is used first, then swap in the Payment Element behind the same form state so the order summary stays untouched.</div>
+<div class="card" style="padding:14px 16px;display:flex;flex-direction:column;gap:8px">
+<div style="display:flex;justify-content:space-between"><span class="h">Plan</span><span class="dim" style="font-size:12.5px">3 of 5 done</span></div>
+<div class="mut" style="display:flex;gap:10px"><span aria-hidden="true" style="width:14px;flex:none">✓</span><span>Audit current Card Element usage</span></div>
+<div class="mut" style="display:flex;gap:10px"><span aria-hidden="true" style="width:14px;flex:none">✓</span><span>Add the Elements provider and the Payment Element</span></div>
+<div class="mut" style="display:flex;gap:10px"><span aria-hidden="true" style="width:14px;flex:none">✓</span><span>Create the PaymentIntent endpoint</span></div>
+<div style="display:flex;gap:10px;font-weight:500"><span aria-hidden="true" style="width:14px;flex:none">◐</span><span>Add payment_intent_id to orders and migrate staging</span></div>
+<div class="dim" style="display:flex;gap:10px"><span aria-hidden="true" style="width:14px;flex:none">○</span><span>Update the end-to-end checkout test</span></div>
+</div>
+<button class="tool"><span aria-hidden="true">›</span><span style="flex:1">Explored 14 files</span><span class="mono dim">Read 11 · Grep 3 · 38 s</span></button>
+<div style="font-size:15px;line-height:1.6">The Card Element is used in three places, all inside <span class="mono">src/checkout</span>. The server creates charges directly, so it needs a PaymentIntent endpoint as well.</div>
+<div class="card" style="overflow:hidden;background:transparent">
+<button class="tool" style="border:0;border-bottom:1px solid var(--line);border-radius:0"><span aria-hidden="true">⌄</span><span style="flex:1;color:var(--fg)">Edited 4 files</span><span class="mono dim">+167 −52</span></button>
+<div class="mono" style="display:flex;justify-content:space-between;gap:12px;padding:6px 12px 6px 32px"><span class="tr mut">src/checkout/PaymentForm.tsx</span><span class="dim" style="flex:none">+86 −41</span></div>
+<div class="mono" style="display:flex;justify-content:space-between;gap:12px;padding:6px 12px 6px 32px"><span class="tr mut">src/checkout/CheckoutPage.tsx</span><span class="dim" style="flex:none">+12 −9</span></div>
+<div class="mono" style="display:flex;justify-content:space-between;gap:12px;padding:6px 12px 6px 32px"><span class="tr mut">src/api/payment-intent.ts</span><span class="dim" style="flex:none">+58 new</span></div>
+<div class="mono" style="display:flex;justify-content:space-between;gap:12px;padding:6px 12px 8px 32px"><span class="tr mut">src/checkout/wallets.ts</span><span class="dim" style="flex:none">+11 −2</span></div>
+</div>
+<button class="tool"><span aria-hidden="true">›</span><span class="mono tr" style="flex:1;color:var(--fg)">$ pnpm typecheck</span><span class="mono dim" style="flex:none">passed · 6.2 s</span></button>
+<button class="tool"><span aria-hidden="true">›</span><span class="mono tr" style="flex:1;color:var(--fg)">$ pnpm test checkout</span><span class="mono dim" style="flex:none">18 passed · 11.4 s</span></button>
+<div style="border:1px dashed var(--line2);border-radius:12px;padding:12px 16px;display:flex;flex-direction:column;gap:6px">
+<div style="display:flex;justify-content:space-between;gap:12px;font-size:12.5px"><span class="h">Reviewer note</span><span class="dim tr">second agent · sonnet-5.5</span></div>
+<div class="mut" style="font-size:14px;line-height:1.55">PaymentForm.tsx calls confirmPayment without a return_url. Cards that need 3-D Secure will redirect and never come back.</div>
+</div>
+<div style="font-size:15px;line-height:1.6">Good catch. I added a return_url that points to the order's completion page and reran the checkout tests.</div>
+<div style="align-self:flex-end;max-width:88%;background:var(--raised);border-radius:12px;padding:12px 16px;font-size:15px;line-height:1.55">Also keep Apple Pay enabled, we turned it on last month.<div class="dim" style="font-size:12px;margin-top:6px">You · 14:19 · sent while the agent was working</div></div>
+<div style="font-size:15px;line-height:1.6">Apple Pay stays on: the Payment Element now sets wallets.applePay to "auto". Next is the database. The orders table needs a payment_intent_id column before the webhook can match payments.</div>
+<div style="border:1px solid var(--line2);border-radius:12px;background:var(--raised);padding:16px;display:flex;flex-direction:column;gap:12px">
+<div style="display:flex;align-items:center;gap:8px"><span class="chip chip-i">Needs you</span><span class="h tr" style="flex:1">Permission to run a command</span><span class="dim" style="font-size:12px;flex:none">waiting 12 min</span></div>
+<div class="mono" style="background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;color:var(--fg)">$ pnpm prisma migrate deploy</div>
+<div class="mut" style="font-size:13.5px;line-height:1.55">Applies migration <span class="mono">20261121_add_payment_intent_id</span> to the staging database. The host <span class="mono">db.staging.kestrel.internal</span> is not on this run's network allowlist.</div>
+<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-p">Allow once</button><button class="btn">Always allow in this run</button><button class="btn">Deny</button><button class="btn btn-g">Deny and say what to do instead</button></div>
+</div>
+</div>
+
+</div>
+<div style="padding:0 24px 20px;flex:none"><div class="rb" style="border:1px solid var(--line2);border-radius:12px;background:var(--panel);padding:12px 14px 10px;display:flex;flex-direction:column;gap:8px">
+<textarea aria-label="Message to the agent" rows="2" placeholder="Reply, or redirect the agent while it works…" style="font-size:15px;line-height:1.5"></textarea>
+<div style="display:flex;align-items:center;gap:8px"><button class="ibt" aria-label="Attach a file"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 11.5l-7.2 7.2a4.5 4.5 0 0 1-6.4-6.4l8-8a3 3 0 0 1 4.3 4.3l-8 8a1.5 1.5 0 0 1-2.2-2.2l7.3-7.2"></path></svg></button><span class="dim tr" style="font-size:12px;flex:1">Enter to send · Shift+Enter for a new line</span><button class="ibt ibt-f" aria-label="Interrupt the agent"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2"></rect></svg></button><button class="ibt ibt-p" aria-label="Send"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"></path></svg></button></div>
+</div></div>
+</div>
+</div>
+
+<section aria-label="Result" style="flex:1;min-width:0;display:flex;flex-direction:column">
+<div style="display:flex;align-items:center;gap:4px;height:48px;padding:0 12px;flex:none"><button class="btn" style="border-color:transparent;background:var(--raised)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v6M5 8h6M13 16h6"></path><rect x="3.5" y="3.5" width="17" height="17" rx="2.5"></rect></svg>Changes · 6 files</button><button class="btn btn-g"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h7l4 4V20a.5.5 0 0 1-.5.5h-10A.5.5 0 0 1 7 20z"></path><path d="M14 3.5V8h4"></path></svg>Files</button><button class="btn btn-g"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"></path><circle cx="12" cy="12" r="2.5"></circle></svg>Preview</button><button class="btn btn-g"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2.5"></rect><path d="M7.5 9.5l3 2.5-3 2.5M13 15h3.5"></path></svg>Terminal</button><span style="flex:1"></span><span class="mono dim">+173 −52</span></div>
+<div style="flex:1;min-height:0;display:flex">
+<div style="flex:1;min-width:0;display:flex;flex-direction:row">
+<div style="width:280px;flex:none;padding:8px">
+<button style="display:flex;align-items:center;gap:10px;width:100%;height:30px;padding:0 10px;border:0;border-radius:6px;background:var(--hover);text-align:left;cursor:pointer"><span class="mono tr" style="flex:1;color:var(--fg)">src/checkout/PaymentForm.tsx</span><span class="mono dim" style="flex:none">+86 −41</span></button>
+
+<button style="display:flex;align-items:center;gap:10px;width:100%;height:30px;padding:0 10px;border:0;border-radius:6px;background:transparent;text-align:left;cursor:pointer"><span class="mono tr" style="flex:1;color:var(--fg)">src/checkout/CheckoutPage.tsx</span><span class="mono dim" style="flex:none">+12 −9</span></button>
+
+<button style="display:flex;align-items:center;gap:10px;width:100%;height:30px;padding:0 10px;border:0;border-radius:6px;background:transparent;text-align:left;cursor:pointer"><span class="mono tr" style="flex:1;color:var(--fg)">src/api/payment-intent.ts</span><span class="mono dim" style="flex:none">+58 new</span></button>
+
+<button style="display:flex;align-items:center;gap:10px;width:100%;height:30px;padding:0 10px;border:0;border-radius:6px;background:transparent;text-align:left;cursor:pointer"><span class="mono tr" style="flex:1;color:var(--fg)">src/checkout/wallets.ts</span><span class="mono dim" style="flex:none">+11 −2</span></button>
+
+<button style="display:flex;align-items:center;gap:10px;width:100%;height:30px;padding:0 10px;border:0;border-radius:6px;background:transparent;text-align:left;cursor:pointer"><span class="mono tr" style="flex:1;color:var(--fg)">prisma/schema.prisma</span><span class="mono dim" style="flex:none">+3</span></button>
+
+<button style="display:flex;align-items:center;gap:10px;width:100%;height:30px;padding:0 10px;border:0;border-radius:6px;background:transparent;text-align:left;cursor:pointer"><span class="mono tr" style="flex:1;color:var(--fg)">prisma/migrations/20261121_add_payment_intent_id/migration.sql</span><span class="mono dim" style="flex:none">+3 new</span></button>
+</div>
+<div style="flex:1;min-width:0;min-height:0;overflow:hidden"><div style="display:flex;flex-direction:column;min-width:0">
+<div style="display:flex;align-items:center;gap:10px;height:40px;padding:0 14px;border-bottom:1px solid var(--line)"><span class="mono tr" style="color:var(--fg)">src/checkout/PaymentForm.tsx</span><span class="mono dim" style="flex:none">+86 −41</span><span style="flex:1"></span><button class="btn btn-g">Open file</button></div>
+<div style="padding:8px 0;overflow:hidden">
+
+<div class="mono" style="display:flex;background:transparent;color:var(--fg2);line-height:22px;min-height:22px"><span class="dim" style="width:42px;text-align:right;flex:none">12</span><span class="dim" style="width:42px;text-align:right;flex:none">12</span><span style="width:28px;text-align:center;flex:none"> </span><span style="white-space:pre">import { useState } from 'react';</span></div>
+
+<div class="mono" style="display:flex;background:var(--del);color:var(--delfg);line-height:22px;min-height:22px"><span class="dim" style="width:42px;text-align:right;flex:none">13</span><span class="dim" style="width:42px;text-align:right;flex:none"></span><span style="width:28px;text-align:center;flex:none">-</span><span style="white-space:pre">import { CardElement, useElements, useStripe } from '@stripe/react-stripe-js';</span></div>
+
+<div class="mono" style="display:flex;background:var(--add);color:var(--addfg);line-height:22px;min-height:22px"><span class="dim" style="width:42px;text-align:right;flex:none"></span><span class="dim" style="width:42px;text-align:right;flex:none">13</span><span style="width:28px;text-align:center;flex:none">+</span><span style="white-space:pre">import { PaymentElement, useElements, useStripe } from '@stripe/react-stripe-js';</span></div>
+
+<div class="mono" style="display:flex;background:transparent;color:var(--fg2);line-height:22px;min-height:22px"><span class="dim" style="width:42px;text-align:right;flex:none">14</span><span class="dim" style="width:42px;text-align:right;flex:none">14</span><span style="width:28px;text-align:center;flex:none"> </span><span style="white-space:pre">import { useCart } from '../hooks/useCart';</span></div>
+
+<div class="mono" style="display:flex;background:var(--add);color:var(--addfg);line-height:22px;min-height:22px"><span class="dim" style="width:42px;text-align:right;flex:none"></span><span class="dim" style="width:42px;text-align:right;flex:none">15</span><span style="width:28px;text-align:center;flex:none">+</span><span style="white-space:pre">import { paymentOptions } from './wallets';</span></div>
+
+<div class="mono" style="display:flex;background:transparent;color:var(--fg2);line-height:22px;min-height:22px"><span class="dim" style="width:42px;text-align:right;flex:none">15</span><span class="dim" style="width:42px;text-align:right;flex:none">16</span><span style="width:28px;text-align:center;flex:none"> </span><span style="white-space:pre"></span></div>
+
+<div class="mono" style="display:flex;background:transparent;color:var(--fg2);line-height:22px;min-height:22px"><span class="dim" style="width:42px;text-align:right;flex:none">31</span><span class="dim" style="width:42px;text-align:right;flex:none">32</span><span style="width:28px;text-align:center;flex:none"> </span><span style="white-space:pre">export function PaymentForm({ orderId, clientSecret }: Props) {</span></div>
+
+<div class="mono" style="display:flex;background:transparent;color:var(--fg2);line-height:22px;min-height:22px"><span class="dim" style="width:42px;text-align:right;flex:none">32</span><span class="dim" style="width:42px;text-align:right;flex:none">33</span><span style="width:28px;text-align:center;flex:none"> </span><span style="white-space:pre">  const stripe = useStripe();</span></div>
+
+<div class="mono" style="display:flex;background:transparent;color:var(--fg2);line-height:22px;min-height:22px"><span class="dim" style="width:42px;text-align:right;flex:none">33</span><span class="dim" style="width:42px;text-align:right;flex:none">34</span><span style="width:28px;text-align:center;flex:none"> </span><span style="white-space:pre">  const elements = useElements();</span></div>
+
+<div class="mono" style="display:flex;background:var(--del);color:var(--delfg);line-height:22px;min-height:22px"><span class="dim" style="width:42px;text-align:right;flex:none">34</span><span class="dim" style="width:42px;text-align:right;flex:none"></span><span style="width:28px;text-align:center;flex:none">-</span><span style="white-space:pre">  const [cardError, setCardError] = useState&lt;string | null&gt;(null);</span></div>
+
+<div class="mono" style="display:flex;background:var(--add);color:var(--addfg);line-height:22px;min-height:22px"><span class="dim" style="width:42px;text-align:right;flex:none"></span><span class="dim" style="width:42px;text-align:right;flex:none">35</span><span style="width:28px;text-align:center;flex:none">+</span><span style="white-space:pre">  const [error, setError] = useState&lt;string | null&gt;(null);</span></div>
+
+<div class="mono" style="display:flex;background:transparent;color:var(--fg2);line-height:22px;min-height:22px"><span class="dim" style="width:42px;text-align:right;flex:none">35</span><span class="dim" style="width:42px;text-align:right;flex:none">36</span><span style="width:28px;text-align:center;flex:none"> </span><span style="white-space:pre"></span></div>
+
+<div class="mono" style="display:flex;background:transparent;color:var(--fg2);line-height:22px;min-height:22px"><span class="dim" style="width:42px;text-align:right;flex:none">36</span><span class="dim" style="width:42px;text-align:right;flex:none">37</span><span style="width:28px;text-align:center;flex:none"> </span><span style="white-space:pre">  async function onSubmit(e: React.FormEvent) {</span></div>
+
+<div class="mono" style="display:flex;background:transparent;color:var(--fg2);line-height:22px;min-height:22px"><span class="dim" style="width:42px;text-align:right;flex:none">37</span><span class="dim" style="width:42px;text-align:right;flex:none">38</span><span style="width:28px;text-align:center;flex:none"> </span><span style="white-space:pre">    e.preventDefault();</span></div>
+
+<div class="mono" style="display:flex;background:var(--del);color:var(--delfg);line-height:22px;min-height:22px"><span class="dim" style="width:42px;text-align:right;flex:none">38</span><span class="dim" style="width:42px;text-align:right;flex:none"></span><span style="width:28px;text-align:center;flex:none">-</span><span style="white-space:pre">    const card = elements?.getElement(CardElement);</span></div>
+
+<div class="mono" style="display:flex;background:var(--del);color:var(--delfg);line-height:22px;min-height:22px"><span class="dim" style="width:42px;text-align:right;flex:none">39</span><span class="dim" style="width:42px;text-align:right;flex:none"></span><span style="width:28px;text-align:center;flex:none">-</span><span style="white-space:pre">    if (!stripe || !card) return;</span></div>
+
+<div class="mono" style="display:flex;background:var(--del);color:var(--delfg);line-height:22px;min-height:22px"><span class="dim" style="width:42px;text-align:right;flex:none">40</span><span class="dim" style="width:42px;text-align:right;flex:none"></span><span style="width:28px;text-align:center;flex:none">-</span><span style="white-space:pre">    const result = await stripe.confirmCardPayment(clientSecret, {</span></div>
+
+<div class="mono" style="display:flex;background:var(--del);color:var(--delfg);line-height:22px;min-height:22px"><span class="dim" style="width:42px;text-align:right;flex:none">41</span><span class="dim" style="width:42px;text-align:right;flex:none"></span><span style="width:28px;text-align:center;flex:none">-</span><span style="white-space:pre">      payment_method: { card },</span></div>
+
+<div class="mono" style="display:flex;background:var(--del);color:var(--delfg);line-height:22px;min-height:22px"><span class="dim" style="width:42px;text-align:right;flex:none">42</span><span class="dim" style="width:42px;text-align:right;flex:none"></span><span style="width:28px;text-align:center;flex:none">-</span><span style="white-space:pre">    });</span></div>
+
+<div class="mono" style="display:flex;background:var(--add);color:var(--addfg);line-height:22px;min-height:22px"><span class="dim" style="width:42px;text-align:right;flex:none"></span><span class="dim" style="width:42px;text-align:right;flex:none">39</span><span style="width:28px;text-align:center;flex:none">+</span><span style="white-space:pre">    if (!stripe || !elements) return;</span></div>
+
+<div class="mono" style="display:flex;background:var(--add);color:var(--addfg);line-height:22px;min-height:22px"><span class="dim" style="width:42px;text-align:right;flex:none"></span><span class="dim" style="width:42px;text-align:right;flex:none">40</span><span style="width:28px;text-align:center;flex:none">+</span><span style="white-space:pre">    const result = await stripe.confirmPayment({</span></div>
+
+<div class="mono" style="display:flex;background:var(--add);color:var(--addfg);line-height:22px;min-height:22px"><span class="dim" style="width:42px;text-align:right;flex:none"></span><span class="dim" style="width:42px;text-align:right;flex:none">41</span><span style="width:28px;text-align:center;flex:none">+</span><span style="white-space:pre">      elements,</span></div>
+
+<div class="mono" style="display:flex;background:var(--add);color:var(--addfg);line-height:22px;min-height:22px"><span class="dim" style="width:42px;text-align:right;flex:none"></span><span class="dim" style="width:42px;text-align:right;flex:none">42</span><span style="width:28px;text-align:center;flex:none">+</span><span style="white-space:pre">      confirmParams: { return_url: origin + '/orders/' + orderId + '/complete' },</span></div>
+
+<div class="mono" style="display:flex;background:var(--add);color:var(--addfg);line-height:22px;min-height:22px"><span class="dim" style="width:42px;text-align:right;flex:none"></span><span class="dim" style="width:42px;text-align:right;flex:none">43</span><span style="width:28px;text-align:center;flex:none">+</span><span style="white-space:pre">    });</span></div>
+
+<div class="mono" style="display:flex;background:transparent;color:var(--fg2);line-height:22px;min-height:22px"><span class="dim" style="width:42px;text-align:right;flex:none">43</span><span class="dim" style="width:42px;text-align:right;flex:none">44</span><span style="width:28px;text-align:center;flex:none"> </span><span style="white-space:pre">    if (result.error) setError(result.error.message ?? 'Payment failed');</span></div>
+
+<div class="mono" style="display:flex;background:transparent;color:var(--fg2);line-height:22px;min-height:22px"><span class="dim" style="width:42px;text-align:right;flex:none">44</span><span class="dim" style="width:42px;text-align:right;flex:none">45</span><span style="width:28px;text-align:center;flex:none"> </span><span style="white-space:pre">  }</span></div>
+
+<div class="mono" style="display:flex;background:transparent;color:var(--fg2);line-height:22px;min-height:22px"><span class="dim" style="width:42px;text-align:right;flex:none">45</span><span class="dim" style="width:42px;text-align:right;flex:none">46</span><span style="width:28px;text-align:center;flex:none"> </span><span style="white-space:pre"></span></div>
+
+<div class="mono" style="display:flex;background:transparent;color:var(--fg2);line-height:22px;min-height:22px"><span class="dim" style="width:42px;text-align:right;flex:none">57</span><span class="dim" style="width:42px;text-align:right;flex:none">58</span><span style="width:28px;text-align:center;flex:none"> </span><span style="white-space:pre">    &lt;form onSubmit={onSubmit} className=&quot;payment-form&quot;&gt;</span></div>
+
+<div class="mono" style="display:flex;background:var(--del);color:var(--delfg);line-height:22px;min-height:22px"><span class="dim" style="width:42px;text-align:right;flex:none">58</span><span class="dim" style="width:42px;text-align:right;flex:none"></span><span style="width:28px;text-align:center;flex:none">-</span><span style="white-space:pre">      &lt;CardElement onChange={handleCardChange} /&gt;</span></div>
+
+<div class="mono" style="display:flex;background:var(--add);color:var(--addfg);line-height:22px;min-height:22px"><span class="dim" style="width:42px;text-align:right;flex:none"></span><span class="dim" style="width:42px;text-align:right;flex:none">59</span><span style="width:28px;text-align:center;flex:none">+</span><span style="white-space:pre">      &lt;PaymentElement options={paymentOptions} /&gt;</span></div>
+
+<div class="mono" style="display:flex;background:transparent;color:var(--fg2);line-height:22px;min-height:22px"><span class="dim" style="width:42px;text-align:right;flex:none">59</span><span class="dim" style="width:42px;text-align:right;flex:none">60</span><span style="width:28px;text-align:center;flex:none"> </span><span style="white-space:pre">      {error &amp;&amp; &lt;p role=&quot;alert&quot;&gt;{error}&lt;/p&gt;}</span></div>
+
+<div class="mono" style="display:flex;background:transparent;color:var(--fg2);line-height:22px;min-height:22px"><span class="dim" style="width:42px;text-align:right;flex:none">60</span><span class="dim" style="width:42px;text-align:right;flex:none">61</span><span style="width:28px;text-align:center;flex:none"> </span><span style="white-space:pre">      &lt;button disabled={!stripe}&gt;Pay {formatPrice(total)}&lt;/button&gt;</span></div>
+
+<div class="mono" style="display:flex;background:transparent;color:var(--fg2);line-height:22px;min-height:22px"><span class="dim" style="width:42px;text-align:right;flex:none">61</span><span class="dim" style="width:42px;text-align:right;flex:none">62</span><span style="width:28px;text-align:center;flex:none"> </span><span style="white-space:pre">    &lt;/form&gt;</span></div>
+
+</div>
+</div></div>
+</div>
+<div style="width:540px;flex:none;background:var(--bg);margin:0 8px 8px 0;border-radius:14px;overflow:hidden"><div style="display:flex;flex-direction:column;min-width:0;height:100%">
+<div style="display:flex;align-items:center;gap:8px;height:40px;padding:0 12px;border-bottom:1px solid var(--line);flex:none"><span class="chip">Live preview</span><span class="mono tr dim" style="flex:1">r1.preview.factory.kestrel.dev/checkout</span><button class="btn btn-g">Reload</button><button class="btn btn-g">Open in tab</button></div>
+<div style="flex:1;min-height:0;background:#f5f5f2;color:#1b1b1a;padding:28px;display:flex;flex-direction:column;gap:20px;overflow:hidden;font-size:14px">
+<div style="display:flex;justify-content:space-between;font-size:15px"><span style="font-weight:600">Kestrel Supply</span><span style="color:#5c5c58">Cart → Checkout</span></div>
+<div style="font-size:26px;font-weight:600">Checkout</div>
+<div style="display:flex;gap:20px;flex-wrap:wrap;align-items:flex-start">
+<div style="flex:1 1 300px;background:#ffffff;border:1px solid #deded9;border-radius:10px;padding:18px;display:flex;flex-direction:column;gap:12px">
+<div style="font-weight:600">Payment</div>
+<div style="display:flex;gap:8px"><div style="flex:1;border:2px solid #1b1b1a;border-radius:8px;padding:10px;font-size:13px;font-weight:600">Card</div><div style="flex:1;border:1px solid #deded9;border-radius:8px;padding:10px;font-size:13px;color:#5c5c58">Apple Pay</div><div style="flex:1;border:1px solid #deded9;border-radius:8px;padding:10px;font-size:13px;color:#5c5c58">SEPA Debit</div></div>
+<div style="display:flex;flex-direction:column;gap:4px"><span style="font-size:12px;color:#5c5c58">Card number</span><div style="border:1px solid #deded9;border-radius:8px;padding:10px 12px">4242 4242 4242 4242</div></div>
+<div style="display:flex;gap:8px"><div style="flex:1;display:flex;flex-direction:column;gap:4px"><span style="font-size:12px;color:#5c5c58">Expiry</span><div style="border:1px solid #deded9;border-radius:8px;padding:10px 12px">12 / 28</div></div><div style="flex:1;display:flex;flex-direction:column;gap:4px"><span style="font-size:12px;color:#5c5c58">Security code</span><div style="border:1px solid #deded9;border-radius:8px;padding:10px 12px">•••</div></div></div>
+<div style="background:#1b1b1a;color:#ffffff;border-radius:8px;padding:12px;text-align:center;font-weight:600">Pay €84.90</div>
+</div>
+<div style="flex:1 1 220px;background:#ffffff;border:1px solid #deded9;border-radius:10px;padding:18px;display:flex;flex-direction:column;gap:10px">
+<div style="font-weight:600">Order summary</div>
+<div style="display:flex;justify-content:space-between;gap:12px"><span>Canvas tool roll</span><span>€49.00</span></div>
+<div style="display:flex;justify-content:space-between;gap:12px"><span>Waxed thread, 3 spools</span><span>€29.90</span></div>
+<div style="display:flex;justify-content:space-between;gap:12px;color:#5c5c58"><span>Shipping</span><span>€6.00</span></div>
+<div style="display:flex;justify-content:space-between;gap:12px;font-weight:600;border-top:1px solid #deded9;padding-top:10px"><span>Total</span><span>€84.90</span></div>
+</div>
+</div>
+</div>
+</div></div>
+</div>
+</section>
+
+</div>
+<div class="mono" style="display:flex;align-items:center;gap:20px;height:28px;padding:0 16px;background:var(--nav2);font-size:11.5px;color:var(--fg3);flex:none;white-space:nowrap;overflow:hidden"><span style="display:flex;align-items:center;gap:7px"><span aria-hidden="true" style="width:6px;height:6px;border-radius:3px;background:var(--fg2)"></span>Connected to factory.kestrel.dev</span><span>3 machines · 9 of 12 slots</span><span>5 h 64% · week 41%</span><span style="flex:1"></span><span>1 run queued for fsn1-02</span><span>v0.9.2</span></div>
+</div>
+</div>
+
+</body>
+</html>

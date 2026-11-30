@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react"
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react"
 import { toast } from "sonner"
 import { Link } from "wouter"
 import { CaretDownIcon, SidebarSimpleIcon, TicketIcon } from "@phosphor-icons/react"
@@ -19,10 +19,10 @@ import { cn } from "@/lib/utils"
 
 import { CredentialSelect, LimitDock } from "./credential-switch"
 import { Facts } from "./bits"
-import { PullRequestChip, RepoChip } from "./branch"
+import { PullRequestChip, RepoLine } from "./branch"
 import { Chat } from "./chat"
 import { Composer } from "./composer"
-import { countdown, parseDuration, runTitle, tokens, until, spendLine } from "./format"
+import { age, countdown, parseDuration, runTitle, tokens, until, spendLine } from "./format"
 import { StateGlyph } from "./glyph"
 import { ResizeHandle } from "./resize-handle"
 import { openRequest, RequestDock } from "./requests"
@@ -56,17 +56,21 @@ const statePill: Record<ViewState, string> = {
   expired: "Expired",
 }
 
-// SourceChip names the system and item a run came from, e.g. a ticket.
-function SourceChip({ source }: { source: RunSource }) {
+// Source names the system and item a run came from, e.g. a ticket.
+function Source({ source }: { source: RunSource }) {
   const text = [source.name, source.ref].filter(Boolean).join(" ")
-  const cls = "inline-flex h-6 min-w-0 items-center gap-1.5 rounded-full bg-muted px-2.5 font-medium text-muted-foreground text-xs"
+  const inner = <><TicketIcon weight="bold" className="size-3.5 shrink-0" /><span className="truncate">{text}</span></>
+  const cls = "inline-flex min-w-0 items-center gap-1.5"
   return source.url ? (
-    <a href={source.url} target="_blank" rel="noreferrer" className={cn(cls, "hover:text-foreground")} title={`Started from ${text}`}>
-      <TicketIcon weight="bold" className="size-3.5 shrink-0" /><span className="truncate">{text}</span>
-    </a>
+    <a href={source.url} target="_blank" rel="noreferrer" className={cn(cls, "transition-colors duration-(--duration-quick) hover:text-foreground")} title={`Started from ${text}`}>{inner}</a>
   ) : (
-    <span className={cls} title={`Started from ${text}`}><TicketIcon weight="bold" className="size-3.5 shrink-0" /><span className="truncate">{text}</span></span>
+    <span className={cls} title={`Started from ${text}`}>{inner}</span>
   )
+}
+
+// Dot parts the facts of the header's second line.
+function Dot() {
+  return <span aria-hidden className="shrink-0 opacity-50">·</span>
 }
 
 // spendTitle breaks a run's use down by model and kind of token.
@@ -113,11 +117,11 @@ function SandboxButton({ run, host, onChange }: { run: Run; host?: HostView; onC
     <>
       <Popover>
         <PopoverTrigger asChild>
-          <Button variant="secondary">
+          <Button variant="ghost" title="The sandbox: machine, profile, lifetime, sleep and delete">
             <StateGlyph state={awake ? "running" : expired ? "expired" : "sleeping"} size={14} label={false} still />
-            {expired ? "Work state removed" : awake ? `Sandbox ${where}` : `Asleep ${where}`}
-            {at && <span className="font-normal text-muted-foreground tnum">sleeps in {countdown(at - now)}</span>}
-            <CaretDownIcon weight="bold" className="size-3.5 text-muted-foreground" />
+            <span className="text-foreground">{expired ? "Work state removed" : awake ? (host?.name ?? "Sandbox") : `Asleep${where ? ` ${where}` : ""}`}</span>
+            {at && <span className="font-normal tnum max-md:hidden">sleeps in {countdown(at - now)}</span>}
+            <CaretDownIcon weight="bold" className="size-3" />
           </Button>
         </PopoverTrigger>
         <PopoverContent align="end" className="w-82">
@@ -219,6 +223,10 @@ export function useConfigChoices(base: ConfigOption[], chosen: Record<string, st
   }
 }
 
+// The width the conversation gets beside an open workspace on a wide
+// screen: its column of 820px and the padding around it.
+const conversationPane = 900
+
 export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
   const { data: run, refresh } = useRun(id)
   const { view } = useRunView(id)
@@ -247,58 +255,94 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
-  const open = layout.workspaceOpen
-  // The conversation keeps at least 400px; by default the workspace takes 46%.
+  // The workspace takes room when there is something in it: changes, a
+  // preview, an open file, a branch. A run that only talks keeps the whole
+  // width for the conversation, and the button in the header still opens
+  // the workspace. Hiding it by hand hides it for every run until it is
+  // shown again.
+  const [content, setContent] = useState<{ run: string; has?: boolean }>({ run: id })
+  const [asked, setAsked] = useState<string>()
+  const has = content.run === id ? content.has : undefined
+  const onContent = useCallback((h: boolean | undefined) => setContent({ run: id, has: h }), [id])
+  const open = layout.workspaceOpen && (has === true || asked === id)
+  const show = () => {
+    setAsked(id)
+    if (!layout.workspaceOpen) set({ workspaceOpen: true })
+  }
+  const hide = () => {
+    setAsked(undefined)
+    if (has) set({ workspaceOpen: false })
+  }
+  // The conversation keeps its column and the workspace takes the rest, at
+  // least 46% and at most what leaves the conversation 400px.
   const wsMax = Math.max(workspaceBounds.min, bodyWidth - 400)
-  const wsPx = Math.round(Math.min(wsMax, Math.max(workspaceBounds.min, live ?? layout.workspace ?? bodyWidth * 0.46)))
+  const wsDefault = Math.max(bodyWidth * 0.46, bodyWidth - conversationPane)
+  const wsPx = Math.round(Math.min(wsMax, Math.max(workspaceBounds.min, live ?? layout.workspace ?? wsDefault)))
+  // settled once the run's changes are known and drawn
+  const known = has !== undefined
+  const [settledFor, setSettledFor] = useState<string>()
+  useEffect(() => {
+    if (!known) return
+    const t = setTimeout(() => setSettledFor(id), 50)
+    return () => clearTimeout(t)
+  }, [known, id])
+  const settled = known && settledFor === id
   const tabs = useTabs(id)
-  const workspace = { openFile: (path: string) => { tabs.open(path); if (!layout.workspaceOpen) set({ workspaceOpen: true }) } }
+  const workspace = { openFile: (path: string) => { tabs.open(path); show() } }
 
   // ⌘\ or Ctrl+\ shows and hides the workspace.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === "\\") {
         e.preventDefault()
-        set({ workspaceOpen: !layout.workspaceOpen })
+        if (open) hide()
+        else show()
       }
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [layout, set])
+  })
 
   return (
     <WorkspaceProvider value={workspace}>
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex min-h-15 flex-wrap items-center gap-3 py-2.5 pr-3 pl-6">
-        <h1 className="truncate font-semibold text-[16px] leading-6">{title}</h1>
-        {state && (
-          <span className={cn("inline-flex h-6 items-center gap-1.5 rounded-full bg-muted px-2.5 font-medium text-xs", state === "waiting" ? "text-foreground" : "text-muted-foreground")}>
-            <StateGlyph state={state} size={12} label={false} />
-            {statePill[state]}
-          </span>
-        )}
-        {run?.owner && <span className="truncate text-muted-foreground text-sm">{run.owner}</span>}
-        {run?.repo && <RepoChip repo={run.repo} />}
-        {run?.repo?.pullRequest && <PullRequestChip pr={run.repo.pullRequest} />}
-        {run?.source && <SourceChip source={run.source} />}
-        <span className="flex-1" />
+      {/* Two lines: what the run is, then where it stands and where it
+          works. On the right only what is acted on. */}
+      <header className="flex min-h-14 shrink-0 items-center gap-1.5 border-b py-2 pr-2 pl-6">
+        <div className="flex min-w-0 flex-1 flex-col gap-px">
+          <h1 className="truncate font-semibold text-[15px] leading-5">{title}</h1>
+          <div className="flex min-w-0 items-center gap-2 overflow-hidden text-muted-foreground text-xs leading-4.5">
+            {state && (
+              <span className={cn("inline-flex shrink-0 items-center gap-1.5 font-medium", (state === "waiting" || state === "failed") && "text-foreground")}>
+                <StateGlyph state={state} size={12} label={false} />
+                {statePill[state]}
+                {run && <span className="font-normal tnum">· {age(run.updated)}</span>}
+              </span>
+            )}
+            {run?.repo && <><Dot /><RepoLine repo={run.repo} /></>}
+            {run?.owner && <><Dot /><span className="truncate">{run.owner}</span></>}
+            {run?.source && <><Dot /><Source source={run.source} /></>}
+          </div>
+        </div>
+        {run?.repo?.pullRequest && <PullRequestChip pr={run.repo.pullRequest} className="mr-1" />}
         {run && <SandboxButton run={run} host={host} onChange={refresh} />}
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={layout.workspaceOpen ? "Hide the workspace" : "Show the workspace"}
-          aria-pressed={layout.workspaceOpen}
-          title={layout.workspaceOpen ? "Hide the workspace (⌘\\)" : "Show the workspace (⌘\\)"}
-          onClick={() => set({ workspaceOpen: !layout.workspaceOpen })}
-        >
-          <SidebarSimpleIcon weight={layout.workspaceOpen ? "fill" : "bold"} className="-scale-x-100" />
-        </Button>
+        {!open && (
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Show the workspace"
+            title="Show the workspace (⌘\)"
+            onClick={show}
+          >
+            <SidebarSimpleIcon weight="bold" className="-scale-x-100" />
+          </Button>
+        )}
       </header>
       <div ref={body} className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
         <section aria-label="Conversation" className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <Chat run={id} view={view} openKey={pending?.key} width={columns.conversation[layout.width]} />
-          <div className="w-full px-6 pb-5">
-            <div className={cn("mx-auto flex w-full flex-col gap-2.5", columns.conversation[layout.width])}>
+          <Chat run={id} view={view} openKey={pending?.key} width={columns.conversation} />
+          <div className="w-full px-6 pb-4">
+            <div className={cn("mx-auto flex w-full flex-col gap-2.5", columns.conversation)}>
               {pending && <RequestDock key={pending.key} run={id} owner={owner} item={pending} />}
               {!pending && run && view.limitHit && view.openTurns.length === 0 && (
                 <LimitDock run={run} owner={owner} message={view.limitHit.message} prompt={view.limitHit.prompt} onDone={refresh} />
@@ -312,6 +356,7 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
                 commands={commands}
                 busy={busy}
                 disabled={expired}
+                context={view.usage}
                 placeholder={expired ? "This run has expired; its work state is gone." : busy ? `Steer ${agent} while it works` : `Message ${agent}`}
                 onSubmit={(text, images) => api.send(id, text, owner, images).then(refresh, (e) => { toast.error(e.message); throw e })}
                 onStop={() => api.cancel(id).catch((e) => toast.error(e.message))}
@@ -328,15 +373,16 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
         <div
           aria-hidden={!open}
           inert={!open}
-          style={{ "--ws-slot": `${open ? wsPx + 8 : 0}px` } as CSSProperties}
+          style={{ "--ws-slot": `${open ? wsPx : 0}px` } as CSSProperties}
           className={cn(
             "flex min-h-0 shrink-0 overflow-hidden max-lg:h-1/2 lg:w-(--ws-slot)",
-            live === undefined && "lg:transition-[width] lg:duration-200 lg:ease-out motion-reduce:transition-none",
+            // No slide while a run opens: the workspace is there or it is not.
+            live === undefined && settled && "lg:transition-[width] lg:duration-200 lg:ease-out motion-reduce:transition-none",
             !open && "max-lg:hidden",
           )}
         >
           <ResizeHandle
-            className="mb-3 max-lg:hidden"
+            className="-mr-2 max-lg:hidden"
             label="Workspace width"
             value={wsPx}
             min={workspaceBounds.min}
@@ -350,7 +396,7 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
             }}
             onReset={() => set({ workspace: undefined })}
           />
-          <Workspace run={id} record={run} onRunChange={refresh} view={view} tabs={tabs} width={wsPx} onCollapse={() => set({ workspaceOpen: false })}
+          <Workspace run={id} record={run} onRunChange={refresh} view={view} tabs={tabs} width={wsPx} onCollapse={hide} onContent={onContent}
             repo={run?.repo} title={title} busy={busy} owner={owner} />
         </div>
       </div>

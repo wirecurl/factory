@@ -1,33 +1,36 @@
 import { createContext, createElement, useCallback, useContext, useEffect, useState, type ReactNode } from "react"
 
+import type { GroupBy, Scope } from "@/lib/run-groups"
+
 import { useOwner } from "./use-run"
 
-// Layout is what each person may size to taste. It is kept in this browser,
-// per name, so two people sharing a browser keep their own.
-export type Width = "narrow" | "wide" | "full"
-
+// Layout is what each person may size and sort to taste. It is kept in this
+// browser, per name, so two people sharing a browser keep their own.
 export interface Layout {
-  sidebar: number // px
   workspace?: number // px; unset means the default share of the run view
   workspaceOpen: boolean
-  // how wide content columns are: the conversation, Home and list pages
-  width: Width
+  // whether the two navigations show; hidden, the content has the window
+  navOpen: boolean
+  // the runs the second navigation lists, and how it groups them
+  scope: Scope
+  groupBy: GroupBy
 }
 
-export const layoutDefaults: Layout = { sidebar: 240, workspaceOpen: true, width: "wide" }
+export const layoutDefaults: Layout = { workspaceOpen: true, navOpen: true, scope: "everyone", groupBy: "status" }
 
 // Bounds keep every pane usable.
-export const sidebarBounds = { min: 200, max: 400 }
 export const workspaceBounds = { min: 360 }
 
-// Column widths by choice. Narrow is the design's own measure (660px
-// conversation, 720px Home, 860px pages); wide and full use more of the
-// screen.
-export const columns: Record<"conversation" | "home" | "page", Record<Width, string>> = {
-  conversation: { narrow: "max-w-165", wide: "max-w-240", full: "max-w-none" },
-  home: { narrow: "max-w-180", wide: "max-w-240", full: "max-w-320" },
-  page: { narrow: "max-w-215", wide: "max-w-300", full: "max-w-none" },
-}
+// Column widths. Text keeps a measure that reads well; tables may use more
+// of the screen. Nobody has to choose a width: the columns stop growing on
+// their own.
+export const columns = {
+  conversation: "max-w-205", // 820px
+  home: "max-w-195", // 780px
+  page: "max-w-215", // 860px
+  list: "max-w-250", // 1000px, a table with few columns
+  table: "max-w-320", // 1280px
+} as const
 
 interface LayoutState {
   layout: Layout
@@ -37,13 +40,16 @@ interface LayoutState {
 
 const LayoutContext = createContext<LayoutState>({ layout: layoutDefaults, set: () => {}, reset: () => {} })
 
-// v3: content is wide by default, centered in a scroller that spans the panel.
 const storageKey = (owner: string) => `factory.layout.v3${owner ? `.${owner.toLowerCase()}` : ""}`
 
 function load(owner: string): Layout {
   try {
     const raw = localStorage.getItem(storageKey(owner)) ?? localStorage.getItem(storageKey(""))
-    return raw ? { ...layoutDefaults, ...JSON.parse(raw) } : layoutDefaults
+    if (!raw) return layoutDefaults
+    // Only what is still a choice is read; older versions kept more.
+    const kept = JSON.parse(raw) as Partial<Layout>
+    const known = Object.fromEntries(Object.entries(kept).filter(([k]) => k in layoutDefaults || k === "workspace"))
+    return { ...layoutDefaults, ...known }
   } catch {
     return layoutDefaults
   }

@@ -49,7 +49,9 @@ export type Item =
   | { kind: "plan"; key: string; entries: PlanEntry[] }
   | { kind: "permission"; key: string; request: Permission; time: string; resolved?: Resolved; resolvedAt?: string }
   | { kind: "question"; key: string; request: Question; time: string; resolved?: Resolved; resolvedAt?: string }
-  | { kind: "notice"; key: string; text: string; tone: "info" | "warn" | "error"; time: string }
+  // routine says what kind of housekeeping a notice is. Routine notices
+  // that follow each other are shown as one line, see lib/routine.ts.
+  | { kind: "notice"; key: string; text: string; tone: "info" | "warn" | "error"; time: string; routine?: Routine }
   // The end of a turn: how long it took and what it used.
   | {
       kind: "turn"
@@ -62,6 +64,8 @@ export type Item =
       cost?: { amount: number; currency: string }
       message?: string
     }
+
+export type Routine = "sleep" | "wake" | "server"
 
 export interface RunView {
   items: Item[]
@@ -110,6 +114,18 @@ function replaceAt<T>(list: T[], i: number, item: T): T[] {
   return next
 }
 
+// settle marks the tool calls that never reported an end as interrupted.
+// Nothing runs any more once the sandbox stops or the last turn ends, so a
+// call that is still open then was cut off; it must not show as running.
+function settle(items: Item[]): Item[] {
+  if (!items.some((it) => it.kind === "tool" && open(it.tool))) return items
+  return items.map((it) => (it.kind === "tool" && open(it.tool) ? { ...it, tool: { ...it.tool, status: "interrupted" } } : it))
+}
+
+function open(tool: Tool): boolean {
+  return tool.status !== "completed" && tool.status !== "failed" && tool.status !== "interrupted"
+}
+
 function mergeTool(old: Tool, update: Tool): Tool {
   return {
     ...old,
@@ -145,8 +161,8 @@ function step(prev: RunView, e: FactoryEvent): RunView {
     items.push(item)
     v.items = items
   }
-  const notice = (text: string, tone: "info" | "warn" | "error" = "info") =>
-    push({ kind: "notice", key, text, tone, time: e.time })
+  const notice = (text: string, tone: "info" | "warn" | "error" = "info", routine?: Routine) =>
+    push({ kind: "notice", key, text, tone, time: e.time, routine })
 
   switch (e.type) {
     case "sandbox.started":
@@ -160,7 +176,7 @@ function step(prev: RunView, e: FactoryEvent): RunView {
           ? [k.instructions && "instructions", k.skills?.length && n(k.skills.length, "skill"), k.helpers?.length && n(k.helpers.length, "helper"), k.rules && "rules"]
               .filter(Boolean).join(", ")
           : ""
-        notice(`${d.resumed ? "Sandbox woke up" : "Sandbox started"}${kit ? ` with ${kit}` : ""}`)
+        notice(`${d.resumed ? "Sandbox woke up" : "Sandbox started"}${kit ? ` with ${kit}` : ""}`, "info", d.resumed ? "wake" : undefined)
       }
       break
     case "sandbox.stopped":
@@ -169,7 +185,8 @@ function step(prev: RunView, e: FactoryEvent): RunView {
       v.openTurns = []
       v.openRequests = []
       v.turnStarts = {}
-      notice(d.reason ? `Went to sleep: ${d.reason}` : "Went to sleep")
+      v.items = settle(v.items)
+      notice(d.reason ? `Went to sleep: ${d.reason}` : "Went to sleep", "info", "sleep")
       break
     case "session.started":
       v.agent = d.agent
@@ -307,7 +324,7 @@ function step(prev: RunView, e: FactoryEvent): RunView {
       )
       break
     case "service.started":
-      if (!d.alreadyRunning) notice(`Started the server for port ${d.port} again: ${d.command}`)
+      if (!d.alreadyRunning) notice(`Started the server for port ${d.port} again: ${d.command}`, "info", "server")
       break
     case "service.exited": {
       const last = String(d.output ?? "").trim().split("\n").slice(-1)[0]
@@ -316,6 +333,7 @@ function step(prev: RunView, e: FactoryEvent): RunView {
           ? `The server for port ${d.port} could not start: ${last || d.command}`
           : `The server for port ${d.port} ended${d.code ? ` with exit code ${d.code}` : ""}${last ? `: ${last}` : ""}`,
         d.code ? "warn" : "info",
+        "server",
       )
       break
     }
@@ -337,7 +355,7 @@ function step(prev: RunView, e: FactoryEvent): RunView {
       break
     case "work.saved":
       v.gitChanges++
-      notice(`Before the work state was removed, Factory kept ${[d.commits && `${d.commits} unpushed commits`, d.files && `${d.files} uncommitted files`].filter(Boolean).join(" and ")}; the Branch tab has them`, "warn")
+      notice(`Before the work state was removed, Factory kept ${[d.commits && `${d.commits} unpushed commits`, d.files && `${d.files} uncommitted files`].filter(Boolean).join(" and ")}; open the branch in the workspace to get them`, "warn")
       break
     case "pull_request.opened":
       v.gitChanges++
@@ -362,6 +380,7 @@ function step(prev: RunView, e: FactoryEvent): RunView {
       const { [d.turn]: _, ...rest } = v.turnStarts
       v.turnStarts = rest
       v.openTurns = v.openTurns.filter((t) => t !== d.turn)
+      if (v.openTurns.length === 0) v.items = settle(v.items)
       v.completedTurns++
       const u = d.usage ?? {}
       const used = (u.inputTokens ?? 0) + (u.outputTokens ?? 0) + (u.cachedReadTokens ?? 0) + (u.cachedWriteTokens ?? 0)

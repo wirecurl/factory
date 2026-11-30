@@ -9,9 +9,8 @@ import { useAuth } from "@/hooks/use-auth"
 import { usePolled } from "@/hooks/use-run"
 import { api, type GitView } from "@/lib/api"
 
-import { ListCard, Page, PageHeader, Row, RowText, SectionLabel } from "./bits"
+import { ListCard, Page, PageHeader, SaveBar, Row, RowText, SectionLabel } from "./bits"
 import { ago } from "./format"
-import { BackToSettings } from "./settings-page"
 
 interface Draft {
   authorName: string
@@ -62,12 +61,10 @@ export function GitPage() {
   }
 
   return (
-    <Page>
+    <Page bar={admin && <SaveBar changed={changed} saving={saving} onSave={() => save()} onDiscard={() => data && setDraft(draftOf(data))} />}>
       <PageHeader
-        back={<BackToSettings />}
         title="Git and GitHub"
         sub="Runs can work in a GitHub repository: each on a branch of its own, with a pull request at the end. The token stays on this server; agents never see it."
-        action={admin && draft && <Button size="lg" onClick={() => save()} disabled={!changed || saving}>{saving ? "Saving…" : "Save"}</Button>}
       />
 
       {data && draft && (

@@ -6,8 +6,8 @@ import { api, type Run, type RunDiff, type RunRepo } from "@/lib/api"
 import type { RunView } from "@/lib/run-view"
 import { cn } from "@/lib/utils"
 
-import { Segmented } from "./bits"
-import { Branch } from "./branch"
+import { DiffCount } from "./bits"
+import { Branch, GitLine, OpenPullDialog, useBranch } from "./branch"
 import { Changes } from "./changes"
 import { splitPatch } from "./diff"
 import { FileView, Files } from "./files"
@@ -76,8 +76,8 @@ function FileTab({ path, active, onShow, onClose }: { path: string; active: bool
   return (
     <span
       className={cn(
-        "inline-flex h-7 shrink-0 animate-pop items-center gap-0.5 rounded-full pr-1 pl-3 font-medium text-sm transition-colors duration-(--duration-quick)",
-        active ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground",
+        "inline-flex h-6.5 shrink-0 animate-pop items-center gap-0.5 rounded-md pr-0.5 pl-2.5 text-sm transition-colors duration-(--duration-quick)",
+        active ? "bg-secondary text-foreground" : "text-muted-foreground hover:bg-muted hover:text-foreground",
       )}
     >
       <button
@@ -87,7 +87,7 @@ function FileTab({ path, active, onShow, onClose }: { path: string; active: bool
         title={dir ? `${dir}/${name}` : name}
         onClick={onShow}
         onAuxClick={(e) => e.button === 1 && onClose()}
-        className="max-w-40 cursor-pointer truncate"
+        className="mono max-w-40 cursor-pointer truncate text-[12px]"
       >
         {name}
       </button>
@@ -95,7 +95,7 @@ function FileTab({ path, active, onShow, onClose }: { path: string; active: bool
         type="button"
         aria-label={`Close ${name}`}
         onClick={onClose}
-        className="inline-flex size-5 cursor-pointer items-center justify-center rounded-full opacity-60 hover:bg-input hover:opacity-100"
+        className="inline-flex size-5 cursor-pointer items-center justify-center rounded-sm opacity-60 hover:bg-input hover:opacity-100"
       >
         <XIcon weight="bold" className="size-3" />
       </button>
@@ -103,9 +103,31 @@ function FileTab({ path, active, onShow, onClose }: { path: string; active: bool
   )
 }
 
-// Workspace is the run's work: what changed, the files, the preview, and
-// files kept open in tabs of their own.
-export function Workspace({ run, record, onRunChange, view, tabs, width, onCollapse, repo, title, busy, owner }: {
+// ViewTab is one of the workspace's views, as a word with a line under the
+// one that is shown.
+function ViewTab({ label, count, active, onShow }: { label: string; count?: number; active: boolean; onShow: () => void }) {
+  return (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={active}
+      onClick={onShow}
+      className={cn(
+        "-mb-px inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 border-b-2 font-medium transition-colors duration-(--duration-quick)",
+        active ? "border-foreground text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
+      )}
+    >
+      {label}
+      {count !== undefined && <span className="font-normal text-muted-foreground text-xs tnum">{count}</span>}
+    </button>
+  )
+}
+
+// Workspace is the run's work, as a column of its own beside the
+// conversation: what changed, the files, the preview, and files kept open
+// in tabs. With a repository, a line under the tabs always says where the
+// branch stands and hands the work over.
+export function Workspace({ run, record, onRunChange, view, tabs, width, onCollapse, onContent, repo, title, busy, owner }: {
   run: string
   record?: Run
   onRunChange: () => void
@@ -113,6 +135,9 @@ export function Workspace({ run, record, onRunChange, view, tabs, width, onColla
   tabs: Tabs
   width: number
   onCollapse: () => void
+  // told whether there is anything to see: changes, a preview, an open file
+  // or a branch. Undefined until the changes have loaded.
+  onContent?: (has: boolean | undefined) => void
   repo?: RunRepo
   title: string
   busy: boolean
@@ -120,6 +145,7 @@ export function Workspace({ run, record, onRunChange, view, tabs, width, onColla
 }) {
   const [diff, setDiff] = useState<RunDiff>()
   const [error, setError] = useState<string>()
+  const [pull, setPull] = useState(false)
   // The diff reloads when a turn ends.
   useEffect(() => {
     let alive = true
@@ -131,6 +157,9 @@ export function Workspace({ run, record, onRunChange, view, tabs, width, onColla
       alive = false
     }
   }, [run, view.completedTurns])
+  const has = diff || error ? (diff?.files.length ?? 0) > 0 || view.ports.length > 0 || tabs.files.length > 0 || !!repo : undefined
+  useEffect(() => onContent?.(has), [has, onContent])
+  const branch = useBranch(run, view.completedTurns * 1000 + view.gitChanges, !!repo)
   const patches = useMemo(() => splitPatch(diff?.patch ?? ""), [diff?.patch])
   const stats = useMemo(() => new Map((diff?.files ?? []).map((f) => [f.path, f])), [diff])
   const add = diff?.files.reduce((n, f) => n + f.additions, 0) ?? 0
@@ -143,42 +172,39 @@ export function Workspace({ run, record, onRunChange, view, tabs, width, onColla
     <section
       aria-label="Workspace"
       style={{ "--ws-w": `${width}px` } as CSSProperties}
-      className="flex min-h-0 min-w-0 shrink-0 flex-col overflow-hidden rounded-lg border bg-card shadow-card max-lg:mx-3 max-lg:mb-3 max-lg:flex-1 lg:mr-3 lg:mb-3 lg:w-(--ws-w)"
+      className="flex min-h-0 min-w-0 shrink-0 flex-col overflow-hidden bg-background max-lg:flex-1 max-lg:border-t lg:w-(--ws-w) lg:border-l"
     >
-      <div className="flex items-center gap-2 px-3 py-2.5">
-        <Segmented<View>
-          className="shrink-0 flex-nowrap"
-          label="Workspace"
-          value={current ?? ("" as View)}
-          onChange={tabs.show}
-          options={[
-            { value: "changes", label: "Changes", count: diff?.files.length || undefined },
-            ...(repo ? [{ value: "branch" as View, label: "Branch" }] : []),
-            { value: "files", label: "Files" },
-            { value: "preview", label: "Preview", count: view.ports.length || undefined },
-          ]}
-        />
-        <div role="tablist" aria-label="Open files" className="flex min-w-0 flex-1 gap-1 overflow-x-auto [scrollbar-width:none]">
-          {tabs.files.map((p) => (
-            <FileTab key={p} path={p} active={file === p} onShow={() => tabs.show(`file:${p}`)} onClose={() => tabs.close(p)} />
-          ))}
-        </div>
-        {diff && diff.files.length > 0 && (
-          <span className="mono shrink-0 tnum">
-            <span className="text-diff-add">+{add}</span> <span className="text-diff-del">−{del}</span>
-          </span>
-        )}
+      <div role="tablist" aria-label="Workspace" className="flex h-10 shrink-0 items-center gap-4.5 border-b pr-1.5 pl-4">
+        <ViewTab label="Changes" count={diff?.files.length || undefined} active={current === "changes"} onShow={() => tabs.show("changes")} />
+        <ViewTab label="Files" active={current === "files"} onShow={() => tabs.show("files")} />
+        <ViewTab label="Preview" count={view.ports.length || undefined} active={current === "preview"} onShow={() => tabs.show("preview")} />
+        <span className="flex-1" />
+        {diff && diff.files.length > 0 && <DiffCount add={add} del={del} className="shrink-0" />}
         <Button variant="ghost" size="icon" className="shrink-0" aria-label="Hide the workspace" title="Hide the workspace (⌘\)" onClick={onCollapse}>
           <SidebarSimpleIcon weight="bold" className="-scale-x-100" />
         </Button>
       </div>
+      {tabs.files.length > 0 && (
+        <div role="tablist" aria-label="Open files" className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b px-2 [scrollbar-width:none]">
+          {tabs.files.map((p) => (
+            <FileTab key={p} path={p} active={file === p} onShow={() => tabs.show(`file:${p}`)} onClose={() => tabs.close(p)} />
+          ))}
+        </div>
+      )}
+      {repo && (
+        <GitLine repo={repo} b={branch} busy={busy} active={current === "branch"} onDetails={() => tabs.show(current === "branch" ? "changes" : "branch")} onOpenPull={() => setPull(true)} />
+      )}
       <div key={tabs.active} className={cn("flex min-h-0 flex-1 animate-fade flex-col", current !== "files" && "overflow-y-auto")}>
-        {current === "changes" && <Changes diff={diff} error={error} onOpen={tabs.open} />}
-        {current === "branch" && <Branch run={run} title={title} version={view.completedTurns * 1000 + view.gitChanges} busy={busy} owner={owner} />}
+        {current === "changes" && <Changes run={run} diff={diff} error={error} onOpen={tabs.open} />}
+        {current === "branch" && <Branch run={run} b={branch} busy={busy} owner={owner} />}
         {current === "files" && <Files run={run} version={view.completedTurns} changes={diff?.files} patches={patches} onOpen={tabs.open} />}
-        {current === "preview" && <Preview ports={view.ports} awake={view.awake} run={record} onChange={onRunChange} />}
+        {current === "preview" && (
+          <div className="flex min-h-0 flex-1 flex-col pt-2.5">
+            <Preview ports={view.ports} awake={view.awake} run={record} onChange={onRunChange} />
+          </div>
+        )}
         {file && (
-          <div className="flex min-h-0 flex-1 px-3 pb-3">
+          <div className="flex min-h-0 flex-1 p-3">
             <FileView
               key={file}
               run={run}
@@ -191,6 +217,7 @@ export function Workspace({ run, record, onRunChange, view, tabs, width, onColla
           </div>
         )}
       </div>
+      {repo && <OpenPullDialog run={run} title={title} open={pull} onOpenChange={setPull} onDone={branch.reload} />}
     </section>
   )
 }

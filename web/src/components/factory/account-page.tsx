@@ -12,7 +12,6 @@ import { createPasskey } from "@/lib/passkey"
 
 import { Avatar, Empty, ListCard, Page, PageHeader, Row, RowText, SectionLabel } from "./bits"
 import { ago, until } from "./format"
-import { BackToSettings } from "./settings-page"
 
 function copy(text: string, what: string) {
   navigator.clipboard.writeText(text).then(() => toast.success(`${what} copied.`), () => toast.error("Copying did not work; select it by hand."))
@@ -20,7 +19,7 @@ function copy(text: string, what: string) {
 
 function Secret({ label, value, note }: { label: string; value: string; note: string }) {
   return (
-    <div className="flex flex-col gap-2 rounded-lg border bg-card p-4 shadow-card">
+    <div className="flex flex-col gap-2 rounded-box bg-card p-4">
       <span className="font-medium text-sm">{label}</span>
       <div className="flex gap-2">
         <Input readOnly value={value} className="mono flex-1 text-sm" onFocus={(e) => e.target.select()} aria-label={label} />
@@ -54,7 +53,6 @@ export function AccountPage() {
   return (
     <Page>
       <PageHeader
-        back={<BackToSettings />}
         title={user?.name ?? "Your account"}
         sub={user ? `${user.role === "admin" ? "Admin" : "Member"}. Runs you start and requests you answer carry this name.` : ""}
         action={<Button size="lg" variant="secondary" onClick={signOut}>Sign out</Button>}
@@ -124,7 +122,7 @@ export function PeoplePage() {
     api.newInvite(name, role).then((r) => { setLink(`${window.location.origin}/invite#${r.token}`); setName(""); refresh() }, (e) => toast.error(e.message))
   return (
     <Page>
-      <PageHeader back={<BackToSettings />} title="People and access" sub="Who may use Factory. Members start runs and answer requests; admins also change the settings and invite people." />
+      <PageHeader title="People and access" sub="Who may use Factory. Members start runs and answer requests; admins also change the settings and invite people." />
       <ListCard>
         {(data?.users ?? []).map((u) => (
           <Row key={u.id} className="flex-wrap">

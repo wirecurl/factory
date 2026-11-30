@@ -33,15 +33,14 @@ The conversation shows, in order:
 
 - your messages, with their pictures;
 - the agent's answers, as they are written;
-- its thinking, collapsed to one line ("Thought for 8 seconds"), which you can open;
-- tool calls, grouped: reading files, editing, running commands, searching. A running call shows its command; opening a row shows input and output or the diff;
+- what the agent thought and did between two things it said, as one line: "Worked for 3m 40s · read 6 files · edited 2 files · ran 2 commands". Open it for the single steps; a thought opens to its text ("Thought for 8 seconds"), a tool call to its command, output or diff. While the agent works, the steps show as they happen;
 - the agent's plan with its steps, updated as it goes;
 - lines for sandbox events: started (and with which instructions, skills, helpers and rules), woke up, went to sleep and why;
 - at the end of each turn: how long it took, tokens, context used and cost.
 
 ## Answering the agent
 
-When the agent asks for permission or has a question, the run's state becomes **waiting**, the run appears under "Needs you" in the sidebar and on Home, and a card docks above the composer:
+When the agent asks for permission or has a question, the run's state becomes **waiting**, the run appears under "Needs you" in the list of runs and on the overview, and a card docks above the composer:
 
 - **Permission**: what the agent wants to do in plain words, the exact command, and the options the agent offers, such as "Allow once", "Always allow …" and "Deny".
 - **Question**: a form with the agent's choices or fields. You can also reply in your own words.
@@ -52,7 +51,7 @@ You can answer from Home too, without opening the run.
 
 - Send a message while the agent works to steer it: it joins the turn in progress.
 - **Stop** ends what the agent is doing right now. The sandbox stays awake and the run goes on with your next message.
-- `/` in the composer lists the agent's commands.
+- `/` in the composer lists the agent's commands. Type on to narrow them by name or description; the arrow keys choose, Tab or Enter inserts the command, Esc closes the list.
 
 ## Changing options during a run
 
@@ -91,7 +90,9 @@ A subscription belongs to one person (see [Credentials](credentials.md)): a run 
 
 ## The Runs page
 
-**Runs** lists every run, grouped by what it needs: Needs you, Working, Resting, Ended. Each row says in plain words what is happening, on which machine, who started it and when. Search and filter at the top.
+**Runs** lists every run in a table, what needs you first. Each row says in plain words what is happening, in which repository and pull request, on which machine, who started it and when it last moved. Search at the top; filter by what a run needs (Needs you, Working, Resting, Ended), by owner and by repository. Tick runs to put several to sleep or delete their work at once.
+
+The list beside the navigation shows the runs too: what needs you, what is active, what is ready, stopped, asleep or expired, or grouped by repository if you prefer. With several people on a server, the filter above the list narrows it to your own.
 
 ## Through the API
 

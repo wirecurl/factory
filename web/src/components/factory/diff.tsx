@@ -147,7 +147,9 @@ export function splitPatch(patch: string): Map<string, string> {
 
 const sign: Record<DiffLine["type"], string> = { " ": " ", "+": "+", "-": "−", "…": " " }
 
-export function DiffBlock({ lines, max = 400, className }: { lines: DiffLine[]; max?: number; className?: string }) {
+// DiffBlock draws the lines of a diff. plain leaves added lines untinted,
+// for a file that is new and so all additions.
+export function DiffBlock({ lines, max = 400, plain, className }: { lines: DiffLine[]; max?: number; plain?: boolean; className?: string }) {
   const shown = lines.slice(0, max)
   return (
     <div className={cn("mono overflow-x-auto rounded-sm bg-code py-2 leading-[1.6]", className)}>
@@ -156,7 +158,7 @@ export function DiffBlock({ lines, max = 400, className }: { lines: DiffLine[]; 
           key={i}
           className={cn(
             "flex min-w-max whitespace-pre px-3.5",
-            l.type === "+" && "bg-diff-add-bg",
+            l.type === "+" && !plain && "bg-diff-add-bg",
             l.type === "-" && "bg-diff-del-bg",
             l.type === "…" && "text-muted-foreground",
           )}

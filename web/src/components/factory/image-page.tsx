@@ -9,7 +9,6 @@ import { cn } from "@/lib/utils"
 
 import { ListCard, Page, PageHeader, Row, RowText, SectionLabel } from "./bits"
 import { ago, bytes } from "./format"
-import { BackToSettings } from "./settings-page"
 
 const short = (id?: string) => (id ? id.replace(/^sha256:/, "").slice(0, 12) : "none")
 
@@ -48,7 +47,6 @@ export function ImagePage() {
   return (
     <Page>
       <PageHeader
-        back={<BackToSettings />}
         title="Sandbox image"
         sub="What every sandbox starts from: Node.js, git, Claude Code's agent adapter and a headless Chromium. The server builds it; each host checks every ten minutes that it has the same one and loads it from the server over its own connection when not."
         action={<Button size="lg" onClick={start} disabled={!data || build?.running}>{build?.running ? "Building…" : data?.server.present ? "Rebuild" : "Build"}</Button>}
@@ -75,7 +73,7 @@ export function ImagePage() {
                 {build.running ? `Building, started ${ago(build.started)}` : build.error ? "Last build failed" : `Last build finished ${ago(build.finished)}`}
               </SectionLabel>
               {build.error && <p className="px-1 text-sm text-state-failed">{build.error}</p>}
-              <pre ref={log} className="mono max-h-80 overflow-auto rounded-lg border bg-card p-3 text-xs leading-relaxed shadow-card">{build.log.join("\n")}</pre>
+              <pre ref={log} className="mono max-h-80 overflow-auto rounded-box bg-card p-3 text-xs leading-relaxed">{build.log.join("\n")}</pre>
             </section>
           )}
 
@@ -102,7 +100,7 @@ export function ImagePage() {
             <button type="button" className="self-start px-1 text-muted-foreground text-sm underline-offset-2 hover:underline" onClick={() => setShowFile(!showFile)}>
               {showFile ? "Hide the Dockerfile" : "Show the Dockerfile"}
             </button>
-            {showFile && <pre className="mono overflow-auto rounded-lg border bg-card p-3 text-xs leading-relaxed shadow-card">{data.server.dockerfile}</pre>}
+            {showFile && <pre className="mono overflow-auto rounded-box bg-card p-3 text-xs leading-relaxed">{data.server.dockerfile}</pre>}
           </section>
         </>
       )}

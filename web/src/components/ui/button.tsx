@@ -3,7 +3,7 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 import { Slot } from "radix-ui"
 
-// One radius rule: everything you click is a pill. Default is ink,
+// Buttons are pills and icon buttons have 10px corners. Default is ink,
 // secondary is soft, ghost is muted text. There is no colored destructive
 // button; destructive actions are outlined in ink and confirmed in a dialog.
 const buttonVariants = cva(
@@ -23,10 +23,10 @@ const buttonVariants = cva(
         xs: "h-6 gap-1 px-2.5 text-xs [&_svg:not([class*='size-'])]:size-3",
         sm: "h-7 gap-1 px-3 text-sm [&_svg:not([class*='size-'])]:size-3.5",
         lg: "h-9 px-4 text-base",
-        icon: "size-8",
-        "icon-xs": "size-6 [&_svg:not([class*='size-'])]:size-3",
-        "icon-sm": "size-7 [&_svg:not([class*='size-'])]:size-3.5",
-        "icon-lg": "size-9",
+        icon: "size-8 rounded-[10px]",
+        "icon-xs": "size-6 rounded-lg [&_svg:not([class*='size-'])]:size-3",
+        "icon-sm": "size-7 rounded-[9px] [&_svg:not([class*='size-'])]:size-3.5",
+        "icon-lg": "size-9 rounded-[11px]",
       },
     },
     defaultVariants: {
