@@ -8,7 +8,7 @@ Every run has an event log: one JSON object per event, in order, never changed a
 
 `seq` counts from 0 without gaps. Read the log with `GET /api/runs/{id}/events` (server-sent events, resumable with `?after=<seq>`; with `?follow=false`, JSON pages up to the log's current end, see [Reading the event log](api.md#reading-the-event-log)), or from `events.jsonl` in the run's directory. `GET /api/runs/{id}` has `lastSeq`, the seq of the last event.
 
-The log is the run's whole story: every change of its `state` (`running`, `waiting`, `idle`, `failed`, `interrupted`, `expired`) has an event, so a program that reads the log alone, once per seq, misses no turn's start or end. Webhooks only point at it; see [Integrations](../use/integrations.md#webhooks).
+The log is the run's whole story: every change of its `state` (`running`, `waiting`, `idle`, `failed`, `interrupted`, `expired`) has an event, so a program that reads the log alone, once per seq, misses no turn's start or end. Webhooks only point at it; see [Webhooks are a nudge, the event log is the truth](../use/integrations.md#webhooks-are-a-nudge-the-event-log-is-the-truth).
 
 Should a line of the log ever be unreadable, as after damage on disk, a reader gets an event of type `log.unreadable` in its place, with the line's `seq` and a `reason`, and the server logs it. It is never written to a log; it marks a gap instead of hiding it.
 
