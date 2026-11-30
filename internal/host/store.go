@@ -86,6 +86,10 @@ type Run struct {
 	ExpiresAt      *time.Time `json:"expiresAt,omitempty"`
 	ExpiredWhy     string     `json:"expiredWhy,omitempty"`
 
+	// Limited is set while the run's last turn is one that failed because
+	// a window of its subscription ran out.
+	Limited *Limited `json:"limited,omitempty"`
+
 	// AdvisorSaid are the advisor's latest notes, so that a fresh advisor
 	// session knows what was said already. AdvisorTokens estimates what its
 	// current session was sent, for agents that do not report their context.
@@ -100,6 +104,18 @@ type Source struct {
 	Name string `json:"name"`          // the system, e.g. a ticket tracker
 	Ref  string `json:"ref,omitempty"` // its item, e.g. OP-037
 	URL  string `json:"url,omitempty"`
+}
+
+// Limited is a turn that failed because a window of the run's
+// subscription ran out.
+type Limited struct {
+	Turn int       `json:"turn"`
+	At   time.Time `json:"at"`
+	// Window is the window as the agent named it, such as five_hour or
+	// seven_day; empty when it did not say.
+	Window string `json:"window,omitempty"`
+	// ResetsAt is when the provider said the window resets.
+	ResetsAt *time.Time `json:"resetsAt,omitempty"`
 }
 
 // Repo is a run's repository and branch.
@@ -163,6 +179,10 @@ func (r *Run) copy() Run {
 	if r.WakeOnVisit != nil {
 		w := *r.WakeOnVisit
 		c.WakeOnVisit = &w
+	}
+	if r.Limited != nil {
+		l := *r.Limited
+		c.Limited = &l
 	}
 	if r.Advisor != nil {
 		a := *r.Advisor

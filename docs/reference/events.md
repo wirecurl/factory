@@ -46,7 +46,7 @@ Every run has an event log: one JSON object per event, in order, never changed a
 | `agent.thought.delta` | A piece of the agent's thinking. | `text` |
 | `agent.plan` | The agent's plan, whole, each time it changes. | `entries`: `content`, `priority`, `status` |
 | `turn.completed` | The turn ended. | `turn`, `stopReason` (such as `end_turn` or `cancelled`), and usage as reported by the agent |
-| `turn.failed` | The turn ended with an error. | `turn`, `message`, and `errorKind` when the agent named one, such as `rate_limit` when the credential's limit is reached |
+| `turn.failed` | The turn ended with an error. | `turn`, `message`, and `errorKind` when the agent named one, such as `rate_limit` when the credential's limit is reached. With `rate_limit` also `rateLimit`, the agent's latest rate limit info as it sent it (see `limits`), and `resetsAt`, when the window resets, if the info says |
 
 ## Tools
 
@@ -68,7 +68,7 @@ Every run has an event log: one JSON object per event, in order, never changed a
 | Type | When | Data |
 |---|---|---|
 | `usage` | The agent reported tokens, context and cost. | as reported by the agent |
-| `limits` | The agent reported its subscription limits. | status, windows with utilization and reset time |
+| `limits` | The agent reported its subscription limits (Claude Code's rate limit event). The server keeps it in the subscription's history as a sample from the `agent`; see [Subscription limits](../use/limits.md). | as Claude Code sends it: `status` (`allowed`, `allowed_warning`, `rejected`), `rateLimitType` (which window, when named), `utilization` (a fraction), `resetsAt` (seconds since the epoch), overage fields |
 | `context.compacted` | The host had the agent compact its context before the sandbox slept. The turn's `user.message` has `compact: true` and owner `Factory`. | `role`, `before`, `after`, `size` (tokens), `reason`, `failed` when it did not work |
 | `context.handed_over` | A session's context filled up; the next round starts a fresh session with a briefing of the run so far. So far for the advisor, at half its context window, or at about 150,000 tokens sent when its agent reports no window. | `role`, `session` (the one that ended), `reason` |
 | `agent.unknown` | Something the agent sent that Factory does not know yet. | the original message |

@@ -67,6 +67,10 @@ func fakeRunner() {
 				emit(event.PermissionAsked, event.Permission{ID: id, Options: []event.PermissionOption{{ID: "yes", Kind: "allow_once"}}})
 			case "fail":
 				emit(event.TurnFailed, map[string]any{"turn": c.Turn, "message": "agent refused"})
+			case "hit the limit":
+				emit(event.TurnFailed, map[string]any{"turn": c.Turn, "message": "You've hit your 5-hour limit", "errorKind": "rate_limit",
+					"rateLimit": map[string]any{"status": "rejected", "rateLimitType": "five_hour", "resetsAt": 1800000000},
+					"resetsAt":  time.Unix(1800000000, 0).UTC()})
 			case "fill the context", "fill the context near the limit":
 				emit(event.Usage, map[string]any{"used": 300000, "size": 1000000})
 				if c.Text == "fill the context near the limit" {

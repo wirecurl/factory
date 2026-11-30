@@ -369,6 +369,14 @@ Proxy, und die MCP-Konfiguration des Aufrufers mit einem Token, der nur für die
 **Limits.** Das 5-Stunden- und das Wochenlimit gelten pro User und Abo. Der Stand kommt im Event-Strom des Agenten
 mit (Auslastung und Rücksetzzeit beider Fenster). Factory zeigt ihn und stellt Läufe in eine Warteschlange.
 
+**Stand 2026-11-30 (Messen):** Factory fragt den Anbieter nie eigens nach den Limits (keine Proben, keine Pings).
+Jede Zahl kommt aus Verkehr, der ohnehin entsteht: Antwort-Header der Modellanfragen eines Laufs, das
+Rate-Limit-Event von Claude Code, ein am Limit gescheiterter Zug (mit Rücksetzzeit), der Prüfknopf, und freiwillige
+Meldungen aus der Statuszeile von Claude Code auf den Rechnern der Leute (Token je Person und Abo). Jede Zahl wird
+mit Zeit und Quelle als Messreihe pro Zugangsdaten 120 Tage aufbewahrt (`usage/samples/`). Angezeigt wird sie mit
+Alter und Quelle; älter als 15 Minuten ist sie bis zum Reset eine Untergrenze, danach unbekannt. Nutzung über
+claude.ai (Web, Desktop, Handy) bleibt unsichtbar. Warteschlange, Prognose und Pausieren am Limit folgen.
+
 ## 7. Events und Schnittstellen
 
 **Event-Log pro Lauf als einzige Wahrheit:** nur anhängend, versioniert, fortlaufend nummeriert. Jeder Client kann

@@ -38,6 +38,7 @@ import (
 	"factory/internal/link"
 	"factory/internal/meter"
 	"factory/internal/profile"
+	"factory/internal/quota"
 	"factory/internal/update"
 	"factory/internal/vault"
 )
@@ -76,6 +77,8 @@ type Server struct {
 	// Meter counts the tokens runs used through the egress, and what they
 	// cost.
 	Meter *meter.Ledger
+	// Quota keeps the history of every subscription's windows.
+	Quota *quota.Store
 	// Profiles are the agent profiles new runs start from.
 	Profiles *profile.Store
 	// Library holds skills, helpers and the roles' standing instructions.
@@ -160,6 +163,13 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("PATCH /api/credentials/{id}", s.updateCredential)
 		mux.HandleFunc("DELETE /api/credentials/{id}", s.removeCredential)
 		mux.HandleFunc("POST /api/credentials/{id}/check", s.checkCredential)
+		if s.Quota != nil {
+			mux.HandleFunc("GET /api/credentials/{id}/usage", s.credentialUsage)
+			mux.HandleFunc("GET /api/credentials/{id}/report-tokens", s.listReportTokens)
+			mux.HandleFunc("POST /api/credentials/{id}/report-tokens", s.newReportToken)
+			mux.HandleFunc("DELETE /api/credentials/{id}/report-tokens/{token}", s.revokeReportToken)
+			mux.HandleFunc("POST "+ReportPath, s.usageReport)
+		}
 	}
 	mux.HandleFunc("GET /api/profiles", s.listProfiles)
 	mux.HandleFunc("POST /api/profiles", s.putProfile)

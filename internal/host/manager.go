@@ -917,9 +917,14 @@ func (sb *sandbox) handle(e event.Event) {
 	sb.record(e)
 	if e.Type == event.TurnCompleted || e.Type == event.TurnFailed {
 		var d struct {
-			Turn       int    `json:"turn"`
-			Message    string `json:"message"`
-			StopReason string `json:"stopReason"`
+			Turn       int        `json:"turn"`
+			Message    string     `json:"message"`
+			StopReason string     `json:"stopReason"`
+			ErrorKind  string     `json:"errorKind"`
+			ResetsAt   *time.Time `json:"resetsAt"`
+			RateLimit  struct {
+				Type string `json:"rateLimitType"`
+			} `json:"rateLimit"`
 		}
 		_ = json.Unmarshal(e.Data, &d)
 		failure := ""
@@ -927,6 +932,15 @@ func (sb *sandbox) handle(e event.Event) {
 			if failure = d.Message; failure == "" {
 				failure = "turn failed"
 			}
+		}
+		// The record tells whether the last turn ended on a window that ran
+		// out, and until when, as long as no later turn ended otherwise.
+		var limited *Limited
+		if d.ErrorKind == "rate_limit" {
+			limited = &Limited{Turn: d.Turn, At: e.Time, Window: d.RateLimit.Type, ResetsAt: d.ResetsAt}
+		}
+		if limited != nil || sb.run.Limited != nil {
+			sb.run.Limited, save = limited, true
 		}
 		sb.compactedLocked(d.Turn, failure)
 		if t := sb.takeTurnLocked(d.Turn); t != nil {

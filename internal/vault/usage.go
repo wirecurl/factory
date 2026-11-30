@@ -3,6 +3,7 @@ package vault
 import (
 	"math"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -21,21 +22,75 @@ type Window struct {
 	Full bool `json:"full,omitempty"`
 }
 
-const unified = "anthropic-ratelimit-unified-"
+// Unified starts the names of the headers in which the provider reports a
+// subscription's windows. They are not documented; Factory reads what
+// arrives and keeps what it does not understand.
+const Unified = "anthropic-ratelimit-unified-"
+
+const unified = Unified
 
 // UsageOf reads the windows out of a credential's limit headers. It is nil
 // when the headers say nothing about them, as for API keys.
 func UsageOf(limits map[string]string, now time.Time) *Usage {
-	u := &Usage{Five: window(limits, "5h", "five_hour", now), Week: window(limits, "7d", "seven_day", now)}
+	r := ReadLimits(limits)
+	u := &Usage{Five: r.Five.asOf(now), Week: r.Week.asOf(now)}
 	if u.Five == nil && u.Week == nil {
 		return nil
 	}
 	return u
 }
 
+// asOf is a window as it stands at now: once it has reset, what was used
+// in it no longer counts.
+func (w *Window) asOf(now time.Time) *Window {
+	if w == nil {
+		return nil
+	}
+	if w.Resets > 0 && w.Resets <= now.Unix() {
+		return &Window{}
+	}
+	c := *w
+	return &c
+}
+
+// Limits is what one set of rate limit headers says, as sent: the two
+// windows Factory shows, the unified status (allowed, allowed_warning,
+// rejected), and every other unified header without its prefix, such as
+// per-model weekly windows or overage, so nothing the provider sends is
+// lost.
+type Limits struct {
+	Five   *Window
+	Week   *Window
+	Status string
+	Other  map[string]string
+}
+
+// The headers that make up the windows and the status; ReadLimits keeps
+// all others in Other.
+var windowHeaders = map[string]bool{
+	"5h-utilization": true, "5h-reset": true, "5h-status": true,
+	"7d-utilization": true, "7d-reset": true, "7d-status": true,
+	"status": true,
+}
+
+// ReadLimits reads rate limit headers without judging them against the
+// clock: a window that has reset since is returned as it was.
+func ReadLimits(l map[string]string) Limits {
+	r := Limits{Five: window(l, "5h", "five_hour"), Week: window(l, "7d", "seven_day"), Status: l[unified+"status"]}
+	for k, v := range l {
+		if name, ok := strings.CutPrefix(k, unified); ok && !windowHeaders[name] {
+			if r.Other == nil {
+				r.Other = map[string]string{}
+			}
+			r.Other[name] = v
+		}
+	}
+	return r
+}
+
 // window reads one window. name is its part of the header names, claim the
 // name the provider uses when that window is why it refuses requests.
-func window(l map[string]string, name, claim string, now time.Time) *Window {
+func window(l map[string]string, name, claim string) *Window {
 	used, hasUsed := number(l[unified+name+"-utilization"])
 	reset, _ := number(l[unified+name+"-reset"])
 	// A refused request may name only the window that ran out, with the
@@ -47,11 +102,6 @@ func window(l map[string]string, name, claim string, now time.Time) *Window {
 	}
 	if !hasUsed && !full {
 		return nil
-	}
-	// The figures only change with the next request. Once the window has
-	// reset, what was used in it no longer counts.
-	if reset > 0 && int64(reset) <= now.Unix() {
-		return &Window{}
 	}
 	w := &Window{Used: used * 100, Resets: int64(reset), Full: full}
 	// A window the provider closed is used up, even if the last figure it

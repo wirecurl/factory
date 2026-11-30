@@ -42,6 +42,7 @@ export default defineConfig({
           { text: "Skills and helpers", link: "/use/skills" },
           { text: "Roles and the advisor", link: "/use/roles" },
           { text: "Credentials", link: "/use/credentials" },
+          { text: "Subscription limits", link: "/use/limits" },
           { text: "Network", link: "/use/network" },
           { text: "Integrations", link: "/use/integrations" },
         ],

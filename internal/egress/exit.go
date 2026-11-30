@@ -19,6 +19,7 @@ import (
 
 	"factory/internal/link"
 	"factory/internal/meter"
+	"factory/internal/quota"
 	"factory/internal/vault"
 )
 
@@ -66,6 +67,9 @@ type Exit struct {
 	// Meter, when set, gets the tokens of every model answer, by run and
 	// credential.
 	Meter *meter.Ledger
+	// Quota, when set, keeps what the answers say about a subscription's
+	// windows, as a history. Nothing is asked of the provider for it.
+	Quota *quota.Store
 
 	once sync.Once
 	tr   *http.Transport
@@ -193,7 +197,8 @@ func apiError(w http.ResponseWriter, status int, kind, msg string) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"type": "error", "error": map[string]string{"type": kind, "message": "Factory: " + msg}})
 }
 
-// limitHeaders picks the rate limit headers out of an answer.
+// limitHeaders picks the rate limit headers out of an answer. The vault
+// keeps the latest of them, the quota store their history.
 func limitHeaders(h http.Header) map[string]string {
 	out := map[string]string{}
 	for k, v := range h {
@@ -254,6 +259,7 @@ func (e *Exit) api(w http.ResponseWriter, r *http.Request, hostID, runID, credID
 		ModifyResponse: func(res *http.Response) error {
 			status.Store(int64(res.StatusCode))
 			limits := limitHeaders(res.Header)
+			e.sample(cred, runID, quota.FromRequest, limits)
 			if res.StatusCode < 400 {
 				e.Vault.Used(cred.ID, res.StatusCode, "", limits)
 				if e.Meter != nil && path == "v1/messages" {
@@ -301,7 +307,16 @@ func (e *Exit) Check(ctx context.Context, id string) (bool, string) {
 	}
 	ok, msg, limits := e.check(ctx, c, secret)
 	e.Vault.Checked(id, ok, msg, limits)
+	e.sample(c, "", quota.FromCheck, limits)
 	return ok, msg
+}
+
+// sample keeps what an answer's headers say about a subscription's
+// windows.
+func (e *Exit) sample(c vault.Credential, runID string, source quota.Source, limits map[string]string) {
+	if e.Quota != nil && c.Kind == vault.ClaudeSubscription {
+		e.Quota.Headers(c.ID, runID, source, limits)
+	}
 }
 
 // check also returns the answer's rate limit headers, so a subscription's
