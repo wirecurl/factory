@@ -62,6 +62,9 @@ const (
 	// WorkSaved: before the work state went, what was not on GitHub was
 	// kept as a bundle and a patch.
 	WorkSaved = "work.saved"
+	// LogUnreadable is never written to a log. A reader of the log gets it
+	// in place of a line it cannot read, with that line's seq.
+	LogUnreadable = "log.unreadable"
 )
 
 // Event is one entry in a run's append-only log. Seq is gapless per run and

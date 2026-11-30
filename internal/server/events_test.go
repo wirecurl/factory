@@ -1,10 +1,14 @@
 package server
 
 import (
+	"bufio"
+	"context"
 	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -112,5 +116,170 @@ func TestCleanupReachesTheCentralLogAndWebhooks(t *testing.T) {
 	}
 	if !slices.Equal(seqs, []int64{0, 1, 2, 3}) || told[2].Type != event.TurnFailed {
 		t.Fatalf("told %v", seqs)
+	}
+}
+
+// centralRun puts a run and its log straight into the server's store; the
+// lines are written as they are.
+func centralRun(t *testing.T, e *env, id string, lines ...string) {
+	t.Helper()
+	if err := e.central.Put(&host.Run{ID: id, Owner: "Ada", State: host.StateIdle}); err != nil {
+		t.Fatal(err)
+	}
+	if len(lines) == 0 {
+		return
+	}
+	if err := os.WriteFile(e.central.EventsPath(id), []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func eventLine(id string, seq int64, typ string) string {
+	e := event.New(typ, map[string]string{"text": "x"})
+	e.Seq, e.Run = seq, id
+	b, _ := json.Marshal(e)
+	return string(b)
+}
+
+type page struct {
+	Events  []event.Event `json:"events"`
+	LastSeq int64         `json:"lastSeq"`
+	Next    *int64        `json:"next"`
+}
+
+func getPage(t *testing.T, url string) page {
+	t.Helper()
+	status, text := do(t, "GET", url, "")
+	if status != 200 {
+		t.Fatalf("GET %s = %d %s", url, status, text)
+	}
+	var p page
+	if err := json.Unmarshal([]byte(text), &p); err != nil {
+		t.Fatalf("GET %s: %v: %s", url, err, text)
+	}
+	return p
+}
+
+func seqsOf(evs []event.Event) []int64 {
+	out := []int64{}
+	for _, e := range evs {
+		out = append(out, e.Seq)
+	}
+	return out
+}
+
+// A receiver reads the log to its current end, a page at a time, and
+// knows when it has all of it.
+func TestEventsCanBeReadToTheEnd(t *testing.T) {
+	e := newEnv(t)
+	id := "20260101-000000-abcdef"
+	var lines []string
+	for i := range 5 {
+		lines = append(lines, eventLine(id, int64(i), event.MessageDelta))
+	}
+	centralRun(t, e, id, lines...)
+	base := e.ts.URL + "/api/runs/" + id + "/events?follow=false"
+
+	all := getPage(t, base)
+	if !slices.Equal(seqsOf(all.Events), []int64{0, 1, 2, 3, 4}) || all.LastSeq != 4 || all.Next != nil {
+		t.Fatalf("whole log = %v, lastSeq %d, next %v", seqsOf(all.Events), all.LastSeq, all.Next)
+	}
+	p := getPage(t, base+"&after=1&limit=2")
+	if !slices.Equal(seqsOf(p.Events), []int64{2, 3}) || p.LastSeq != 4 || p.Next == nil || *p.Next != 3 {
+		t.Fatalf("page after 1 = %v, lastSeq %d, next %v", seqsOf(p.Events), p.LastSeq, p.Next)
+	}
+	p = getPage(t, base+"&after="+strconv.FormatInt(*p.Next, 10)+"&limit=2")
+	if !slices.Equal(seqsOf(p.Events), []int64{4}) || p.Next != nil {
+		t.Fatalf("last page = %v, next %v", seqsOf(p.Events), p.Next)
+	}
+	// Last-Event-ID works as after, as for the stream.
+	req, _ := http.NewRequest("GET", base, nil)
+	req.Header.Set("Last-Event-ID", "3")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var byHeader page
+	_ = json.NewDecoder(res.Body).Decode(&byHeader)
+	res.Body.Close()
+	if !slices.Equal(seqsOf(byHeader.Events), []int64{4}) {
+		t.Fatalf("after Last-Event-ID 3 = %v", seqsOf(byHeader.Events))
+	}
+	if p := getPage(t, base+"&after=4"); len(p.Events) != 0 || p.LastSeq != 4 || p.Next != nil {
+		t.Fatalf("a caught-up reader got %+v", p)
+	}
+
+	// The run says how far its log goes.
+	status, text := do(t, "GET", e.ts.URL+"/api/runs/"+id, "")
+	if status != 200 || !strings.Contains(text, `"lastSeq":4`) || !strings.Contains(text, `"owner":"Ada"`) {
+		t.Fatalf("GET run = %d %s", status, text)
+	}
+
+	empty := "20260101-000000-000000"
+	centralRun(t, e, empty)
+	if p := getPage(t, e.ts.URL+"/api/runs/"+empty+"/events?follow=false"); len(p.Events) != 0 || p.LastSeq != -1 || p.Next != nil {
+		t.Fatalf("a run without events = %+v", p)
+	}
+	if _, text := do(t, "GET", e.ts.URL+"/api/runs/"+empty, ""); !strings.Contains(text, `"lastSeq":-1`) {
+		t.Fatalf("GET run without events = %s", text)
+	}
+
+	for _, bad := range []string{"&limit=0", "&limit=x", "&limit=10001"} {
+		if status, _ := do(t, "GET", base+bad, ""); status != 400 {
+			t.Errorf("%s = %d, want 400", bad, status)
+		}
+	}
+	if status, _ := do(t, "GET", e.ts.URL+"/api/runs/"+id+"/events?follow=maybe", ""); status != 400 {
+		t.Errorf("follow=maybe = %d, want 400", status)
+	}
+}
+
+// A line that cannot be read keeps its seq: page and stream both say so
+// in its place instead of skipping it.
+func TestAnUnreadableLineIsNotHidden(t *testing.T) {
+	e := newEnv(t)
+	id := "20260101-000000-abcdef"
+	centralRun(t, e, id,
+		eventLine(id, 0, event.RunCreated),
+		`{"seq":1,"type":"agent.mess`,
+		eventLine(id, 7, event.MessageDelta),
+		eventLine(id, 3, event.TurnCompleted))
+
+	p := getPage(t, e.ts.URL+"/api/runs/"+id+"/events?follow=false")
+	if !slices.Equal(seqsOf(p.Events), []int64{0, 1, 2, 3}) || p.LastSeq != 3 {
+		t.Fatalf("page = %v, lastSeq %d", seqsOf(p.Events), p.LastSeq)
+	}
+	for _, i := range []int{1, 2} {
+		if p.Events[i].Type != event.LogUnreadable || p.Events[i].Run != id {
+			t.Errorf("event %d = %+v", i, p.Events[i])
+		}
+	}
+	if p.Events[3].Type != event.TurnCompleted {
+		t.Errorf("the line after the gap = %+v", p.Events[3])
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "GET", e.ts.URL+"/api/runs/"+id+"/events", nil)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var ids, types []string
+	sc := bufio.NewScanner(res.Body)
+	for len(ids) < 4 && sc.Scan() {
+		line := sc.Text()
+		if v, ok := strings.CutPrefix(line, "id: "); ok {
+			ids = append(ids, v)
+		}
+		if v, ok := strings.CutPrefix(line, "data: "); ok {
+			var ev event.Event
+			_ = json.Unmarshal([]byte(v), &ev)
+			types = append(types, ev.Type)
+		}
+	}
+	if !slices.Equal(ids, []string{"0", "1", "2", "3"}) || types[1] != event.LogUnreadable || types[2] != event.LogUnreadable {
+		t.Fatalf("stream ids %v, types %v", ids, types)
 	}
 }
