@@ -891,6 +891,9 @@ export const api = {
       credential?: string
     },
   ) => call<Run>("PATCH", run(id), body),
+  // decideReach settles a destination off the allowlist the run asks for.
+  decideReach: (id: string, target: string, decision: "run" | "always" | "no") =>
+    call<Run>("POST", `${run(id)}/reach`, { target, decision }),
   wake: (id: string, services = false) => call<Run>("POST", `${run(id)}/sandbox`, services ? { services } : undefined),
   wakePreview: (key: string, port: number) =>
     call<{ run: Run; url: string }>("POST", `/api/previews/${encodeURIComponent(key)}/${port}/wake`),

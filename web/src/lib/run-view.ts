@@ -52,6 +52,9 @@ export type Item =
   // routine says what kind of housekeeping a notice is. Routine notices
   // that follow each other are shown as one line, see lib/routine.ts.
   | { kind: "notice"; key: string; text: string; tone: "info" | "warn" | "error"; time: string; routine?: Routine }
+  // A destination off the server's allowlist the sandbox was refused, and
+  // what people decided: "run", "always" or "no".
+  | { kind: "reach"; key: string; target: string; time: string; decision?: string; by?: string }
   // The end of a turn: how long it took and what it used.
   | {
       kind: "turn"
@@ -349,6 +352,18 @@ function step(prev: RunView, e: FactoryEvent): RunView {
     case "compose.failed": {
       const last = String(d.output ?? "").trim().split("\n").slice(-1)[0]
       notice(`The Compose services of ${d.file} did not start${last ? `: ${last}` : ""}`, "warn", "server")
+      break
+    }
+    case "reach.asked":
+      push({ kind: "reach", key, target: String(d.target ?? ""), time: e.time })
+      break
+    case "reach.decided": {
+      const i = v.items.findIndex((it) => it.kind === "reach" && it.target === d.target && !it.decision)
+      if (i >= 0) {
+        const items = v.items.slice()
+        items[i] = { ...(items[i] as Extract<Item, { kind: "reach" }>), decision: String(d.decision ?? ""), by: d.by }
+        v.items = items
+      }
       break
     }
     case "git.cloned":

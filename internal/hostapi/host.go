@@ -140,6 +140,7 @@ func (h *Host) Handler() http.Handler {
 	mux.HandleFunc("PUT /v1/runs/{id}/pull-request", h.pullRequest)
 	mux.HandleFunc("GET /v1/runs/{id}/saved/{name}", h.saved)
 	mux.HandleFunc("POST /v1/runs/{id}/pushed", h.pushed)
+	mux.HandleFunc("POST /v1/runs/{id}/refused", h.refused)
 	mux.HandleFunc("POST /v1/dial/{key}/{port}", h.dial)
 	mux.HandleFunc("POST /v1/gc", h.gc)
 	mux.HandleFunc("POST /v1/sync", h.sync)
@@ -318,6 +319,8 @@ type UpdateRequest struct {
 	WakeOnVisit    *bool `json:"wakeOnVisit,omitempty"`
 	// Credential, when set, switches the credential of the run's agent.
 	Credential *host.CredentialChange `json:"credential,omitempty"`
+	// Reach, when set, settles a destination the run asks for.
+	Reach *host.ReachDecision `json:"reach,omitempty"`
 }
 
 func (h *Host) update(w http.ResponseWriter, r *http.Request) {
@@ -337,6 +340,12 @@ func (h *Host) update(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Credential != nil {
 		if _, err := h.Manager.SetCredential(id, *req.Credential); err != nil {
+			fail(w, http.StatusConflict, CodeConflict, err)
+			return
+		}
+	}
+	if req.Reach != nil {
+		if _, err := h.Manager.DecideReach(id, *req.Reach); err != nil {
 			fail(w, http.StatusConflict, CodeConflict, err)
 			return
 		}
@@ -493,6 +502,30 @@ func (h *Host) pushed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.Manager.NotePush(id, refs); err != nil {
+		fail(w, http.StatusConflict, CodeConflict, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// refused records that the run's sandbox was refused a destination off the
+// server's allowlist.
+func (h *Host) refused(w http.ResponseWriter, r *http.Request) {
+	id, ok := runID(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Target string `json:"target"`
+	}
+	if !decode(w, r, &body, 1<<12) {
+		return
+	}
+	if body.Target == "" {
+		fail(w, http.StatusBadRequest, CodeBad, errors.New("no target"))
+		return
+	}
+	if err := h.Manager.NoteRefused(id, body.Target); err != nil {
 		fail(w, http.StatusConflict, CodeConflict, err)
 		return
 	}

@@ -75,3 +75,19 @@ test("sleeping, waking and servers are routine; the first start is not", () => {
     ["server", "warn"],
   ])
 })
+
+test("a refused destination asks until someone decides", () => {
+  seq = 0
+  const v = apply(emptyView, [
+    ev("reach.asked", { target: "dl-cdn.alpinelinux.org" }),
+    ev("reach.asked", { target: "quay.io" }),
+    ev("reach.decided", { target: "dl-cdn.alpinelinux.org", decision: "run", by: "ada" }),
+  ])
+  assert.deepEqual(
+    v.items.flatMap((it) => (it.kind === "reach" ? [[it.target, it.decision ?? "", it.by ?? ""]] : [])),
+    [
+      ["dl-cdn.alpinelinux.org", "run", "ada"],
+      ["quay.io", "", ""],
+    ],
+  )
+})

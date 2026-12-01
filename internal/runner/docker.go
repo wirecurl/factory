@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -318,25 +319,60 @@ func bindSources(p composeProject, services []string, dir string) []string {
 	return out
 }
 
+// composer starts the repository's Compose services: when the sandbox
+// starts, and again when the host says the sandbox may reach more, if the
+// last start failed.
+type composer struct {
+	ctx                 context.Context
+	em                  *emitter
+	dir, file, logDir   string
+	mu                  sync.Mutex
+	started, inProgress bool
+}
+
+func (c *composer) start() {
+	c.mu.Lock()
+	if c.inProgress {
+		c.mu.Unlock()
+		return
+	}
+	c.inProgress = true
+	c.mu.Unlock()
+	ok := startCompose(c.ctx, c.em, c.dir, c.file, c.logDir)
+	c.mu.Lock()
+	c.inProgress, c.started = false, ok
+	c.mu.Unlock()
+}
+
+// retry starts the services again unless they are up or starting.
+func (c *composer) retry() {
+	c.mu.Lock()
+	skip := c.started || c.inProgress
+	c.mu.Unlock()
+	if !skip {
+		c.start()
+	}
+}
+
 // startCompose brings up the Compose services in dir that run from images,
 // as a developer would with "docker compose up", and waits until they run
 // and are healthy. It reports the outcome; servers started for the
 // preview wait for it.
-func startCompose(ctx context.Context, em *emitter, dir, file string, logDir string) {
+func startCompose(ctx context.Context, em *emitter, dir, file string, logDir string) bool {
 	began := time.Now()
 	if err := waitDocker(ctx, time.Minute); err != nil {
 		em.emit(event.ComposeFailed, event.Compose{File: file, Output: err.Error()})
-		return
+		return false
 	}
 	if err := os.MkdirAll(logDir, 0o700); err != nil {
 		em.emit(event.ComposeFailed, event.Compose{File: file, Output: err.Error()})
-		return
+		return false
 	}
 	logPath := filepath.Join(logDir, "compose.log")
 	logf, err := os.OpenFile(logPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		em.emit(event.ComposeFailed, event.Compose{File: file, Output: err.Error()})
-		return
+		return false
 	}
 	defer logf.Close()
 	envFrom, err := seedEnv(dir)
@@ -364,7 +400,7 @@ func startCompose(ctx context.Context, em *emitter, dir, file string, logDir str
 	if err != nil {
 		fmt.Fprintln(logf, "factory: read the Compose file:", err)
 		fail()
-		return
+		return false
 	}
 	start, left := composeServices(project)
 	for _, src := range bindSources(project, start, dir) {
@@ -382,13 +418,14 @@ func startCompose(ctx context.Context, em *emitter, dir, file string, logDir str
 		cmd.Stdout, cmd.Stderr = logf, logf
 		if err := cmd.Run(); err != nil {
 			fail()
-			return
+			return false
 		}
 	}
 	em.emit(event.ComposeStarted, event.Compose{
 		File: file, EnvFrom: envFrom, Services: start, Left: left,
 		Seconds: int(time.Since(began).Seconds()),
 	})
+	return true
 }
 
 // setupDocker runs in a sandbox with Docker inside, still as root, before

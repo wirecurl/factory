@@ -164,6 +164,12 @@ func (c *Client) NotePush(ctx context.Context, id string, refs []string) error {
 	return c.do(ctx, "POST", runPath(id, "/pushed"), refs, nil)
 }
 
+// NoteRefused records that the run's sandbox was refused target, a
+// destination off the server's allowlist.
+func (c *Client) NoteRefused(ctx context.Context, id, target string) error {
+	return c.do(ctx, "POST", runPath(id, "/refused"), map[string]string{"target": target}, nil)
+}
+
 // Saved opens a file kept of a run's work when its work state went.
 func (c *Client) Saved(ctx context.Context, id, name string) (io.ReadCloser, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", "http://host"+runPath(id, "/saved/"+url.PathEscape(name)), nil)

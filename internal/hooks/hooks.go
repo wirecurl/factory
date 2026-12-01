@@ -38,7 +38,7 @@ type EventInfo struct {
 // Events are the events hooks can subscribe to.
 var Events = []EventInfo{
 	{"run.created", "A run starts"},
-	{"run.waiting", "The agent waits for a person: a permission or a question"},
+	{"run.waiting", "The run waits for a person: a permission, a question, or a destination off the allowlist"},
 	{"turn.completed", "A turn ends"},
 	{"turn.failed", "A turn fails"},
 	{"advisor.notes", "The advisor has notes on a turn"},
@@ -51,7 +51,7 @@ func kind(t string) string {
 	switch t {
 	case event.RunCreated, event.TurnCompleted, event.TurnFailed:
 		return t
-	case event.PermissionAsked, event.QuestionAsked:
+	case event.PermissionAsked, event.QuestionAsked, event.ReachAsked:
 		return "run.waiting"
 	case event.AdvisorNotes, event.GitPushed, event.PullRequestOpened:
 		return t

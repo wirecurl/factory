@@ -56,6 +56,7 @@ type session struct {
 
 	agents   *pidSet     // agent processes, to tell them from servers
 	services *serviceSet // servers started again by the host
+	compose  *composer   // the repository's Compose services, nil without
 
 	mu       sync.Mutex
 	nextReq  int
@@ -141,10 +142,12 @@ func Run(ctx context.Context, in io.Reader, out, errw io.Writer) error {
 	// host starts again for the preview wait for them, as they may need them.
 	composed := make(chan struct{})
 	serviceLogs := filepath.Join(os.TempDir(), "factory-services")
+	var comp *composer
 	if file := composeFile(start.Cwd); withDocker && file != "" {
+		comp = &composer{ctx: ctx, em: em, dir: start.Cwd, file: file, logDir: serviceLogs}
 		go func() {
 			defer close(composed)
-			startCompose(ctx, em, start.Cwd, file, serviceLogs)
+			comp.start()
 		}()
 	} else {
 		close(composed)
@@ -158,7 +161,8 @@ func Run(ctx context.Context, in io.Reader, out, errw io.Writer) error {
 	agents := &pidSet{}
 	agents.add(client.Pid())
 	s := &session{ctx: ctx, em: em, client: client, requests: map[string]*request{}, agents: agents,
-		services: &serviceSet{ctx: ctx, em: em, cwd: start.Cwd, logDir: serviceLogs, after: composed}}
+		services: &serviceSet{ctx: ctx, em: em, cwd: start.Cwd, logDir: serviceLogs, after: composed},
+		compose:  comp}
 	s.adv = &advisor{ctx: ctx, em: em, errw: errw, cwd: start.Cwd, agents: agents}
 	defer s.adv.close()
 
@@ -354,6 +358,10 @@ func (s *session) serve(cmds <-chan event.Command) error {
 				go s.adv.review(c)
 			case "service":
 				s.services.start(c)
+			case "compose":
+				if s.compose != nil {
+					go s.compose.retry()
+				}
 			case "config":
 				go func() {
 					for _, id := range configOrder(c.Config) {

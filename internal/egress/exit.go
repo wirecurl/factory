@@ -66,6 +66,13 @@ type Exit struct {
 	// Meter, when set, gets the tokens of every model answer, by run and
 	// credential.
 	Meter *meter.Ledger
+	// RunAllow, when set, returns the destinations a run may reach beyond
+	// the policy: allowlist entries people allowed for that run alone.
+	RunAllow func(runID string) []string
+	// OnRefused, when set, is told of every connection the allowlist
+	// refused, with the entry that would permit it, so the run can ask
+	// people whether it may. It must not block.
+	OnRefused func(runID, pattern string)
 
 	once sync.Once
 	tr   *http.Transport
@@ -146,9 +153,14 @@ func (e *Exit) connect(w http.ResponseWriter, r *http.Request, hostID, runID str
 		plain(w, http.StatusBadRequest, "Factory: want host:port")
 		return
 	}
-	if !e.Policy().Permits(h, port) {
+	if !e.permits(runID, h, port) {
 		e.Log.finish(ent, func(x *Entry) { x.Decision, x.Status, x.Note = Denied, 403, "not on the allowlist" })
-		plain(w, http.StatusForbidden, fmt.Sprintf("Factory: %s is not on the server's allowlist. Allow it in Settings, Network.", h))
+		msg := fmt.Sprintf("Factory: %s is not on the server's allowlist. Allow it in Settings, Network.", h)
+		if pat := Pattern(h, port); pat != "" && e.OnRefused != nil {
+			e.OnRefused(runID, pat)
+			msg = fmt.Sprintf("Factory: %s is not on the server's allowlist. The run asks people whether it may reach it; try again once they allowed it.", pat)
+		}
+		plain(w, http.StatusForbidden, msg)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
@@ -165,6 +177,15 @@ func (e *Exit) connect(w http.ResponseWriter, r *http.Request, hostID, runID str
 	}
 	up, down := link.ServeStream(w, r, c)
 	e.Log.finish(ent, func(x *Entry) { x.Decision, x.Status, x.Up, x.Down = Allowed, 200, up, down })
+}
+
+// permits says whether a run may connect to host:port: by the server's
+// policy, or by what people allowed for the run.
+func (e *Exit) permits(runID, host string, port int) bool {
+	if e.Policy().Permits(host, port) {
+		return true
+	}
+	return e.RunAllow != nil && Policy{Allow: e.RunAllow(runID)}.Permits(host, port)
 }
 
 // authorize puts the secret into a request in the form its kind needs.

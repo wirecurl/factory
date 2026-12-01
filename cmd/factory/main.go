@@ -29,6 +29,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -397,6 +398,15 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 		}
 	}
 	cfg := server.LoadConfig(filepath.Join(central.Dir, "server.json"), initial)
+	// A destination the allowlist refused becomes a question in the run,
+	// asked of its host once, not on every retry of the sandbox.
+	refused := &refusals{note: func(id, target string) {
+		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		if err := fl.NoteRefused(ctx, id, target); err != nil {
+			log.Printf("run %s: noting a refused destination: %v", id, err)
+		}
+	}}
 	exit := &egress.Exit{
 		Vault:  vlt,
 		Meter:  ledger,
@@ -419,6 +429,14 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 			g := cfg.Get().Git
 			return g.Credential, g.AnyBranch
 		},
+		RunAllow: func(id string) []string {
+			run, err := central.Load(id)
+			if err != nil || run.Reach == nil {
+				return nil
+			}
+			return run.Reach.Allow
+		},
+		OnRefused: refused.refused,
 		// A push from the sandbox goes into the run's log, and so to webhooks.
 		OnPush: func(id string, branches []string) {
 			go func() {
@@ -631,4 +649,36 @@ func cmdAuth(store host.Store, args []string) error {
 		fmt.Println("  " + l)
 	}
 	return nil
+}
+
+// refusals passes destinations the egress refused on to the run's host,
+// each run and destination once in a while: a sandbox retries, and many
+// connections fail in a moment.
+type refusals struct {
+	note func(runID, target string)
+	mu   sync.Mutex
+	seen map[string]time.Time
+}
+
+const refusalQuiet = 10 * time.Minute
+
+func (r *refusals) refused(runID, target string) {
+	key := runID + " " + target
+	now := time.Now()
+	r.mu.Lock()
+	if r.seen == nil {
+		r.seen = map[string]time.Time{}
+	}
+	if t, ok := r.seen[key]; ok && now.Sub(t) < refusalQuiet {
+		r.mu.Unlock()
+		return
+	}
+	r.seen[key] = now
+	for k, t := range r.seen {
+		if now.Sub(t) >= refusalQuiet {
+			delete(r.seen, k)
+		}
+	}
+	r.mu.Unlock()
+	go r.note(runID, target)
 }

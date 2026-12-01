@@ -311,6 +311,16 @@ func (f *Fleet) NotePush(ctx context.Context, runID string, refs []string) error
 	return c.NotePush(ctx, runID, refs)
 }
 
+// NoteRefused tells a run's host that its sandbox was refused target, a
+// destination off the server's allowlist, so the run asks about it.
+func (f *Fleet) NoteRefused(ctx context.Context, runID, target string) error {
+	c, _, err := f.hostOf(runID)
+	if err != nil {
+		return err
+	}
+	return c.NoteRefused(ctx, runID, target)
+}
+
 // Saved opens a file kept of a run's work on its host.
 func (f *Fleet) Saved(ctx context.Context, runID, name string) (io.ReadCloser, error) {
 	c, _, err := f.hostOf(runID)

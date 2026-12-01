@@ -13,7 +13,9 @@ import (
 	"net/netip"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -365,5 +367,74 @@ func TestCheckKeepsTheLimits(t *testing.T) {
 	c, _ = ch.vault.Resolve("anthropic", "")
 	if c.Requests != 0 || c.Check == nil || !c.Check.OK || c.Limits["anthropic-ratelimit-unified-5h-utilization"] != "0.25" {
 		t.Fatalf("after the check: %+v", c)
+	}
+}
+
+func TestRefusedDestinationsAreAskedForAndAllowedPerRun(t *testing.T) {
+	ch := newChain(t, Policy{})
+	var mu sync.Mutex
+	var asked []string
+	var runAllow []string
+	ch.exit.OnRefused = func(run, pattern string) {
+		mu.Lock()
+		defer mu.Unlock()
+		asked = append(asked, run+" "+pattern)
+	}
+	ch.exit.RunAllow = func(run string) []string {
+		mu.Lock()
+		defer mu.Unlock()
+		if run != "1234-abcd" {
+			return nil
+		}
+		return runAllow
+	}
+	get := func(u string) (int, string) {
+		res, err := proxyClient(ch.gateway).Get(u)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		return res.StatusCode, string(b)
+	}
+	if status, body := get("http://dl-cdn.example/x"); status != 403 || !strings.Contains(body, "asks people whether it may reach it") {
+		t.Fatalf("refused: %d %q", status, body)
+	}
+	if status, _ := get("http://db.example:5432/"); status != 403 {
+		t.Fatalf("refused on another port: %d", status)
+	}
+	mu.Lock()
+	got := slices.Clone(asked)
+	runAllow = []string{"dl-cdn.example"}
+	mu.Unlock()
+	if !slices.Equal(got, []string{"1234-abcd dl-cdn.example", "1234-abcd db.example:5432"}) {
+		t.Fatalf("asked %v", got)
+	}
+	// What people allowed for the run passes, on its own port only.
+	if status, body := get("http://dl-cdn.example/x"); status != 200 || body != "web says hi to dl-cdn.example" {
+		t.Fatalf("allowed for the run: %d %q", status, body)
+	}
+	if status, _ := get("http://dl-cdn.example:8080/"); status != 403 {
+		t.Fatalf("another port of an allowed destination: %d", status)
+	}
+}
+
+func TestPatternNamesExactlyOneDestination(t *testing.T) {
+	for _, c := range []struct {
+		host string
+		port int
+		want string
+	}{
+		{"Dl-Cdn.AlpineLinux.org.", 443, "dl-cdn.alpinelinux.org"},
+		{"deb.debian.org", 80, "deb.debian.org"},
+		{"db.example", 5432, "db.example:5432"},
+		{"203.0.113.9", 443, "203.0.113.9"},
+		{"::1", 443, ""},
+		{"localhost", 443, ""},
+		{"*.example.com", 443, ""},
+	} {
+		if got := Pattern(c.host, c.port); got != c.want {
+			t.Errorf("Pattern(%q, %d) = %q, want %q", c.host, c.port, got, c.want)
+		}
 	}
 }

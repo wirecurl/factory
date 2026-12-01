@@ -22,6 +22,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -131,6 +132,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/runs", s.startTurn)
 	mux.HandleFunc("POST /api/runs/{id}/turns", s.startTurn)
 	mux.HandleFunc("PATCH /api/runs/{id}", s.updateRun)
+	mux.HandleFunc("POST /api/runs/{id}/reach", s.decideReach)
 	mux.HandleFunc("DELETE /api/runs/{id}", s.deleteRun)
 	mux.HandleFunc("POST /api/runs/{id}/sandbox", s.wakeSandbox)
 	mux.HandleFunc("DELETE /api/runs/{id}/sandbox", s.stopSandbox)
@@ -667,6 +669,52 @@ func (s *Server) updateRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, run)
+}
+
+// decideReach settles a destination off the allowlist that the run asks
+// for: "run" allows it for this run, "always" puts it on the server's
+// allowlist, which only admins may, and "no" declines it.
+func (s *Server) decideReach(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.runID(w, r)
+	if !ok {
+		return
+	}
+	var d host.ReachDecision
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<12)).Decode(&d); err != nil {
+		fail(w, http.StatusBadRequest, "body must be JSON")
+		return
+	}
+	run, err := s.Store.Load(id)
+	if err != nil {
+		fail(w, http.StatusNotFound, "no run "+id)
+		return
+	}
+	if run.Reach == nil || !slices.Contains(run.Reach.Asked, d.Target) {
+		fail(w, http.StatusConflict, "the run does not ask for "+d.Target)
+		return
+	}
+	u, signedIn := UserFrom(r.Context())
+	d.By = u.Name
+	if d.Decision == host.ReachAlways {
+		if s.Auth != nil && (!signedIn || u.Role != auth.Admin) {
+			fail(w, http.StatusForbidden, "only admins may change the server's allowlist")
+			return
+		}
+		c := s.Config.Get()
+		if !slices.Contains(c.Egress.Allow, d.Target) {
+			c.Egress.Allow = append(slices.Clone(c.Egress.Allow), d.Target)
+			if err := s.Config.Put(c); err != nil {
+				fail(w, http.StatusBadRequest, err.Error())
+				return
+			}
+		}
+	}
+	got, err := s.Fleet.Update(r.Context(), id, hostapi.UpdateRequest{Reach: &d})
+	if err != nil {
+		fail(w, status(err), err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, got)
 }
 
 // switchCredential makes the run's agent use another credential, one its

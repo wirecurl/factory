@@ -82,7 +82,10 @@ type Run struct {
 	Services []Service `json:"services,omitempty"`
 	// WakeOnVisit overrides the host setting for this run when set: opening
 	// a preview of the sleeping sandbox wakes it and starts its services.
-	WakeOnVisit    *bool      `json:"wakeOnVisit,omitempty"`
+	WakeOnVisit *bool `json:"wakeOnVisit,omitempty"`
+	// Reach is what the run's sandbox tried to reach off the server's
+	// allowlist, and what people decided about it.
+	Reach          *Reach     `json:"reach,omitempty"`
 	AdvisorSession string     `json:"advisorSession,omitempty"`
 	Nits           []string   `json:"nits,omitempty"`
 	Created        time.Time  `json:"created"`
@@ -176,6 +179,9 @@ func (r *Run) copy() Run {
 	if r.WakeOnVisit != nil {
 		w := *r.WakeOnVisit
 		c.WakeOnVisit = &w
+	}
+	if r.Reach != nil {
+		c.Reach = r.Reach.clone()
 	}
 	if r.Advisor != nil {
 		a := *r.Advisor

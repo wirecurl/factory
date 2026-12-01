@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils"
 import { Avatar, Empty, Meter, Reveal } from "./bits"
 import { clock, money, timeSpan, tokens, took } from "./format"
 import { StateGlyph } from "./glyph"
+import { ReachRequest } from "./reach-request"
 import { Steps, type StepItem } from "./steps"
 
 function Plan({ entries }: { entries: PlanEntry[] }) {
@@ -229,6 +230,8 @@ function ChatItem({ item, run, animating }: { item: Item; run: string; animating
       return <Advice item={item} />
     case "notice":
       return <NoticeLine item={item} />
+    case "reach":
+      return <ReachRequest item={item} run={run} />
     case "turn":
       return <TurnLine item={item} />
     default:

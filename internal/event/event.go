@@ -64,6 +64,10 @@ const (
 	// WorkSaved: before the work state went, what was not on GitHub was
 	// kept as a bundle and a patch.
 	WorkSaved = "work.saved"
+	// The sandbox tried to reach a destination off the server's allowlist,
+	// and the run asks people whether it may; and their decision.
+	ReachAsked   = "reach.asked"
+	ReachDecided = "reach.decided"
 )
 
 // Event is one entry in a run's append-only log. Seq is gapless per run and
@@ -231,6 +235,17 @@ type Service struct {
 	// not start, and the end of what it printed.
 	Code   int    `json:"code,omitempty"`
 	Output string `json:"output,omitempty"`
+}
+
+// Reach is a destination off the server's allowlist, as a pattern of the
+// allowlist ("example.com", or "example.com:8443" for another port than 80
+// and 443): in reach.asked, and with the decision in reach.decided.
+type Reach struct {
+	Target string `json:"target"`
+	// Decision: "run" allows it for this run, "always" put it on the
+	// server's allowlist, "no" declined it.
+	Decision string `json:"decision,omitempty"`
+	By       string `json:"by,omitempty"`
 }
 
 // Compose is the start of a repository's Compose services: in

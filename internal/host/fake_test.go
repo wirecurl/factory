@@ -133,6 +133,8 @@ func fakeRunner() {
 			emit(event.AdvisorNotes, event.Notes{Turn: c.Turn, Notes: notes, Advisor: c.Advisor.Name, SessionID: session, Usage: usage, Text: c.Text})
 		case "service":
 			emit(event.ServiceStarted, event.Service{Port: c.Port, Command: c.Text, Dir: c.Cwd})
+		case "compose":
+			emit(event.ComposeStarted, event.Compose{File: "compose.yaml"})
 		case "close":
 			return
 		}

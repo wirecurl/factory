@@ -44,6 +44,8 @@ var DefaultAllow = []string{
 	"production.cloudfront.docker.com", "production.cloudflare.docker.com",
 	"docker-images-prod.6aa30f8b08e16409b46e0173d6de2f56.r2.cloudflarestorage.com",
 	"ghcr.io",
+	// The package mirrors of the Linux distributions images build on.
+	"dl-cdn.alpinelinux.org", "deb.debian.org", "security.debian.org",
 }
 
 // Validate checks the patterns.
@@ -96,6 +98,21 @@ func (p Policy) Permits(host string, port int) bool {
 		}
 	}
 	return false
+}
+
+// Pattern returns the allowlist entry that permits exactly host:port, or ""
+// when host is not something the allowlist can name, such as an IPv6
+// address.
+func Pattern(host string, port int) string {
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	p := host
+	if port != 80 && port != 443 {
+		p = net.JoinHostPort(host, strconv.Itoa(port))
+	}
+	if h, _, err := parsePattern(p); err != nil || strings.HasPrefix(h, "*.") {
+		return ""
+	}
+	return p
 }
 
 // ErrPrivate means a destination resolved to an address that is not on the
