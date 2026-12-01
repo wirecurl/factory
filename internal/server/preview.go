@@ -31,6 +31,10 @@ type Preview struct {
 	// signed-in person wakes a sleeping run and starts its services; "" when
 	// there is none.
 	WakeLink func(key string, port int) string
+	// Framer, when set, returns the origin of Factory's interface, which
+	// shows previews in a frame; "" when it has none. Apps often forbid
+	// being framed; that origin may frame them all the same, no other.
+	Framer func() string
 
 	once  sync.Once
 	proxy *httputil.ReverseProxy
@@ -80,8 +84,12 @@ func (p *Preview) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.once.Do(p.build)
-	p.proxy.ServeHTTP(w, r)
+	// Redirects to the app's localhost address go back to where it was
+	// asked, which the app is not told.
+	p.proxy.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), publicOrigin{}, requestOrigin(r))))
 }
+
+type publicOrigin struct{}
 
 func requestOrigin(r *http.Request) string {
 	if r.TLS != nil {
@@ -97,10 +105,14 @@ func (p *Preview) build() {
 			local := "localhost:" + strconv.Itoa(port)
 			pr.Out.URL.Scheme = "http"
 			pr.Out.URL.Host = fmt.Sprintf("%s-%d%s", key, port, upstreamSuffix)
-			pr.SetXForwarded()
 			// The app sees itself on localhost, as its developer runs it. Dev
 			// servers check the host (Vite) and the origin (Next.js) and would
-			// refuse a foreign one.
+			// refuse a foreign one. It is not told the public address either:
+			// Next.js takes X-Forwarded-Host over the host and then refuses
+			// a form whose origin is localhost.
+			pr.SetXForwarded()
+			pr.Out.Header.Del("X-Forwarded-Host")
+			pr.Out.Header.Del("X-Forwarded-Proto")
 			pr.Out.Host = local
 			if pr.Out.Header.Get("Origin") == requestOrigin(pr.In) {
 				pr.Out.Header.Set("Origin", "http://"+local)
@@ -121,12 +133,17 @@ func (p *Preview) build() {
 			// Redirects to the app's own localhost address lead back here.
 			if loc := res.Header.Get("Location"); loc != "" {
 				port := strings.TrimPrefix(res.Request.Host, "localhost:")
+				origin, _ := res.Request.Context().Value(publicOrigin{}).(string)
 				for _, own := range []string{"http://localhost:" + port, "http://127.0.0.1:" + port} {
-					if loc == own || strings.HasPrefix(loc, own+"/") {
-						origin := res.Request.Header.Get("X-Forwarded-Proto") + "://" + res.Request.Header.Get("X-Forwarded-Host")
+					if origin != "" && (loc == own || strings.HasPrefix(loc, own+"/")) {
 						res.Header.Set("Location", origin+strings.TrimPrefix(loc, own))
 						break
 					}
+				}
+			}
+			if p.Framer != nil {
+				if f := p.Framer(); f != "" {
+					allowFramer(res.Header, f)
 				}
 			}
 			return nil
@@ -166,6 +183,32 @@ func (p *Preview) build() {
 				previewPage(w, http.StatusBadGateway, "The preview is not available", err.Error(), true, "")
 			}
 		},
+	}
+}
+
+// allowFramer lets framer show the response in a frame where the app
+// forbids being framed: X-Frame-Options goes, and frame-ancestors in a
+// Content-Security-Policy allow framer and nothing else. An app that said
+// nothing about frames is left as it is.
+func allowFramer(h http.Header, framer string) {
+	forbids := h.Get("X-Frame-Options") != ""
+	h.Del("X-Frame-Options")
+	policies := h.Values("Content-Security-Policy")
+	found := false
+	for i, policy := range policies {
+		parts := strings.Split(policy, ";")
+		for j, d := range parts {
+			if f := strings.Fields(d); len(f) > 0 && strings.EqualFold(f[0], "frame-ancestors") {
+				parts[j] = " frame-ancestors " + framer
+				found = true
+			}
+		}
+		policies[i] = strings.TrimSpace(strings.Join(parts, ";"))
+	}
+	if found {
+		h["Content-Security-Policy"] = policies
+	} else if forbids {
+		h.Add("Content-Security-Policy", "frame-ancestors "+framer)
 	}
 }
 

@@ -483,7 +483,8 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 	cm := &certs.Manager{Dir: filepath.Join(central.Dir, "certs"), Logf: log.Printf}
 	defer cm.Close()
 	preview := &server.Preview{DomainFunc: func() string { return cfg.Get().PreviewDomain }, Dial: fl.DialPort,
-		WakeLink: func(key string, port int) string { return wakeLink(cfg.Get(), key, port) }}
+		WakeLink: func(key string, port int) string { return wakeLink(cfg.Get(), key, port) },
+		Framer:   func() string { return framer(cfg.Get()) }}
 	web := &server.Web{Ctx: ctx, Config: cfg, Vault: vlt, Certs: cm, PlainPreviews: *previewAddr != ""}
 	var site http.Handler // the interface, made below
 	front := &server.Front{Web: web, Preview: preview, Site: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { site.ServeHTTP(w, r) })}
@@ -614,6 +615,17 @@ func wakeLink(c server.Config, key string, port int) string {
 		return ""
 	}
 	return fmt.Sprintf("https://%s/wake/%s/%d", c.Web.Domain, url.PathEscape(key), port)
+}
+
+// framer is the origin of the interface, which shows previews in a frame.
+func framer(c server.Config) string {
+	if c.Web.Domain == "" {
+		return ""
+	}
+	if c.Web.HTTPS {
+		return "https://" + c.Web.Domain
+	}
+	return "http://" + c.Web.Domain
 }
 
 func setupLinks(addr string, c server.Config, token string) []string {

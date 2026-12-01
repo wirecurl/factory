@@ -34,7 +34,7 @@ func previewTo(t *testing.T, app http.Handler) (*httptest.Server, *[]string) {
 			return nil, host.ErrAsleep
 		}
 		return net.Dial("tcp", backend.Listener.Addr().String())
-	}}
+	}, Framer: func() string { return "https://factory.example" }}
 	ts := httptest.NewServer(p)
 	t.Cleanup(ts.Close)
 	return ts, &dialed
@@ -66,7 +66,9 @@ func TestPreviewReachesTheAppAsIfOnLocalhost(t *testing.T) {
 	h := "3000-" + testKey + ".preview.example:8081"
 	res := get(t, ts, h, "/", http.Header{"Origin": {"http://" + h}})
 	body, _ := io.ReadAll(res.Body)
-	if want := "localhost:3000 http://localhost:3000 " + h; string(body) != want {
+	// Nor does it hear of the public address: Next.js would compare the
+	// origin with that, and refuse its own forms.
+	if want := "localhost:3000 http://localhost:3000 "; string(body) != want {
 		t.Fatalf("app saw %q, want %q", body, want)
 	}
 	res = get(t, ts, h, "/login", nil)
@@ -204,5 +206,34 @@ func TestAsleepPageWithoutAWakeLink(t *testing.T) {
 	body, _ := io.ReadAll(res.Body)
 	if res.StatusCode != 503 || strings.Contains(string(body), "<a ") {
 		t.Fatalf("asleep without a link: %d %s", res.StatusCode, body)
+	}
+}
+
+func TestFactoryMayFrameAnAppThatForbidsFrames(t *testing.T) {
+	ts, _ := previewTo(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/csp":
+			w.Header().Set("X-Frame-Options", "DENY")
+			w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; object-src 'none'")
+		case "/xfo":
+			w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+		case "/other":
+			w.Header().Set("Content-Security-Policy", "default-src 'self'")
+		}
+	}))
+	h := "3000-" + testKey + ".preview.example"
+	for _, c := range []struct {
+		path, xfo string
+		csp       []string
+	}{
+		{"/csp", "", []string{"default-src 'self'; frame-ancestors https://factory.example; object-src 'none'"}},
+		{"/xfo", "", []string{"frame-ancestors https://factory.example"}},
+		{"/other", "", []string{"default-src 'self'"}},
+		{"/", "", nil},
+	} {
+		res := get(t, ts, h, c.path, nil)
+		if xfo, csp := res.Header.Get("X-Frame-Options"), res.Header.Values("Content-Security-Policy"); xfo != c.xfo || strings.Join(csp, "|") != strings.Join(c.csp, "|") {
+			t.Errorf("%s: X-Frame-Options %q, Content-Security-Policy %q", c.path, xfo, csp)
+		}
 	}
 }
