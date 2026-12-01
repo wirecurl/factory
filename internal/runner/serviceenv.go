@@ -34,8 +34,13 @@ type savedService struct {
 }
 
 // fleeting are variables a shell sets for itself, which a server started
-// again gets anew.
-var fleeting = map[string]bool{"PWD": true, "OLDPWD": true, "SHLVL": true, "_": true}
+// again gets anew, and agentVars those the agent's session sets for the
+// commands it runs, which a server started after sleep has nothing to do
+// with.
+var fleeting = map[string]bool{"PWD": true, "OLDPWD": true, "SHLVL": true, "_": true, "AI_AGENT": true, "CLAUDECODE": true,
+	"GIT_EDITOR": true, "NoDefaultCurrentDirectoryInExePath": true}
+
+var agentVars = []string{"CLAUDE_", "ANTHROPIC_"}
 
 // envBeyond returns the variables of env that base lacks or has otherwise.
 func envBeyond(env, base []string) []string {
@@ -46,7 +51,7 @@ func envBeyond(env, base []string) []string {
 	var out []string
 	for _, kv := range env {
 		name, _, ok := strings.Cut(kv, "=")
-		if !ok || name == "" || fleeting[name] || have[kv] {
+		if !ok || name == "" || fleeting[name] || have[kv] || slices.ContainsFunc(agentVars, func(p string) bool { return strings.HasPrefix(name, p) }) {
 			continue
 		}
 		out = append(out, kv)

@@ -506,7 +506,13 @@ func (s *session) onRequest(ctx context.Context, method string, params json.RawM
 // applyConfig sets one session option and reports the agent's new options,
 // or why it refused.
 func (s *session) applyConfig(id, value string) {
-	if cur, ok := s.current(id); ok && cur == value {
+	cur, ok := s.current(id)
+	if ok && cur == value {
+		return
+	}
+	// An option the agent does not offer, such as one of another model
+	// that was kept for the run, is not set: there is nothing to set.
+	if !ok && s.offersConfig() {
 		return
 	}
 	var res struct {
@@ -520,6 +526,13 @@ func (s *session) applyConfig(id, value string) {
 	if res.ConfigOptions != nil {
 		s.setConfig(parseConfigOptions(res.ConfigOptions))
 	}
+}
+
+// offersConfig says whether the agent told which options it has.
+func (s *session) offersConfig() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.config) > 0
 }
 
 func (s *session) current(id string) (string, bool) {

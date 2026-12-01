@@ -55,7 +55,8 @@ func (b *logBook) sources(ctx context.Context) []LogSource {
 		seen[port] = true
 		out = append(out, LogSource{ID: "port:" + strconv.Itoa(port), Label: "Port " + strconv.Itoa(port)})
 	}
-	// Servers the runner started that ended: their output stays.
+	// Servers the runner started that do not listen: still starting while
+	// something writes their log, ended when nothing does.
 	if entries, err := os.ReadDir(b.serviceDir); err == nil {
 		for _, e := range entries {
 			port, err := strconv.Atoi(strings.TrimSuffix(e.Name(), ".log"))
@@ -63,7 +64,8 @@ func (b *logBook) sources(ctx context.Context) []LogSource {
 				continue
 			}
 			seen[port] = true
-			out = append(out, LogSource{ID: "port:" + strconv.Itoa(port), Label: "Port " + strconv.Itoa(port), Ended: true})
+			ended := !b.writing(filepath.Join(b.serviceDir, e.Name()))
+			out = append(out, LogSource{ID: "port:" + strconv.Itoa(port), Label: "Port " + strconv.Itoa(port), Ended: ended})
 		}
 	}
 	slices.SortStableFunc(out, func(a, c LogSource) int { return strings.Compare(a.ID, c.ID) })
@@ -125,6 +127,18 @@ func (b *logBook) portFile(port int) string {
 		}
 	}
 	return ""
+}
+
+// writing says whether a process has path open for its output.
+func (b *logBook) writing(path string) bool {
+	for _, pid := range b.proc.pids() {
+		for _, fd := range []string{"1", "2"} {
+			if t, err := os.Readlink(b.proc.path(strconv.Itoa(pid), "fd", fd)); err == nil && t == path {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 type composeContainer struct{ id, service, state string }

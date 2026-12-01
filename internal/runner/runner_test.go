@@ -113,6 +113,8 @@ func fakeAgent() {
 			reply(m.ID, `{"configOptions":`+options()+`}`)
 		case m.Method == "session/set_config_option" && m.Params.Value == "bad":
 			send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32602, "message": "no such value"}})
+		case m.Method == "session/set_config_option" && config[m.Params.ConfigID] == "":
+			send(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32602, "message": "Invalid params: Unknown config option: " + m.Params.ConfigID}})
 		case m.Method == "session/set_config_option":
 			config[m.Params.ConfigID] = m.Params.Value
 			reply(m.ID, `{"configOptions":`+options()+`}`)
@@ -358,13 +360,17 @@ func TestRunnerReportsTheAgentsOptions(t *testing.T) {
 
 // The run's options apply again when a sandbox starts, before any prompt.
 func TestRunnerAppliesTheRunsOptionsAtStart(t *testing.T) {
-	s := startSession(t, event.Command{Config: map[string]string{"model": "b", "effort": "high"}})
+	// "fast" belonged to another model; this agent does not offer it.
+	s := startSession(t, event.Command{Config: map[string]string{"model": "b", "effort": "high", "fast": "off"}})
 	s.send(event.Command{Type: "prompt", Text: "hi", Turn: 1})
 	s.until(event.TurnCompleted)
 	var last event.Config
 	for _, e := range s.close() {
 		if e.Type == event.ConfigUpdated {
 			_ = json.Unmarshal(e.Data, &last)
+		}
+		if e.Type == event.ConfigFailed {
+			t.Errorf("an option the agent lacks was set: %s", e.Data)
 		}
 	}
 	if len(last.Options) != 2 || last.Options[0].Value != "b" || last.Options[1].Value != "high" {

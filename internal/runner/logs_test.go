@@ -29,6 +29,10 @@ func TestLogsOfServersAreFoundWhereTheyWrite(t *testing.T) {
 	services := t.TempDir()
 	must(t, os.WriteFile(filepath.Join(services, "8000.log"), []byte("Traceback: boom\n"), 0o600))
 	must(t, os.WriteFile(filepath.Join(services, "compose.log"), []byte("pulling postgres\n"), 0o600))
+	// A server that still starts writes its log but does not listen yet.
+	must(t, os.WriteFile(filepath.Join(services, "4000.log"), []byte("compiling\n"), 0o600))
+	p.proc(40, runnerPid, "/work", "sh", "-c", "npm run dev")
+	must(t, os.Symlink(filepath.Join(services, "4000.log"), filepath.Join(p.root, "40", "fd", "1")))
 	must(t, os.WriteFile(filepath.Join(services, "notes.txt"), nil, 0o600))
 
 	b := &logBook{proc: procFS{p.root}, self: runnerPid, serviceDir: services, listening: func() []int { return []int{3000, 5432} }}
@@ -37,7 +41,7 @@ func TestLogsOfServersAreFoundWhereTheyWrite(t *testing.T) {
 	for _, s := range b.sources(ctx) {
 		ids = append(ids, s.ID+" "+strconv.FormatBool(s.Ended))
 	}
-	if want := []string{"port:3000 false", "port:8000 true", "compose false"}; !slices.Equal(ids, want) {
+	if want := []string{"port:3000 false", "port:4000 false", "port:8000 true", "compose false"}; !slices.Equal(ids, want) {
 		t.Fatalf("sources %v, want %v", ids, want)
 	}
 	for source, want := range map[string]string{

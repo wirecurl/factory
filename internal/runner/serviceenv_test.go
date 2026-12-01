@@ -11,7 +11,8 @@ import (
 func TestAServiceStartsAgainWithWhatItsShellHadSetUp(t *testing.T) {
 	base := []string{"HOME=/home/node", "PATH=/usr/bin:/bin", "LANG=C.UTF-8"}
 	env := []string{"HOME=/home/node", "PATH=/home/node/.local/bin:/usr/bin:/bin", "LANG=C.UTF-8",
-		"LD_LIBRARY_PATH=/home/node/.local/lib", "PWD=/work", "SHLVL=2", "_=/usr/bin/mise"}
+		"LD_LIBRARY_PATH=/home/node/.local/lib", "PWD=/work", "SHLVL=2", "_=/usr/bin/mise",
+		"CLAUDE_CODE_SESSION_ID=abc", "CLAUDECODE=1", "ANTHROPIC_BASE_URL=http://x"}
 	extra := envBeyond(env, base)
 	if want := []string{"PATH=/home/node/.local/bin:/usr/bin:/bin", "LD_LIBRARY_PATH=/home/node/.local/lib"}; !slices.Equal(extra, want) {
 		t.Fatalf("beyond %v", extra)
