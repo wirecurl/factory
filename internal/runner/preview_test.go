@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -210,5 +211,54 @@ func TestSpeaksHTTP(t *testing.T) {
 	}()
 	if speaksHTTP(other.Addr().(*net.TCPAddr).Port) {
 		t.Fatal("a Redis-like server speaks HTTP")
+	}
+}
+
+func TestDockerPortsAreKnownByWhatDockerPublishes(t *testing.T) {
+	clock := time.Unix(0, 0)
+	published := map[int]bool{}
+	w := dockerWeb{
+		// The runner cannot see who owns Docker's sockets.
+		fromDocker: func(int) bool { return false },
+		published:  func(p int) bool { return published[p] },
+		speaksHTTP: func(p int) bool { return p == 8025 },
+		now:        func() time.Time { return clock },
+	}
+	// Postgres listens a moment before Docker lists its container.
+	if got := w.filter([]int{3000, 5432}); !slices.Equal(got, []int{3000, 5432}) {
+		t.Fatalf("got %v", got)
+	}
+	published[5432], published[8025] = true, true
+	clock = clock.Add(2 * time.Second)
+	if got := w.filter([]int{3000, 5432, 8025}); !slices.Equal(got, []int{3000, 8025}) {
+		t.Fatalf("got %v", got)
+	}
+	if !w.docker(5432) || !w.docker(8025) || w.docker(3000) {
+		t.Fatal("docker() is wrong")
+	}
+}
+
+func TestDockerPublishedAsksTheEngine(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "docker.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/containers/json" {
+			http.NotFound(w, r)
+			return
+		}
+		io.WriteString(w, `[{"Ports":[{"PrivatePort":5432,"PublicPort":5432,"Type":"tcp"},{"PrivatePort":5432,"PublicPort":5432,"Type":"tcp"}]},
+			{"Ports":[{"PrivatePort":6379,"Type":"tcp"},{"PrivatePort":53,"PublicPort":1053,"Type":"udp"}]}]`)
+	})}
+	go srv.Serve(ln)
+	t.Cleanup(func() { srv.Close() })
+	got := dockerPublished(context.Background(), sock)
+	if len(got) != 1 || !got[5432] {
+		t.Fatalf("published %v", got)
+	}
+	if got := dockerPublished(context.Background(), filepath.Join(t.TempDir(), "none.sock")); got != nil {
+		t.Fatalf("without Docker: %v", got)
 	}
 }

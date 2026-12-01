@@ -158,10 +158,13 @@ func Run(ctx context.Context, in io.Reader, out, errw io.Writer) error {
 		return err
 	}
 	defer client.Close()
+	// What each server the agent started had in its environment, kept
+	// in the home of the user the runner now runs as.
+	envs := homeServiceEnv()
 	agents := &pidSet{}
 	agents.add(client.Pid())
 	s := &session{ctx: ctx, em: em, client: client, requests: map[string]*request{}, agents: agents,
-		services: &serviceSet{ctx: ctx, em: em, cwd: start.Cwd, logDir: serviceLogs, after: composed},
+		services: &serviceSet{ctx: ctx, em: em, cwd: start.Cwd, logDir: serviceLogs, after: composed, envs: envs},
 		compose:  comp}
 	s.adv = &advisor{ctx: ctx, em: em, errw: errw, cwd: start.Cwd, agents: agents}
 	defer s.adv.close()
@@ -257,7 +260,7 @@ func Run(ctx context.Context, in io.Reader, out, errw io.Writer) error {
 			fmt.Fprintln(errw, "runner: ports cannot be published:", err)
 		} else {
 			go forward(ctx, ln, start.ForwardKey)
-			go watchPorts(ctx, em, 2*time.Second, procFS{root: "/proc"}, agents)
+			go watchPorts(ctx, em, 2*time.Second, procFS{root: "/proc"}, agents, envs)
 		}
 	}
 

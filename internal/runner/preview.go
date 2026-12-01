@@ -4,10 +4,12 @@ import (
 	"bufio"
 	"context"
 	"crypto/subtle"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"slices"
 	"strconv"
@@ -118,19 +120,22 @@ func splice(a, b net.Conn) {
 // watchPorts reports the ports something listens on in the sandbox whenever
 // they change, each with the command that started its server when that can
 // be told.
-func watchPorts(ctx context.Context, em *emitter, every time.Duration, proc procFS, agents *pidSet) {
+func watchPorts(ctx context.Context, em *emitter, every time.Duration, proc procFS, agents *pidSet, envs serviceEnv) {
 	var last []int
 	commands := map[int][2]string{} // port to command and directory, while it listens
 	reach := reachable{dial: listening}
 	self := os.Getpid()
+	var published map[int]bool
 	web := dockerWeb{
 		fromDocker: func(port int) bool { return proc.fromDockerPort(port, self) },
+		published:  func(port int) bool { return published[port] },
 		speaksHTTP: speaksHTTP,
 		now:        time.Now,
 	}
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {
+		published = dockerPublished(ctx, dockerSocket)
 		now := web.filter(reach.filter(listeningPorts()))
 		if !slices.Equal(now, last) {
 			ports := make([]event.Port, 0, len(now))
@@ -142,8 +147,11 @@ func watchPorts(ctx context.Context, em *emitter, every time.Duration, proc proc
 				}
 				cmd, ok := commands[p]
 				if !ok {
-					c, dir := proc.startCommand(p, agents.snapshot(), self)
+					c, dir, pid := proc.starter(p, agents.snapshot(), self)
 					cmd = [2]string{c, dir}
+					if c != "" {
+						_ = envs.save(p, c, dir, envBeyond(proc.environ(pid), os.Environ()))
+					}
 				}
 				seen[p] = cmd
 				ports = append(ports, event.Port{Port: p, Command: cmd[0], Dir: cmd[1]})
@@ -239,6 +247,12 @@ func (r *reachable) filter(ports []int) []int {
 // dockerProbeFor has passed since it showed. Other ports pass as they are.
 type dockerWeb struct {
 	fromDocker func(port int) bool
+	// published tells the ports Docker says it publishes. The runner runs
+	// as the image's user and cannot see who owns the sockets of Docker's
+	// processes, which belong to root and the containers' users; and a
+	// port may show before Docker lists it, so it is asked again while
+	// the port is new.
+	published  func(port int) bool
 	speaksHTTP func(port int) bool
 	now        func() time.Time
 	ports      map[int]*dockerPort
@@ -267,6 +281,9 @@ func (w *dockerWeb) filter(ports []int) []int {
 			st = &dockerPort{docker: w.fromDocker(p), first: now, next: now, wait: 2 * time.Second}
 			w.ports[p] = st
 		}
+		if !st.docker && w.published != nil && now.Sub(st.first) <= dockerProbeFor && w.published(p) {
+			st.docker, st.first, st.next = true, now, now
+		}
 		if st.docker && !st.http && !now.Before(st.next) && now.Sub(st.first) <= dockerProbeFor {
 			st.http = w.speaksHTTP(p)
 			st.next, st.wait = now.Add(st.wait), st.wait*2
@@ -287,6 +304,46 @@ func (w *dockerWeb) filter(ports []int) []int {
 func (w *dockerWeb) docker(port int) bool {
 	st := w.ports[port]
 	return st != nil && st.docker
+}
+
+// dockerPublished asks the sandbox's Docker which ports its running
+// containers publish; none when there is no Docker or it does not answer.
+func dockerPublished(ctx context.Context, socket string) map[int]bool {
+	if _, err := os.Stat(socket); err != nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	client := &http.Client{Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", socket)
+		},
+	}}
+	defer client.CloseIdleConnections()
+	req, _ := http.NewRequestWithContext(ctx, "GET", "http://docker/containers/json", nil)
+	res, err := client.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer res.Body.Close()
+	var containers []struct {
+		Ports []struct {
+			PublicPort int    `json:"PublicPort"`
+			Type       string `json:"Type"`
+		} `json:"Ports"`
+	}
+	if res.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(&containers) != nil {
+		return nil
+	}
+	out := map[int]bool{}
+	for _, c := range containers {
+		for _, p := range c.Ports {
+			if p.PublicPort > 0 && p.Type == "tcp" {
+				out[p.PublicPort] = true
+			}
+		}
+	}
+	return out
 }
 
 // speaksHTTP asks the server on port for its front page and tells whether

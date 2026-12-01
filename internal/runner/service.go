@@ -22,6 +22,9 @@ type serviceSet struct {
 	em     *emitter
 	cwd    string // the work directory, for services without a directory
 	logDir string // where each service's output goes
+	// envs has what each service's command had in its environment when
+	// the agent started it.
+	envs serviceEnv
 	// after, when set, is closed once what the services may depend on is
 	// up, such as the repository's Compose services; they start after it.
 	after <-chan struct{}
@@ -87,6 +90,7 @@ func (s *serviceSet) startNow(c event.Command) {
 	}
 	cmd := exec.Command("sh", "-c", svc.Command)
 	cmd.Dir = svc.Dir
+	cmd.Env = withEnv(os.Environ(), s.envs.load(svc.Port, svc.Command, svc.Dir))
 	cmd.Stdout, cmd.Stderr = logf, logf
 	// A session of its own, as a server started in the background has, so
 	// it outlives nothing it should not and gets no signals meant for the

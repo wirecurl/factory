@@ -121,24 +121,40 @@ func (p procFS) cwd(pid int) string {
 // on port and the directory it ran in, or "" when it cannot tell. agents
 // are the agent processes the runner started; the runner itself is self.
 func (p procFS) startCommand(port int, agents map[int]bool, self int) (command, dir string) {
+	command, dir, _ = p.starter(port, agents, self)
+	return command, dir
+}
+
+// starter is startCommand with the process that ran the command, 0 when
+// it cannot tell.
+func (p procFS) starter(port int, agents map[int]bool, self int) (command, dir string, pid int) {
 	chain := p.ownerChain(port, self)
 	if len(chain) == 0 {
-		return "", ""
+		return "", "", 0
 	}
 	// Ports the sandbox's Docker publishes come back with the Compose
 	// services, not by starting its proxy or a container's process again.
 	if p.chainFromDocker(chain) {
-		return "", ""
+		return "", "", 0
 	}
 	pick := p.pickStarter(chain, agents)
 	if pick == 0 {
-		return "", ""
+		return "", "", 0
 	}
 	argv := p.argv(pick)
 	if len(argv) == 0 {
-		return "", ""
+		return "", "", 0
 	}
-	return commandLine(argv), p.cwd(pick)
+	return commandLine(argv), p.cwd(pick), pick
+}
+
+// environ is the environment pid runs with.
+func (p procFS) environ(pid int) []string {
+	b, err := os.ReadFile(p.path(strconv.Itoa(pid), "environ"))
+	if err != nil || len(b) == 0 {
+		return nil
+	}
+	return strings.Split(strings.TrimRight(string(b), "\x00"), "\x00")
 }
 
 // pickStarter chooses the process in chain, which runs from the socket's
