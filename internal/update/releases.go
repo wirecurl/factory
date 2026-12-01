@@ -183,7 +183,12 @@ func (r *Releases) latestRelease(ctx context.Context, api, channel string) (*Rel
 		Published time.Time `json:"published_at"`
 		Assets    []struct {
 			Name string `json:"name"`
-			URL  string `json:"browser_download_url"`
+			// API is the asset's address in the API, by its id. A
+			// development build replaces its assets under the same names,
+			// and the address by name can serve the last build's for a
+			// while; the id is new with every build.
+			API string `json:"url"`
+			URL string `json:"browser_download_url"`
 		} `json:"assets"`
 	}
 	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&gh); err != nil {
@@ -198,11 +203,15 @@ func (r *Releases) latestRelease(ctx context.Context, api, channel string) (*Rel
 		}
 	}
 	for _, a := range gh.Assets {
+		url := a.API
+		if url == "" {
+			url = a.URL
+		}
 		switch a.Name {
 		case Asset:
-			rel.binary = a.URL
+			rel.binary = url
 		case "SHA256SUMS":
-			rel.sums = a.URL
+			rel.sums = url
 		}
 	}
 	if rel.binary == "" || rel.sums == "" {
@@ -285,6 +294,7 @@ func (r *Releases) update(rel Release) {
 	if err != nil {
 		r.updating, r.updErr, r.failed = "failed", err.Error(), rel.Version
 		r.mu.Unlock()
+		log.Printf("updating to %s failed: %v", rel.Version, err)
 		return
 	}
 	r.updating = "restarting"
@@ -325,6 +335,9 @@ func (r *Releases) download(ctx context.Context, url string) (io.ReadCloser, err
 	if err != nil {
 		return nil, err
 	}
+	// The API answers an asset's address with the file itself only when
+	// asked for it, and with its description otherwise.
+	req.Header.Set("Accept", "application/octet-stream")
 	res, err := r.client().Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("downloading: %w", err)

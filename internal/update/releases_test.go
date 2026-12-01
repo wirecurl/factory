@@ -21,17 +21,26 @@ func fakeGitHub(t *testing.T, tag string, binary []byte, sum string) *httptest.S
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/repos/acme/factory/releases/latest":
-			fmt.Fprintf(w, `{"tag_name":%q,"html_url":"https://github.com/acme/factory/releases/tag/%s","published_at":"2026-11-30T12:00:00Z",
-				"assets":[{"name":"SHA256SUMS","browser_download_url":"%s/sums"},{"name":"factory-linux-amd64","browser_download_url":"%s/bin"}]}`,
-				tag, tag, srv.URL, srv.URL)
+			fmt.Fprintf(w, `{"tag_name":%[2]q,"html_url":"https://github.com/acme/factory/releases/tag/%[2]s","published_at":"2026-11-30T12:00:00Z",
+				"assets":[{"name":"SHA256SUMS","url":"%[1]s/assets/1","browser_download_url":"%[1]s/sums"},{"name":"factory-linux-amd64","url":"%[1]s/assets/2","browser_download_url":"%[1]s/bin"}]}`,
+				srv.URL, tag)
 		case "/repos/acme/factory/releases/tags/dev":
 			fmt.Fprintf(w, `{"tag_name":"dev","name":"dev-202611302146-ff590ea","html_url":"https://github.com/acme/factory/releases/tag/dev","published_at":"2026-11-30T21:46:00Z",
-				"assets":[{"name":"SHA256SUMS","browser_download_url":"%s/sums"},{"name":"factory-linux-amd64","browser_download_url":"%s/bin"}]}`,
-				srv.URL, srv.URL)
-		case "/sums":
+				"assets":[{"name":"SHA256SUMS","url":"%[1]s/assets/1","browser_download_url":"%[1]s/sums"},{"name":"factory-linux-amd64","url":"%[1]s/assets/2","browser_download_url":"%[1]s/bin"}]}`,
+				srv.URL)
+		case "/sums", "/bin":
+			// The addresses by name still serve the last build's files.
+			fmt.Fprintf(w, "%s  factory-linux-amd64\n", strings.Repeat("0", 64))
+		case "/assets/1", "/assets/2":
+			if r.Header.Get("Accept") != "application/octet-stream" {
+				fmt.Fprint(w, `{"name":"an asset's description"}`)
+				return
+			}
+			if r.URL.Path == "/assets/2" {
+				_, _ = w.Write(binary)
+				return
+			}
 			fmt.Fprintf(w, "%s  factory-linux-amd64\n%s  install.sh\n", sum, strings.Repeat("0", 64))
-		case "/bin":
-			_, _ = w.Write(binary)
 		default:
 			http.NotFound(w, r)
 		}
