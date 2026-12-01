@@ -1,5 +1,6 @@
 import { useRef, useState } from "react"
 
+import { navBounds, useLayout, type NavPane } from "@/hooks/use-layout"
 import { cn } from "@/lib/utils"
 
 // ResizeHandle sizes the pane next to it. Drag it, use the arrow keys when it
@@ -81,5 +82,45 @@ export function ResizeHandle({
         )}
       />
     </div>
+  )
+}
+
+// cssWidth is the width the design gives a navigation in this window.
+function cssWidth(pane: NavPane): number {
+  const px = parseFloat(getComputedStyle(document.documentElement).getPropertyValue(`--w-${pane}`))
+  return Number.isFinite(px) ? px : navBounds[pane].min
+}
+
+// NavHandle sizes a navigation from its right edge. It takes no room of its
+// own: it lies over the edge, mostly on the side of the content, so the
+// navigation's scrollbar stays free. The width shows live through onLive and
+// is kept in the layout when the drag ends.
+export function NavHandle({ pane, label, live, onLive }: {
+  pane: NavPane
+  label: string
+  live?: number
+  onLive: (width: number | undefined) => void
+}) {
+  const { layout, set } = useLayout()
+  const { min, max } = navBounds[pane]
+  return (
+    <ResizeHandle
+      className="-mr-1.5 -ml-0.5"
+      label={label}
+      value={live ?? layout[pane] ?? cssWidth(pane)}
+      min={min}
+      max={max}
+      direction={1}
+      onChange={(w, done) => {
+        if (done) {
+          onLive(undefined)
+          set({ [pane]: w })
+        } else onLive(w)
+      }}
+      onReset={() => {
+        onLive(undefined)
+        set({ [pane]: undefined })
+      }}
+    />
   )
 }

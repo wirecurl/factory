@@ -9,6 +9,9 @@ import { useOwner } from "./use-run"
 export interface Layout {
   workspace?: number // px; unset means the default share of the run view
   workspaceOpen: boolean
+  // px; unset means the width the design gives each navigation
+  nav?: number
+  nav2?: number
   // whether the two navigations show; hidden, the content has the window
   navOpen: boolean
   // the runs the second navigation lists, and how it groups them
@@ -20,6 +23,18 @@ export const layoutDefaults: Layout = { workspaceOpen: true, navOpen: true, scop
 
 // Bounds keep every pane usable.
 export const workspaceBounds = { min: 360 }
+
+// The navigations may be dragged wider, never narrower than the design's
+// width for ordinary windows (design/tokens.css: --w-nav, --w-nav2).
+export const navBounds = {
+  nav: { min: 200, max: 320 },
+  nav2: { min: 312, max: 560 },
+} as const
+
+export type NavPane = keyof typeof navBounds
+
+// Widths that are set only once someone drags them.
+const sized = ["workspace", "nav", "nav2"]
 
 // Column widths. Text keeps a measure that reads well; tables may use more
 // of the screen. Nobody has to choose a width: the columns stop growing on
@@ -48,7 +63,7 @@ function load(owner: string): Layout {
     if (!raw) return layoutDefaults
     // Only what is still a choice is read; older versions kept more.
     const kept = JSON.parse(raw) as Partial<Layout>
-    const known = Object.fromEntries(Object.entries(kept).filter(([k]) => k in layoutDefaults || k === "workspace"))
+    const known = Object.fromEntries(Object.entries(kept).filter(([k]) => k in layoutDefaults || sized.includes(k)))
     return { ...layoutDefaults, ...known }
   } catch {
     return layoutDefaults

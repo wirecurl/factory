@@ -1,4 +1,4 @@
-import { useEffect } from "react"
+import { useEffect, useState, type CSSProperties } from "react"
 import { Redirect, Route, Switch, useLocation } from "wouter"
 
 import iconDark from "@design/logo/app-icon-dark.svg?url"
@@ -21,12 +21,13 @@ import { IntegrationsPage } from "@/components/factory/integrations-page"
 import { AuthProvider, useAuth } from "@/hooks/use-auth"
 import { CleanupPage, LifetimesPage, ServerPage } from "@/components/factory/settings-page"
 import { SecondNav } from "@/components/factory/second-nav"
+import { NavHandle } from "@/components/factory/resize-handle"
 import { PrimaryNav } from "@/components/factory/sidebar"
 import { StatusBar } from "@/components/factory/status-bar"
 import { Toolbar } from "@/components/factory/toolbar"
 import { areaOf, settingsHome } from "@/lib/nav"
 import { HostsProvider } from "@/hooks/use-hosts"
-import { LayoutProvider, useLayout } from "@/hooks/use-layout"
+import { LayoutProvider, useLayout, type NavPane } from "@/hooks/use-layout"
 import { RunsProvider, usePolled, useRuns } from "@/hooks/use-run"
 import type { Catalog } from "@/lib/api"
 import { api } from "@/lib/api"
@@ -85,10 +86,25 @@ function Shell({ catalog }: { catalog?: Catalog }) {
   const { layout } = useLayout()
   // A page fades in; within the run view only a new run counts as a new page.
   const page = location.startsWith("/runs/") ? location.split("/").slice(0, 3).join("/") : location
+  // A navigation someone sized overrides the design's width; while it is
+  // dragged, the width follows the pointer before it is kept.
+  const [live, setLive] = useState<Partial<Record<NavPane, number>>>({})
+  const width = (pane: NavPane) => {
+    const px = live[pane] ?? layout[pane]
+    return px === undefined ? undefined : `${px}px`
+  }
+  const sizer = (pane: NavPane, label: string) => (
+    <NavHandle pane={pane} label={label} live={live[pane]} onLive={(w) => setLive((l) => ({ ...l, [pane]: w }))} />
+  )
   return (
-    <div className="flex h-dvh overflow-hidden bg-background text-foreground">
+    <div
+      style={{ "--w-nav": width("nav"), "--w-nav2": width("nav2") } as CSSProperties}
+      className="flex h-dvh overflow-hidden bg-background text-foreground"
+    >
       {layout.navOpen && <PrimaryNav />}
+      {layout.navOpen && sizer("nav", "Width of the navigation")}
       {layout.navOpen && <SecondNav area={areaOf(location)} />}
+      {layout.navOpen && sizer("nav2", "Width of the list")}
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
         <Toolbar />
         <div key={page} className="min-h-0 flex-1 animate-fade">

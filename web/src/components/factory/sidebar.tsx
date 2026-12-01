@@ -59,7 +59,7 @@ function UserMenu() {
           />
         </div>
         <p className="text-muted-foreground text-xs">
-          Drag the edge of a run's workspace to resize it. Saved in this browser for {owner || "you"}.
+          Drag the edge of a navigation or of a run's result to resize it. Saved in this browser for {owner || "you"}.
         </p>
         <Button variant="ghost" size="sm" className="-ml-3 self-start" onClick={reset}>Reset layout</Button>
       </PopoverContent>
