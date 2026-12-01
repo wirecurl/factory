@@ -60,7 +60,7 @@ func TestForwardReachesALocalhostServer(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go forward(ctx, ln, "secret")
+	go forward(ctx, ln, "secret", nil)
 	addr := ln.Addr().String()
 
 	c, reply := dialForward(t, addr, fmt.Sprintf("secret %d\n", port))

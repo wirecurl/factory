@@ -141,6 +141,7 @@ func (h *Host) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/runs/{id}/saved/{name}", h.saved)
 	mux.HandleFunc("POST /v1/runs/{id}/pushed", h.pushed)
 	mux.HandleFunc("POST /v1/runs/{id}/refused", h.refused)
+	mux.HandleFunc("GET /v1/runs/{id}/logs", h.logs)
 	mux.HandleFunc("POST /v1/dial/{key}/{port}", h.dial)
 	mux.HandleFunc("POST /v1/gc", h.gc)
 	mux.HandleFunc("POST /v1/sync", h.sync)
@@ -530,6 +531,30 @@ func (h *Host) refused(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// logs serves what the servers of a run's awake sandbox printed, or the
+// list of what there is to read.
+func (h *Host) logs(w http.ResponseWriter, r *http.Request) {
+	id, ok := runID(w, r)
+	if !ok {
+		return
+	}
+	b, err := h.Manager.Logs(r.Context(), id, r.URL.Query().Get("source"))
+	var pe *host.PortError
+	switch {
+	case errors.Is(err, host.ErrAsleep), errors.Is(err, host.ErrStarting):
+		fail(w, http.StatusServiceUnavailable, CodeAsleep, err)
+		return
+	case errors.As(err, &pe):
+		fail(w, http.StatusNotFound, CodePort, err)
+		return
+	case err != nil:
+		fail(w, http.StatusBadRequest, CodeBad, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	_, _ = w.Write(b)
 }
 
 // saved serves what was kept of a run's work when its work state went.

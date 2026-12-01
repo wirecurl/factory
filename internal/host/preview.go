@@ -147,6 +147,17 @@ func (m *Manager) DialPort(ctx context.Context, key string, port int) (net.Conn,
 		return nil, ErrNoPreview
 	}
 
+	c, err := sb.ask(ctx, strconv.Itoa(port))
+	if err != nil {
+		return nil, err
+	}
+	sb.touch()
+	return c, nil
+}
+
+// ask sends the runner's forward listener a request after the key, and
+// returns the connection after its "ok".
+func (sb *sandbox) ask(ctx context.Context, request string) (net.Conn, error) {
 	sb.mu.Lock()
 	fwd, stopping, ready := sb.fwdKey, sb.stopping, sb.ready
 	sb.mu.Unlock()
@@ -170,7 +181,7 @@ func (m *Manager) DialPort(ctx context.Context, key string, port int) (net.Conn,
 		return nil, fmt.Errorf("the sandbox does not accept connections: %w", err)
 	}
 	_ = c.SetDeadline(time.Now().Add(10 * time.Second))
-	if _, err := fmt.Fprintf(c, "%s %d\n", fwd, port); err != nil {
+	if _, err := fmt.Fprintf(c, "%s %s\n", fwd, request); err != nil {
 		c.Close()
 		return nil, err
 	}
@@ -184,8 +195,33 @@ func (m *Manager) DialPort(ctx context.Context, key string, port int) (net.Conn,
 		c.Close()
 		return nil, &PortError{Msg: strings.TrimPrefix(reply, "error ")}
 	}
-	sb.touch()
 	return c, nil
+}
+
+// maxLog bounds what a log request reads from the runner.
+const maxLog = 1 << 20
+
+// Logs reads from the run's awake sandbox what its servers printed:
+// source "list" gives the list of what there is, as JSON, "port:<n>",
+// "compose:<service>" or "compose" one log's end.
+func (m *Manager) Logs(ctx context.Context, runID, source string) ([]byte, error) {
+	if source == "" || len(source) > 128 || strings.ContainsAny(source, " \t\r\n") {
+		return nil, errors.New("want a log source")
+	}
+	sb := m.liveSandbox(runID)
+	if sb == nil {
+		if _, err := m.Store.Load(runID); err != nil {
+			return nil, err
+		}
+		return nil, ErrAsleep
+	}
+	c, err := sb.ask(ctx, "logs "+source)
+	if err != nil {
+		return nil, err
+	}
+	defer c.Close()
+	_ = c.SetReadDeadline(time.Now().Add(30 * time.Second))
+	return io.ReadAll(io.LimitReader(c, maxLog))
 }
 
 // readReply reads the runner's one-line answer without consuming more.

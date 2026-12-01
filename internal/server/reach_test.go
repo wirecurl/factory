@@ -79,3 +79,20 @@ func TestADestinationOffTheAllowlistIsAllowedForTheRunOrAlwaysByAnAdmin(t *testi
 		t.Fatalf("a destination the run did not ask for: %d", code)
 	}
 }
+
+func TestLogsOfASleepingSandboxSayItSleeps(t *testing.T) {
+	e := newEnv(t)
+	run := &host.Run{ID: "20260101-000000-abcdef", Owner: "Ada", State: host.StateIdle}
+	if err := e.hostStore.Save(run); err != nil {
+		t.Fatal(err)
+	}
+	e.waitFor(t, "the run is mirrored", func() bool { _, err := e.central.Load(run.ID); return err == nil })
+	c, _ := e.central.Load(run.ID)
+	c.Host = e.fleet.Hosts()[0].ID
+	e.central.Put(c)
+	for _, q := range []string{"", "?source=port:3000"} {
+		if code, body := do(t, "GET", e.ts.URL+"/api/runs/"+run.ID+"/logs"+q, ""); code != http.StatusServiceUnavailable || !strings.Contains(body, "asleep") {
+			t.Errorf("logs%s: %d %s", q, code, body)
+		}
+	}
+}

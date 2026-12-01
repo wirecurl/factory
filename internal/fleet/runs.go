@@ -321,6 +321,16 @@ func (f *Fleet) NoteRefused(ctx context.Context, runID, target string) error {
 	return c.NoteRefused(ctx, runID, target)
 }
 
+// Logs reads what the servers of a run's awake sandbox printed, from its
+// host.
+func (f *Fleet) Logs(ctx context.Context, runID, source string) ([]byte, error) {
+	c, _, err := f.hostOf(runID)
+	if err != nil {
+		return nil, err
+	}
+	return c.Logs(ctx, runID, source)
+}
+
 // Saved opens a file kept of a run's work on its host.
 func (f *Fleet) Saved(ctx context.Context, runID, name string) (io.ReadCloser, error) {
 	c, _, err := f.hostOf(runID)

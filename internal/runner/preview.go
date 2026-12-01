@@ -26,7 +26,7 @@ import (
 // do, can be published too. Only the host knows the key.
 
 // forward accepts the host's connections on ln until ctx ends.
-func forward(ctx context.Context, ln net.Listener, key string) {
+func forward(ctx context.Context, ln net.Listener, key string, logs *logBook) {
 	go func() {
 		<-ctx.Done()
 		ln.Close()
@@ -36,16 +36,24 @@ func forward(ctx context.Context, ln net.Listener, key string) {
 		if err != nil {
 			return
 		}
-		go serveForward(c, key)
+		go serveForward(ctx, c, key, logs)
 	}
 }
 
-func serveForward(c net.Conn, key string) {
+func serveForward(ctx context.Context, c net.Conn, key string, logs *logBook) {
 	_ = c.SetReadDeadline(time.Now().Add(10 * time.Second))
 	line, err := readLine(c, 256)
 	_ = c.SetReadDeadline(time.Time{})
 	fields := strings.Fields(line)
-	if err != nil || len(fields) != 2 || subtle.ConstantTimeCompare([]byte(fields[0]), []byte(key)) != 1 {
+	if err != nil || len(fields) < 2 || subtle.ConstantTimeCompare([]byte(fields[0]), []byte(key)) != 1 {
+		c.Close()
+		return
+	}
+	if fields[1] == "logs" && len(fields) == 3 && logs != nil {
+		serveLogs(ctx, c, logs, fields[2])
+		return
+	}
+	if len(fields) != 2 {
 		c.Close()
 		return
 	}
@@ -67,6 +75,26 @@ func serveForward(c net.Conn, key string) {
 		return
 	}
 	splice(c, target)
+}
+
+// serveLogs answers "ok" and a source's log, or the list of sources, and
+// closes the connection.
+func serveLogs(ctx context.Context, c net.Conn, logs *logBook, source string) {
+	defer c.Close()
+	_ = c.SetWriteDeadline(time.Now().Add(30 * time.Second))
+	if source == "list" {
+		b, _ := json.Marshal(logs.sources(ctx))
+		_, _ = io.WriteString(c, "ok\n")
+		_, _ = c.Write(b)
+		return
+	}
+	b, ok := logs.read(ctx, source)
+	if !ok {
+		_, _ = io.WriteString(c, "error no log for "+source+"\n")
+		return
+	}
+	_, _ = io.WriteString(c, "ok\n")
+	_, _ = c.Write(b)
 }
 
 // readLine reads up to a newline one byte at a time, so nothing after it is

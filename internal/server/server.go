@@ -133,6 +133,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/runs/{id}/turns", s.startTurn)
 	mux.HandleFunc("PATCH /api/runs/{id}", s.updateRun)
 	mux.HandleFunc("POST /api/runs/{id}/reach", s.decideReach)
+	mux.HandleFunc("GET /api/runs/{id}/logs", s.runLogs)
 	mux.HandleFunc("DELETE /api/runs/{id}", s.deleteRun)
 	mux.HandleFunc("POST /api/runs/{id}/sandbox", s.wakeSandbox)
 	mux.HandleFunc("DELETE /api/runs/{id}/sandbox", s.stopSandbox)
@@ -669,6 +670,42 @@ func (s *Server) updateRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, run)
+}
+
+// runLogs answers what the servers of a run's awake sandbox printed: with
+// ?source=port:3000, compose:postgres or compose the end of that log as
+// text, without the list of what there is to read.
+func (s *Server) runLogs(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.runID(w, r)
+	if !ok {
+		return
+	}
+	source := r.URL.Query().Get("source")
+	list := source == ""
+	if list {
+		source = "list"
+	}
+	b, err := s.Fleet.Logs(r.Context(), id, source)
+	var pe *host.PortError
+	switch {
+	case errors.Is(err, host.ErrAsleep), errors.Is(err, host.ErrStarting):
+		fail(w, http.StatusServiceUnavailable, "the sandbox is asleep; its servers' output ended with it")
+		return
+	case errors.As(err, &pe):
+		fail(w, http.StatusNotFound, "nothing to read for "+source)
+		return
+	case err != nil:
+		fail(w, status(err), err.Error())
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	if list {
+		w.Header().Set("Content-Type", "application/json")
+	} else {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+	}
+	_, _ = w.Write(b)
 }
 
 // decideReach settles a destination off the allowlist that the run asks

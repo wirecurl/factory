@@ -22,14 +22,24 @@ Every port something listens on inside the sandbox appears here by itself, usual
 
 - Pick a port, reload, switch between desktop and phone width, or open the address in a new tab.
 - The address works from any browser that can reach the server's preview port, for example to show the result to someone. Its secret part is unique to the run, so only people who have the address can open it.
-- Servers that listen only on `localhost` inside the sandbox work too. The app sees itself as running on `localhost:<port>`, as on a developer's machine; hot reload over WebSockets passes through.
+- Servers that listen only on `localhost` inside the sandbox work too. The app sees itself as running on `localhost:<port>`, as on a developer's machine; hot reload over WebSockets passes through. It is not told the public address, so frameworks that check where a form comes from, such as Next.js, accept their own forms.
+- An app that forbids being shown in a frame, with `X-Frame-Options` or `frame-ancestors`, may still be shown here: Factory's own address is allowed to frame it, and no other.
 - Using a preview keeps the sandbox awake.
+
+### Logs
+
+**Logs**, beside the ports, shows what the sandbox's servers print, the end of it, updated every two seconds while you read:
+
+- **Ports:** the server on a port, when its output goes to a file. That is so for the servers Factory starts after sleep, and for those the agent starts in the background with their output in a file, as its instructions ask. A server whose output went to the agent's command is not there.
+- **Compose services:** each service, such as `postgres` or `redis`, also those that show no port, and **Compose start**, how the sandbox started them.
+
+Logs live in the sandbox, so they can be read while it is awake.
 
 ### After the sandbox slept
 
 Servers end when the sandbox goes to sleep. So that a preview works again without asking the agent, Factory remembers how each server was started:
 
-- **Detected:** when a port starts listening, the runner finds the process behind it and the command that started it, for example `npm run dev` in `/work/app`. The preview shows it under the address.
+- **Detected:** when a port starts listening, the runner finds the process behind it and the command that started it, for example `npm run dev` in `/work/app`. The preview shows it under the address. The runner also keeps what the command had in its environment beyond the sandbox's, such as a `PATH` the agent extended to tools it installed, and starts it with that again.
 - **Set by hand:** **Edit** or **Set command** changes it, for example to `PORT=3000 npm start`, or adds one when nothing could be detected. A command you set is never replaced by detection. **Forget** removes it.
 
 **Wake and start servers** wakes the sandbox and runs these commands in the background, in the agent's environment, without the agent and without using your subscription. A command that serves several ports starts once. What the server prints goes into the conversation if it ends.

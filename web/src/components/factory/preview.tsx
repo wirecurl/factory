@@ -10,6 +10,7 @@ import { api, type Port, type Run, type Service } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
 import { Empty, Segmented, Tag } from "./bits"
+import { PreviewLogs } from "./preview-logs"
 
 // Preview shows what servers in the sandbox serve, at the address anyone
 // with the link can open. It also keeps how each server is started, so the
@@ -19,6 +20,8 @@ export function Preview({ ports, awake, run, onChange }: { ports: Port[]; awake:
   const [reload, setReload] = useState(0)
   const [frame, setFrame] = useState<"desktop" | "phone">("desktop")
   const [waking, setWaking] = useState(false)
+  // Logs shows what the servers print in place of the page.
+  const [logs, setLogs] = useState(false)
   const current = ports.find((p) => p.port === chosen) ?? ports[0]
   const services = run?.services ?? []
   const expired = run?.state === "expired"
@@ -69,6 +72,7 @@ export function Preview({ ports, awake, run, onChange }: { ports: Port[]; awake:
             <ServiceList run={run} services={services} onChange={onChange} />
           </div>
         )}
+        {run && <PreviewLogs run={run.id} />}
       </div>
     )
   }
@@ -78,13 +82,16 @@ export function Preview({ ports, awake, run, onChange }: { ports: Port[]; awake:
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-wrap items-center gap-1.5 px-3 pb-2.5">
         {ports.map((p) => (
-          <Tag key={p.port} selected={p.port === current.port} onClick={() => setChosen(p.port)}>
+          <Tag key={p.port} selected={!logs && p.port === current.port} onClick={() => { setChosen(p.port); setLogs(false) }}>
             Port <span className="tnum">{p.port}</span>
             {!p.url && <span className="opacity-70">· sandbox only</span>}
           </Tag>
         ))}
+        {run && <Tag selected={logs} onClick={() => setLogs(!logs)}>Logs</Tag>}
       </div>
-      {!url ? (
+      {logs && run ? (
+        <PreviewLogs run={run.id} prefer={`port:${current.port}`} />
+      ) : !url ? (
         <Empty title={`Port ${current.port} is open, but not published`}>
           This server does not publish ports. Start factory serve with --preview-addr and set a preview domain.
         </Empty>

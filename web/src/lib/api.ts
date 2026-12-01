@@ -856,6 +856,35 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   return data as T
 }
 
+// callText is call for an answer that is plain text, which must not be
+// read as JSON even when it looks like it.
+async function callText(path: string): Promise<string> {
+  const res = await fetch(path)
+  noteBuild(res.headers.get(buildHeader))
+  const text = await res.text()
+  if (!res.ok) {
+    if (res.status === 401) window.dispatchEvent(new Event("factory:signed-out"))
+    let msg = res.statusText
+    try {
+      msg = JSON.parse(text).error || msg
+    } catch {
+      // not JSON: the status says it
+    }
+    throw new APIError(res.status, msg)
+  }
+  return text
+}
+
+// LogSource is something in an awake sandbox whose output can be read: the
+// server on a port ("port:3000"), a Compose service ("compose:postgres"),
+// or how Factory started the Compose services ("compose").
+export interface LogSource {
+  id: string
+  label: string
+  // ended: the server no longer runs; what it printed is still there.
+  ended?: boolean
+}
+
 const run = (id: string) => `/api/runs/${encodeURIComponent(id)}`
 
 export const api = {
@@ -895,6 +924,8 @@ export const api = {
   // decideReach settles a destination off the allowlist the run asks for.
   decideReach: (id: string, target: string, decision: "run" | "always" | "no") =>
     call<Run>("POST", `${run(id)}/reach`, { target, decision }),
+  logSources: (id: string) => call<LogSource[]>("GET", `${run(id)}/logs`),
+  log: (id: string, source: string) => callText(`${run(id)}/logs?source=${encodeURIComponent(source)}`),
   wake: (id: string, services = false) => call<Run>("POST", `${run(id)}/sandbox`, services ? { services } : undefined),
   wakePreview: (key: string, port: number) =>
     call<{ run: Run; url: string }>("POST", `/api/previews/${encodeURIComponent(key)}/${port}/wake`),

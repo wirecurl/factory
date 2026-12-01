@@ -259,7 +259,7 @@ func Run(ctx context.Context, in io.Reader, out, errw io.Writer) error {
 		if err != nil {
 			fmt.Fprintln(errw, "runner: ports cannot be published:", err)
 		} else {
-			go forward(ctx, ln, start.ForwardKey)
+			go forward(ctx, ln, start.ForwardKey, newLogBook(serviceLogs))
 			go watchPorts(ctx, em, 2*time.Second, procFS{root: "/proc"}, agents, envs)
 		}
 	}

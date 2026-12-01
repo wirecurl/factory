@@ -170,6 +170,14 @@ func (c *Client) NoteRefused(ctx context.Context, id, target string) error {
 	return c.do(ctx, "POST", runPath(id, "/refused"), map[string]string{"target": target}, nil)
 }
 
+// Logs reads what the servers of a run's awake sandbox printed; source
+// "list" gives what there is to read, as JSON.
+func (c *Client) Logs(ctx context.Context, id, source string) ([]byte, error) {
+	var b []byte
+	err := c.do(ctx, "GET", runPath(id, "/logs?source="+url.QueryEscape(source)), nil, &b)
+	return b, err
+}
+
 // Saved opens a file kept of a run's work when its work state went.
 func (c *Client) Saved(ctx context.Context, id, name string) (io.ReadCloser, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", "http://host"+runPath(id, "/saved/"+url.PathEscape(name)), nil)
