@@ -121,27 +121,14 @@ func (p procFS) cwd(pid int) string {
 // on port and the directory it ran in, or "" when it cannot tell. agents
 // are the agent processes the runner started; the runner itself is self.
 func (p procFS) startCommand(port int, agents map[int]bool, self int) (command, dir string) {
-	owner := p.socketOwner(p.listeningInodes(port))
-	if owner == 0 {
+	chain := p.ownerChain(port, self)
+	if len(chain) == 0 {
 		return "", ""
 	}
-	// The chain from the socket's owner up to the runner or init, which
-	// adopt servers that were started in the background.
-	chain := []int{owner}
-	for len(chain) < 64 {
-		ppid := p.parent(chain[len(chain)-1])
-		if ppid <= 1 || ppid == self {
-			break
-		}
-		chain = append(chain, ppid)
-	}
-
 	// Ports the sandbox's Docker publishes come back with the Compose
 	// services, not by starting its proxy or a container's process again.
-	for _, pid := range chain {
-		if fromDocker(p.argv(pid)) {
-			return "", ""
-		}
+	if p.chainFromDocker(chain) {
+		return "", ""
 	}
 	pick := p.pickStarter(chain, agents)
 	if pick == 0 {
@@ -189,6 +176,40 @@ func (p procFS) pickStarter(chain []int, agents map[int]bool) int {
 var dockerParts = map[string]bool{
 	"dockerd": true, "docker-proxy": true, "containerd": true,
 	"containerd-shim": true, "containerd-shim-runc-v2": true, "runc": true, "docker-init": true,
+}
+
+// ownerChain returns the process that listens on port and its parents up
+// to the runner or init, which adopt servers that were started in the
+// background; nil when no process of the sandbox holds the port.
+func (p procFS) ownerChain(port, self int) []int {
+	owner := p.socketOwner(p.listeningInodes(port))
+	if owner == 0 {
+		return nil
+	}
+	chain := []int{owner}
+	for len(chain) < 64 {
+		ppid := p.parent(chain[len(chain)-1])
+		if ppid <= 1 || ppid == self {
+			break
+		}
+		chain = append(chain, ppid)
+	}
+	return chain
+}
+
+// fromDockerPort tells whether the sandbox's Docker holds port: its proxy
+// for a published port, or a container's process.
+func (p procFS) fromDockerPort(port, self int) bool {
+	return p.chainFromDocker(p.ownerChain(port, self))
+}
+
+func (p procFS) chainFromDocker(chain []int) bool {
+	for _, pid := range chain {
+		if fromDocker(p.argv(pid)) {
+			return true
+		}
+	}
+	return false
 }
 
 func fromDocker(argv []string) bool {

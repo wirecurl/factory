@@ -144,7 +144,7 @@ func repoInstructions(r *host.Repo) string {
 
 # Running the project
 
-When the sandbox has Docker ("docker info" answers), Factory starts the repository's Compose file with "docker compose up --detach --wait" whenever the sandbox starts; "docker compose ps" shows its services, /tmp/factory-services/compose.log what Compose printed. Their published ports are on localhost, as on a developer's machine. Start the application itself as the project's README describes; a server listening on a port shows in the preview and starts again after the sandbox slept.
+When the sandbox has Docker ("docker info" answers), Factory starts the services of the repository's Compose file that run from images, such as databases, caches and mail catchers, whenever the sandbox starts ("docker compose up --detach --wait" with those services). It leaves the services built from the repository to you: run the application from its sources as the project's README describes, or start those services with "docker compose up" when that is how the project runs. Before the first start Factory copies a template such as .env.example to .env when .env is missing and ignored by Git. "docker compose ps" shows the services, /tmp/factory-services/compose.log what Compose printed. Their published ports are on localhost, as on a developer's machine. A server listening on a port shows in the preview and starts again after the sandbox slept.
 `, r.Name, r.Branch, base)
 }
 

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"factory/internal/event"
 )
@@ -126,5 +127,88 @@ func TestReachableKeepsPortsThatAnswerOnLocalhost(t *testing.T) {
 	answers[3000] = false
 	if got := r.filter([]int{3000, 7777}); !slices.Equal(got, []int{7777}) {
 		t.Fatalf("third = %v, want [7777]", got)
+	}
+}
+
+func TestDockerPortsShowOnlyWhenTheyAnswerHTTP(t *testing.T) {
+	clock := time.Unix(0, 0)
+	web := map[int]bool{}
+	probes := map[int]int{}
+	w := dockerWeb{
+		fromDocker: func(p int) bool { return p != 3000 },
+		speaksHTTP: func(p int) bool { probes[p]++; return web[p] },
+		now:        func() time.Time { return clock },
+	}
+	// The agent's dev server passes; Postgres does not; Mailpit's web
+	// interface is not up yet behind Docker's proxy.
+	if got := w.filter([]int{3000, 5432, 8025}); !slices.Equal(got, []int{3000}) {
+		t.Fatalf("got %v", got)
+	}
+	if !w.docker(5432) || w.docker(3000) {
+		t.Fatal("docker() is wrong")
+	}
+	// Tried again after a while, not on every look.
+	clock = clock.Add(time.Second)
+	w.filter([]int{3000, 5432, 8025})
+	if probes[8025] != 1 || probes[3000] != 0 {
+		t.Fatalf("probes %v", probes)
+	}
+	web[8025] = true
+	clock = clock.Add(2 * time.Second)
+	if got := w.filter([]int{3000, 5432, 8025}); !slices.Equal(got, []int{3000, 8025}) {
+		t.Fatalf("got %v", got)
+	}
+	// Once it answered HTTP, it is not asked again.
+	clock = clock.Add(time.Minute)
+	w.filter([]int{3000, 5432, 8025})
+	if probes[8025] != 2 {
+		t.Fatalf("probes %v", probes)
+	}
+	// A port that never answers HTTP is given up on.
+	clock = clock.Add(dockerProbeFor)
+	n := probes[5432]
+	w.filter([]int{3000, 5432, 8025})
+	if probes[5432] != n {
+		t.Fatal("still asking Postgres for HTTP")
+	}
+	// A port that goes away is forgotten.
+	w.filter([]int{3000})
+	if w.docker(5432) {
+		t.Fatal("kept a port that went away")
+	}
+}
+
+func TestSpeaksHTTP(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	must(t, err)
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = io.WriteString(c, "HTTP/1.0 200 OK\r\n\r\n")
+			c.Close()
+		}
+	}()
+	if !speaksHTTP(ln.Addr().(*net.TCPAddr).Port) {
+		t.Fatal("an HTTP server does not speak HTTP")
+	}
+	other, err := net.Listen("tcp", "127.0.0.1:0")
+	must(t, err)
+	defer other.Close()
+	go func() {
+		for {
+			c, err := other.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = io.WriteString(c, "-ERR wrong\r\n")
+			c.Close()
+		}
+	}()
+	if speaksHTTP(other.Addr().(*net.TCPAddr).Port) {
+		t.Fatal("a Redis-like server speaks HTTP")
 	}
 }

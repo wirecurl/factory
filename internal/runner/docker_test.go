@@ -171,3 +171,41 @@ func TestSeedEnvCopiesTheTemplateGitIgnores(t *testing.T) {
 		t.Fatalf(".env overwritten: %q", b)
 	}
 }
+
+func TestComposeStartsTheServicesThatRunFromImages(t *testing.T) {
+	var p composeProject
+	must(t, json.Unmarshal([]byte(`{"services": {
+		"appserver": {"build": {"context": "/work"}, "depends_on": {"postgres": {}, "redis": {}}},
+		"appclient": {"build": {"context": "/work/app_client"}, "depends_on": {"appserver": {}}},
+		"postgres": {"image": "pgvector/pgvector:pg18"},
+		"redis": {"image": "redis:alpine"},
+		"adminer": {"image": "adminer", "depends_on": {"postgres": {}}},
+		"worker": {"image": "shop-worker", "depends_on": {"appserver": {}}}
+	}}`), &p))
+	start, left := composeServices(p)
+	if !slices.Equal(start, []string{"adminer", "postgres", "redis"}) || !slices.Equal(left, []string{"appclient", "appserver", "worker"}) {
+		t.Fatalf("start %v, left %v", start, left)
+	}
+}
+
+func TestBindSourcesInsideTheRepositoryThatAreMissing(t *testing.T) {
+	dir := t.TempDir()
+	must(t, os.MkdirAll(filepath.Join(dir, "docker", "init"), 0o755))
+	var p composeProject
+	must(t, json.Unmarshal([]byte(`{"services": {
+		"postgres": {"volumes": [
+			{"type": "bind", "source": "`+dir+`/data/postgres"},
+			{"type": "bind", "source": "`+dir+`/docker/init"},
+			{"type": "volume", "source": "pgdata"},
+			{"type": "bind", "source": "/var/run/docker.sock"},
+			{"type": "bind", "source": "`+dir+`/../elsewhere"}
+		]},
+		"redis": {"volumes": [{"type": "bind", "source": "`+dir+`/data/redis"}, {"type": "bind", "source": "`+dir+`/data/redis"}]},
+		"app": {"volumes": [{"type": "bind", "source": "`+dir+`/data/app"}]}
+	}}`), &p))
+	got := bindSources(p, []string{"postgres", "redis"}, dir)
+	want := []string{filepath.Join(dir, "data/postgres"), filepath.Join(dir, "data/redis")}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}

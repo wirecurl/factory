@@ -45,14 +45,14 @@ test("the Compose services' start is a routine server notice, its failure a warn
   seq = 0
   const v = apply(emptyView, [
     ev("compose.started", { file: "compose.yaml", seconds: 7 }),
-    ev("compose.started", { file: "compose.yaml", seconds: 9, envFrom: ".env.example" }),
+    ev("compose.started", { file: "compose.yaml", seconds: 9, envFrom: ".env.example", services: ["postgres", "redis"], left: ["app"] }),
     ev("compose.failed", { file: "compose.yaml", output: "pulling postgres\nnot on the allowlist" }),
   ])
   assert.deepEqual(
     v.items.map((it) => (it.kind === "notice" ? [it.routine, it.tone, it.text] : [])),
     [
-      ["server", "info", "Started the Compose services of compose.yaml in 7 s"],
-      ["server", "info", "Started the Compose services of compose.yaml in 9 s, with .env from .env.example"],
+      ["server", "info", "Started none of the Compose services of compose.yaml"],
+      ["server", "info", "Started postgres, redis from compose.yaml in 9 s, with .env from .env.example; app is built from the repository and left to the agent"],
       ["server", "warn", "The Compose services of compose.yaml did not start: not on the allowlist"],
     ],
   )

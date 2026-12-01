@@ -11,7 +11,9 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -240,9 +242,86 @@ func seedEnv(dir string) (string, error) {
 // composeTimeout bounds the first start, which pulls or builds images.
 const composeTimeout = 15 * time.Minute
 
-// startCompose brings up the Compose services in dir, as a developer would
-// with "docker compose up", and waits until they run and are healthy. It
-// reports the outcome; servers started for the preview wait for it.
+// composeProject is what "docker compose config" says of a project, as far
+// as the start needs it.
+type composeProject struct {
+	Services map[string]composeService `json:"services"`
+}
+
+type composeService struct {
+	Image     string          `json:"image"`
+	Build     json.RawMessage `json:"build"`
+	DependsOn map[string]any  `json:"depends_on"`
+	Volumes   []struct {
+		Type   string `json:"type"`
+		Source string `json:"source"`
+	} `json:"volumes"`
+}
+
+// composeServices splits a project's services into those the sandbox
+// starts and those it leaves to the agent. It starts the services that run
+// from an image, such as a database, a cache or a mail catcher: what a
+// developer starts with Compose to run the application from its sources.
+// Services built from the repository are the application itself; they
+// stay with the agent, as does a service that depends on one.
+func composeServices(p composeProject) (start, left []string) {
+	ok := map[string]bool{}
+	for name, s := range p.Services {
+		ok[name] = len(s.Build) == 0 || string(s.Build) == "null"
+	}
+	for changed := true; changed; {
+		changed = false
+		for name, s := range p.Services {
+			if !ok[name] {
+				continue
+			}
+			for dep := range s.DependsOn {
+				if !ok[dep] {
+					ok[name], changed = false, true
+					break
+				}
+			}
+		}
+	}
+	for name := range p.Services {
+		if ok[name] {
+			start = append(start, name)
+		} else {
+			left = append(left, name)
+		}
+	}
+	slices.Sort(start)
+	slices.Sort(left)
+	return start, left
+}
+
+// bindSources returns the directories that services bind-mount from inside
+// dir and that do not exist yet. Docker would create them as root, so that
+// the agent could not write there; the runner creates them first.
+func bindSources(p composeProject, services []string, dir string) []string {
+	var out []string
+	for _, name := range services {
+		for _, v := range p.Services[name].Volumes {
+			if v.Type != "bind" || v.Source == "" {
+				continue
+			}
+			rel, err := filepath.Rel(dir, v.Source)
+			if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, "../") {
+				continue
+			}
+			if _, err := os.Lstat(v.Source); os.IsNotExist(err) && !slices.Contains(out, v.Source) {
+				out = append(out, v.Source)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// startCompose brings up the Compose services in dir that run from images,
+// as a developer would with "docker compose up", and waits until they run
+// and are healthy. It reports the outcome; servers started for the
+// preview wait for it.
 func startCompose(ctx context.Context, em *emitter, dir, file string, logDir string) {
 	began := time.Now()
 	if err := waitDocker(ctx, time.Minute); err != nil {
@@ -259,6 +338,7 @@ func startCompose(ctx context.Context, em *emitter, dir, file string, logDir str
 		em.emit(event.ComposeFailed, event.Compose{File: file, Output: err.Error()})
 		return
 	}
+	defer logf.Close()
 	envFrom, err := seedEnv(dir)
 	if err != nil {
 		fmt.Fprintln(logf, "factory: .env:", err)
@@ -267,19 +347,48 @@ func startCompose(ctx context.Context, em *emitter, dir, file string, logDir str
 	}
 	ctx, cancel := context.WithTimeout(ctx, composeTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "docker", "compose", "-f", file, "up", "--detach", "--wait")
-	cmd.Dir = dir
-	cmd.Stdout, cmd.Stderr = logf, logf
-	err = cmd.Run()
-	logf.Close()
-	if errors.Is(ctx.Err(), context.Canceled) {
-		return // the sandbox is going to sleep
+	fail := func() {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return // the sandbox is going to sleep
+		}
+		em.emit(event.ComposeFailed, event.Compose{File: file, EnvFrom: envFrom, Output: tail(logPath, outputTail)})
+	}
+
+	config := exec.CommandContext(ctx, "docker", "compose", "-f", file, "config", "--format", "json")
+	config.Dir, config.Stderr = dir, logf
+	out, err := config.Output()
+	var project composeProject
+	if err == nil {
+		err = json.Unmarshal(out, &project)
 	}
 	if err != nil {
-		em.emit(event.ComposeFailed, event.Compose{File: file, EnvFrom: envFrom, Output: tail(logPath, outputTail)})
+		fmt.Fprintln(logf, "factory: read the Compose file:", err)
+		fail()
 		return
 	}
-	em.emit(event.ComposeStarted, event.Compose{File: file, EnvFrom: envFrom, Seconds: int(time.Since(began).Seconds())})
+	start, left := composeServices(project)
+	for _, src := range bindSources(project, start, dir) {
+		if err := os.MkdirAll(src, 0o755); err != nil {
+			fmt.Fprintln(logf, "factory:", err)
+		}
+	}
+	if len(start) > 0 {
+		fmt.Fprintf(logf, "factory: starting %s\n", strings.Join(start, ", "))
+		if len(left) > 0 {
+			fmt.Fprintf(logf, "factory: not starting %s, built from the repository\n", strings.Join(left, ", "))
+		}
+		cmd := exec.CommandContext(ctx, "docker", append([]string{"compose", "-f", file, "up", "--detach", "--wait"}, start...)...)
+		cmd.Dir = dir
+		cmd.Stdout, cmd.Stderr = logf, logf
+		if err := cmd.Run(); err != nil {
+			fail()
+			return
+		}
+	}
+	em.emit(event.ComposeStarted, event.Compose{
+		File: file, EnvFrom: envFrom, Services: start, Left: left,
+		Seconds: int(time.Since(began).Seconds()),
+	})
 }
 
 // setupDocker runs in a sandbox with Docker inside, still as root, before

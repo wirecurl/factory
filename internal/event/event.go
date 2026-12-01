@@ -212,6 +212,10 @@ type Port struct {
 	// the runner can tell, so it can be started again after sleep.
 	Command string `json:"command,omitempty"`
 	Dir     string `json:"dir,omitempty"`
+	// Docker marks a port the sandbox's Docker publishes. Such a port
+	// shows only when it answers HTTP, and comes back with the Compose
+	// services after sleep.
+	Docker bool `json:"docker,omitempty"`
 }
 
 // Service is a server the host starts in the sandbox: in service.started
@@ -236,6 +240,10 @@ type Compose struct {
 	// EnvFrom is the template the runner copied to the missing .env
 	// before the start, such as ".env.example".
 	EnvFrom string `json:"envFrom,omitempty"`
+	// Services the runner started, in compose.started, and the services
+	// it left to the agent: those built from the repository.
+	Services []string `json:"services,omitempty"`
+	Left     []string `json:"left,omitempty"`
 	// Seconds the start took, in compose.started.
 	Seconds int `json:"seconds,omitempty"`
 	// Output, in compose.failed: the end of what Compose printed.

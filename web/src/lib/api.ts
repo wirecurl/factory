@@ -260,6 +260,9 @@ export interface Port {
   url?: string
   command?: string
   dir?: string
+  // docker marks a port the sandbox's Docker publishes: it comes back with
+  // the Compose services after sleep.
+  docker?: boolean
 }
 
 export interface Resolved {

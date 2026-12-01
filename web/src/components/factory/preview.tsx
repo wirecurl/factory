@@ -176,6 +176,8 @@ function StartCommand({ run, port, service, services, onChange }: {
               {service.dir && <span className="text-muted-foreground"> in <span className="mono">{service.dir}</span></span>}
               {service.detected && <span className="text-muted-foreground"> · seen when it started</span>}
             </>
+          ) : port.docker ? (
+            <span className="text-muted-foreground">The sandbox's Docker publishes this port; it comes back with the Compose services after sleep.</span>
           ) : (
             <span className="text-muted-foreground">Factory could not tell how this server was started. Set a command so it can start again after sleep.</span>
           )}

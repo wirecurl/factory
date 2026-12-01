@@ -123,14 +123,23 @@ func watchPorts(ctx context.Context, em *emitter, every time.Duration, proc proc
 	commands := map[int][2]string{} // port to command and directory, while it listens
 	reach := reachable{dial: listening}
 	self := os.Getpid()
+	web := dockerWeb{
+		fromDocker: func(port int) bool { return proc.fromDockerPort(port, self) },
+		speaksHTTP: speaksHTTP,
+		now:        time.Now,
+	}
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	for {
-		now := reach.filter(listeningPorts())
+		now := web.filter(reach.filter(listeningPorts()))
 		if !slices.Equal(now, last) {
 			ports := make([]event.Port, 0, len(now))
 			seen := map[int][2]string{}
 			for _, p := range now {
+				if web.docker(p) {
+					ports = append(ports, event.Port{Port: p, Docker: true})
+					continue
+				}
 				cmd, ok := commands[p]
 				if !ok {
 					c, dir := proc.startCommand(p, agents.snapshot(), self)
@@ -221,4 +230,78 @@ func (r *reachable) filter(ports []int) []int {
 		}
 	}
 	return out
+}
+
+// dockerWeb keeps, of the ports the sandbox's Docker publishes, those that
+// answer HTTP: a database or a cache has nothing to show in the preview.
+// Docker's proxy listens before the container's server is up, so a port
+// that does not answer yet is tried again, less often each time, until
+// dockerProbeFor has passed since it showed. Other ports pass as they are.
+type dockerWeb struct {
+	fromDocker func(port int) bool
+	speaksHTTP func(port int) bool
+	now        func() time.Time
+	ports      map[int]*dockerPort
+}
+
+type dockerPort struct {
+	docker, http bool
+	first, next  time.Time
+	wait         time.Duration
+}
+
+// dockerProbeFor bounds how long a port of Docker's is tried for HTTP.
+const dockerProbeFor = 3 * time.Minute
+
+func (w *dockerWeb) filter(ports []int) []int {
+	if w.ports == nil {
+		w.ports = map[int]*dockerPort{}
+	}
+	now := w.now()
+	seen := make(map[int]bool, len(ports))
+	out := ports[:0:0]
+	for _, p := range ports {
+		seen[p] = true
+		st := w.ports[p]
+		if st == nil {
+			st = &dockerPort{docker: w.fromDocker(p), first: now, next: now, wait: 2 * time.Second}
+			w.ports[p] = st
+		}
+		if st.docker && !st.http && !now.Before(st.next) && now.Sub(st.first) <= dockerProbeFor {
+			st.http = w.speaksHTTP(p)
+			st.next, st.wait = now.Add(st.wait), st.wait*2
+		}
+		if !st.docker || st.http {
+			out = append(out, p)
+		}
+	}
+	for p := range w.ports {
+		if !seen[p] {
+			delete(w.ports, p)
+		}
+	}
+	return out
+}
+
+// docker tells whether the sandbox's Docker holds port, as last filtered.
+func (w *dockerWeb) docker(port int) bool {
+	st := w.ports[port]
+	return st != nil && st.docker
+}
+
+// speaksHTTP asks the server on port for its front page and tells whether
+// the answer is HTTP.
+func speaksHTTP(port int) bool {
+	c, err := dialLocal(port)
+	if err != nil {
+		return false
+	}
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(3 * time.Second))
+	if _, err := io.WriteString(c, "HEAD / HTTP/1.0\r\nHost: localhost\r\n\r\n"); err != nil {
+		return false
+	}
+	b := make([]byte, 5)
+	_, err = io.ReadFull(c, b)
+	return err == nil && string(b) == "HTTP/"
 }

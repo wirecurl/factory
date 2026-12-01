@@ -337,9 +337,15 @@ function step(prev: RunView, e: FactoryEvent): RunView {
       )
       break
     }
-    case "compose.started":
-      notice(`Started the Compose services of ${d.file}${d.seconds ? ` in ${d.seconds} s` : ""}${d.envFrom ? `, with .env from ${d.envFrom}` : ""}`, "info", "server")
+    case "compose.started": {
+      const started = (d.services ?? []).length
+        ? `Started ${d.services.join(", ")} from ${d.file}${d.seconds ? ` in ${d.seconds} s` : ""}`
+        : `Started none of the Compose services of ${d.file}`
+      const env = d.envFrom ? `, with .env from ${d.envFrom}` : ""
+      const left = (d.left ?? []).length ? `; ${d.left.join(", ")} ${d.left.length === 1 ? "is" : "are"} built from the repository and left to the agent` : ""
+      notice(started + env + left, "info", "server")
       break
+    }
     case "compose.failed": {
       const last = String(d.output ?? "").trim().split("\n").slice(-1)[0]
       notice(`The Compose services of ${d.file} did not start${last ? `: ${last}` : ""}`, "warn", "server")

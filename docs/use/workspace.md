@@ -40,6 +40,10 @@ Without it, the preview of a sleeping sandbox says so. When the interface has it
 
 ### Compose services
 
-On hosts with [Docker in sandboxes](../operate/install.md#docker-in-sandboxes), the sandbox starts the repository's Compose file each time it starts, before servers come back for the preview, and the run shows a line when they are up or did not start. If the repository has no `.env` but a template such as `.env.example`, and Git ignores `.env`, the sandbox copies the template first, as setup notes ask developers to. Their published ports, such as Mailpit's web interface, appear in the preview like any other; they come back with Compose after sleep, not as servers of their own.
+On hosts with [Docker in sandboxes](../operate/install.md#docker-in-sandboxes), the sandbox starts the services of the repository's Compose file that run from images, such as a database, a cache or a mail catcher, each time it starts, before servers come back for the preview. The run shows a line when they are up or did not start. Services that are built from the repository are the application itself: the sandbox leaves them to the agent, which runs the application from its sources as the README describes, or starts them with Compose when that is how the project runs. A service that depends on one of them waits for the agent too.
+
+Before the start, the sandbox does what setup notes ask of a developer: if the repository has no `.env` but a template such as `.env.example`, and Git ignores `.env`, it copies the template. It also creates the directories the services bind-mount from the repository, so that they belong to the agent rather than to Docker's root.
+
+Published ports that answer HTTP, such as Mailpit's web interface, appear in the preview; a database's or a cache's port does not. They come back with Compose after sleep, not as servers of their own.
 
 How previews are published is described in [Previews](../operate/previews.md).
