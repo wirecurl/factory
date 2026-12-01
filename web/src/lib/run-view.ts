@@ -20,6 +20,14 @@ export interface PlanEntry {
   status: "pending" | "in_progress" | "completed"
 }
 
+// ReachTarget is one destination a run asked for, with its decision.
+export interface ReachTarget {
+  target: string
+  time: string
+  decision?: string
+  by?: string
+}
+
 export type Item =
   | {
       kind: "user"
@@ -52,9 +60,10 @@ export type Item =
   // routine says what kind of housekeeping a notice is. Routine notices
   // that follow each other are shown as one line, see lib/routine.ts.
   | { kind: "notice"; key: string; text: string; tone: "info" | "warn" | "error"; time: string; routine?: Routine }
-  // A destination off the server's allowlist the sandbox was refused, and
-  // what people decided: "run", "always" or "no".
-  | { kind: "reach"; key: string; target: string; time: string; decision?: string; by?: string }
+  // Destinations off the server's allowlist the sandbox was refused, and
+  // what people decided about each: "run", "always" or "no". Requests that
+  // follow each other while one is open are one item.
+  | { kind: "reach"; key: string; time: string; targets: ReachTarget[] }
   // The end of a turn: how long it took and what it used.
   | {
       kind: "turn"
@@ -354,14 +363,26 @@ function step(prev: RunView, e: FactoryEvent): RunView {
       notice(`The Compose services of ${d.file} did not start${last ? `: ${last}` : ""}`, "warn", "server")
       break
     }
-    case "reach.asked":
-      push({ kind: "reach", key, target: String(d.target ?? ""), time: e.time })
-      break
-    case "reach.decided": {
-      const i = v.items.findIndex((it) => it.kind === "reach" && it.target === d.target && !it.decision)
-      if (i >= 0) {
+    case "reach.asked": {
+      const target: ReachTarget = { target: String(d.target ?? ""), time: e.time }
+      if (last?.kind === "reach" && last.targets.some((t) => !t.decision)) {
         const items = v.items.slice()
-        items[i] = { ...(items[i] as Extract<Item, { kind: "reach" }>), decision: String(d.decision ?? ""), by: d.by }
+        items[items.length - 1] = { ...last, targets: [...last.targets, target] }
+        v.items = items
+      } else {
+        push({ kind: "reach", key, time: e.time, targets: [target] })
+      }
+      break
+    }
+    case "reach.decided": {
+      const i = v.items.findIndex((it) => it.kind === "reach" && it.targets.some((t) => t.target === d.target && !t.decision))
+      if (i >= 0) {
+        const it = v.items[i] as Extract<Item, { kind: "reach" }>
+        const items = v.items.slice()
+        items[i] = {
+          ...it,
+          targets: it.targets.map((t) => (t.target === d.target && !t.decision ? { ...t, decision: String(d.decision ?? ""), by: d.by } : t)),
+        }
         v.items = items
       }
       break

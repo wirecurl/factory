@@ -76,18 +76,25 @@ test("sleeping, waking and servers are routine; the first start is not", () => {
   ])
 })
 
-test("a refused destination asks until someone decides", () => {
+test("refused destinations asked one after another are one request", () => {
   seq = 0
   const v = apply(emptyView, [
     ev("reach.asked", { target: "dl-cdn.alpinelinux.org" }),
     ev("reach.asked", { target: "quay.io" }),
     ev("reach.decided", { target: "dl-cdn.alpinelinux.org", decision: "run", by: "ada" }),
+    ev("tool.started", { id: "a", kind: "execute", status: "completed" }),
+    ev("reach.asked", { target: "nodejs.org" }),
+    ev("reach.decided", { target: "quay.io", decision: "no", by: "bob" }),
+    ev("reach.decided", { target: "nodejs.org", decision: "always", by: "ada" }),
+    // Once all are decided, the next one is a request of its own.
+    ev("reach.asked", { target: "mcr.microsoft.com" }),
   ])
   assert.deepEqual(
-    v.items.flatMap((it) => (it.kind === "reach" ? [[it.target, it.decision ?? "", it.by ?? ""]] : [])),
+    v.items.flatMap((it) => (it.kind === "reach" ? [it.targets.map((t) => [t.target, t.decision ?? "", t.by ?? ""])] : [])),
     [
-      ["dl-cdn.alpinelinux.org", "run", "ada"],
-      ["quay.io", "", ""],
+      [["dl-cdn.alpinelinux.org", "run", "ada"], ["quay.io", "no", "bob"]],
+      [["nodejs.org", "always", "ada"]],
+      [["mcr.microsoft.com", "", ""]],
     ],
   )
 })

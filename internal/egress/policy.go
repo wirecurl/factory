@@ -46,6 +46,9 @@ var DefaultAllow = []string{
 	"ghcr.io",
 	// The package mirrors of the Linux distributions images build on.
 	"dl-cdn.alpinelinux.org", "deb.debian.org", "security.debian.org",
+	// Language versions a repository pins, which mise and uv install: the
+	// list of versions and Node.js; Python comes from GitHub.
+	"mise-versions.jdx.dev", "nodejs.org",
 }
 
 // Validate checks the patterns.

@@ -25,6 +25,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"factory/internal/auth"
@@ -708,6 +709,9 @@ func (s *Server) runLogs(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(b)
 }
 
+// allowMu keeps two additions to the server's allowlist from losing one.
+var allowMu sync.Mutex
+
 // decideReach settles a destination off the allowlist that the run asks
 // for: "run" allows it for this run, "always" puts it on the server's
 // allowlist, which only admins may, and "no" declines it.
@@ -737,14 +741,17 @@ func (s *Server) decideReach(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusForbidden, "only admins may change the server's allowlist")
 			return
 		}
+		allowMu.Lock()
 		c := s.Config.Get()
 		if !slices.Contains(c.Egress.Allow, d.Target) {
 			c.Egress.Allow = append(slices.Clone(c.Egress.Allow), d.Target)
 			if err := s.Config.Put(c); err != nil {
+				allowMu.Unlock()
 				fail(w, http.StatusBadRequest, err.Error())
 				return
 			}
 		}
+		allowMu.Unlock()
 	}
 	got, err := s.Fleet.Update(r.Context(), id, hostapi.UpdateRequest{Reach: &d})
 	if err != nil {

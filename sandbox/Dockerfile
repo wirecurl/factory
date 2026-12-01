@@ -32,6 +32,35 @@ RUN npm install -g @agentclientprotocol/claude-agent-acp@0.109.0
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 RUN npx -y playwright@1 install --with-deps chromium \
     && chmod -R a+rwX /ms-playwright && rm -rf /var/lib/apt/lists/* /root/.npm
+# mise and uv, which install the language versions a repository pins
+# (mise.toml, .tool-versions, .python-version) into the run's home, and a
+# few libraries Python projects commonly load at run time (WeasyPrint's
+# Pango and HarfBuzz, PostgreSQL's client library; Chromium's dependencies
+# above bring the rest). No language versions are installed here: a run
+# gets those its repository asks for, and only those.
+ARG MISE_VERSION=2026.12.0
+ARG UV_VERSION=0.13.10
+RUN apt-get update && apt-get install -y --no-install-recommends libpangoft2-1.0-0 libharfbuzz-subset0 libpq5 \
+    && rm -rf /var/lib/apt/lists/* \
+    && case "$(dpkg --print-architecture)" in \
+        amd64) mise_arch=x64 mise_sum=b917962e5d89fb23b9b7ae313bcae836b8270f52a8627b2c62451bb36db0615c \
+               uv_arch=x86_64 uv_sum=bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c ;; \
+        arm64) mise_arch=arm64 mise_sum=bb784e9341029db819b14cbcd18ab3b9ae3741e3b9d8cd7a1eefcbb3c0a9767e \
+               uv_arch=aarch64 uv_sum=14590f644805a6234ffe071154340669e38137f38e60aa9629690119704107d2 ;; \
+        *) echo "no mise and uv for $(dpkg --print-architecture)" >&2; exit 1 ;; \
+       esac \
+    && curl -fsSL -o /usr/local/bin/mise "https://github.com/jdx/mise/releases/download/v${MISE_VERSION}/mise-v${MISE_VERSION}-linux-${mise_arch}" \
+    && echo "${mise_sum}  /usr/local/bin/mise" | sha256sum -c - \
+    && chmod 755 /usr/local/bin/mise \
+    && curl -fsSL -o /tmp/uv.tar.gz "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-${uv_arch}-unknown-linux-gnu.tar.gz" \
+    && echo "${uv_sum}  /tmp/uv.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/uv.tar.gz -C /usr/local/bin --strip-components=1 \
+    && rm /tmp/uv.tar.gz
+# Tools mise installs are found by every shell through its shims; the
+# repository's mise.toml is trusted, as the run works in it anyway.
+ENV PATH=/home/node/.local/share/mise/shims:/home/node/.local/bin:$PATH \
+    MISE_TRUSTED_CONFIG_PATHS=/work \
+    MISE_YES=1
 RUN mkdir -p /work && chown node:node /work
 USER node
 WORKDIR /work

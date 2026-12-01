@@ -18,51 +18,71 @@ const outcome: Record<string, string> = {
   no: "Declined",
 }
 
-// ReachRequest asks whether the run's sandbox may reach a destination the
+// ReachRequest asks whether the run's sandbox may reach destinations the
 // server's allowlist refused: for this run, always (admins only, as it
-// changes the allowlist), or not. Once decided it is one line.
+// changes the allowlist), or not, each on its own or all at once. Decided
+// destinations are one line each.
 export function ReachRequest({ item, run }: { item: ReachItem; run: string }) {
   const { user } = useAuth()
-  const [busy, setBusy] = useState<Decision | "">("")
+  const [busy, setBusy] = useState(false)
   // Without sign-in there is no one but admins.
   const admin = !user || user.role === "admin"
+  const open = item.targets.filter((t) => !t.decision)
+  const decided = item.targets.filter((t) => t.decision)
 
-  if (item.decision) {
-    return (
-      <p className="text-muted-foreground text-xs tnum">
-        {outcome[item.decision] ?? item.decision}: <span className="mono">{item.target}</span>
-        {item.by ? ` · ${item.by}` : ""} · {clock(item.time)}
-      </p>
-    )
+  const decide = (targets: string[], d: Decision) => {
+    setBusy(true)
+    // One after the other: "always" changes the server's allowlist each time.
+    targets
+      .reduce((p, t) => p.then(() => api.decideReach(run, t, d)).then(() => undefined), Promise.resolve())
+      .catch((e: Error) => toast.error(e.message))
+      .finally(() => setBusy(false))
   }
+  const lines = decided.map((t) => (
+    <p key={t.target} className="text-muted-foreground text-xs tnum">
+      {outcome[t.decision ?? ""] ?? t.decision}: <span className="mono">{t.target}</span>
+      {t.by ? ` · ${t.by}` : ""} · {clock(t.time)}
+    </p>
+  ))
+  if (open.length === 0) return <div className="flex flex-col gap-1">{lines}</div>
 
-  const decide = (d: Decision) => {
-    setBusy(d)
-    api.decideReach(run, item.target, d).then(
-      () => setBusy(""),
-      (e: Error) => {
-        setBusy("")
-        toast.error(e.message)
-      },
-    )
-  }
+  const all = open.map((t) => t.target)
+  const many = open.length > 1
   return (
-    <div className="flex flex-col gap-2 rounded-box bg-card px-3.5 py-2.5 text-sm">
-      <span>
-        <span className="font-semibold">The sandbox may not reach </span>
-        <span className="mono font-semibold">{item.target}</span>
-        <span className="text-muted-foreground"> · {clock(item.time)}</span>
-      </span>
-      <span className="text-muted-foreground">
-        It is not on the server's allowlist. Allow it when the run needs it, say to download packages or images, and
-        only when you know it: a run that read something untrusted could try to send data out.
-      </span>
-      <div className="flex flex-wrap gap-2">
-        <Button size="sm" disabled={!!busy} onClick={() => decide("run")}>Allow for this run</Button>
-        {admin && (
-          <Button size="sm" variant="secondary" disabled={!!busy} onClick={() => decide("always")}>Always allow</Button>
+    <div className="flex flex-col gap-2">
+      {lines}
+      <div className="flex flex-col gap-2 rounded-box bg-card px-3.5 py-2.5 text-sm">
+        <span>
+          <span className="font-semibold">
+            {many ? `The sandbox may not reach ${open.length} destinations` : "The sandbox may not reach "}
+          </span>
+          {!many && <span className="mono font-semibold">{open[0].target}</span>}
+          <span className="text-muted-foreground"> · {clock(open[0].time)}</span>
+        </span>
+        {many && (
+          <ul className="flex flex-col">
+            {open.map((t) => (
+              <li key={t.target} className="flex min-h-8 items-center gap-1">
+                <span className="mono min-w-0 flex-1 truncate">{t.target}</span>
+                <Button size="sm" variant="ghost" disabled={busy} onClick={() => decide([t.target], "run")}>Allow</Button>
+                {admin && <Button size="sm" variant="ghost" disabled={busy} onClick={() => decide([t.target], "always")}>Always</Button>}
+                <Button size="sm" variant="ghost" disabled={busy} onClick={() => decide([t.target], "no")}>Decline</Button>
+              </li>
+            ))}
+          </ul>
         )}
-        <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => decide("no")}>Decline</Button>
+        <span className="text-muted-foreground">
+          {many ? "They are" : "It is"} not on the server's allowlist. Allow {many ? "them" : "it"} when the run needs
+          {many ? " them" : " it"}, say to download packages or images, and only when you know {many ? "them" : "it"}: a
+          run that read something untrusted could try to send data out.
+        </span>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" disabled={busy} onClick={() => decide(all, "run")}>{many ? "Allow all for this run" : "Allow for this run"}</Button>
+          {admin && (
+            <Button size="sm" variant="secondary" disabled={busy} onClick={() => decide(all, "always")}>{many ? "Always allow all" : "Always allow"}</Button>
+          )}
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => decide(all, "no")}>{many ? "Decline all" : "Decline"}</Button>
+        </div>
       </div>
     </div>
   )
