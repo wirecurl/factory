@@ -121,9 +121,7 @@ func (r *Releases) State() ReleaseState {
 	if l := r.latest; l != nil && l.Channel == p.Channel {
 		st.Latest = l
 		if p.Channel == Dev {
-			// Builds of main have no order to compare; another one is the
-			// newer one.
-			st.Newer = l.Version != r.Version
+			st.Newer = newerBuild(l.Version, r.Version)
 		} else {
 			st.Newer = newer(l.Version, r.Version)
 		}
@@ -375,6 +373,36 @@ func newer(a, b string) bool {
 		}
 	}
 	return false
+}
+
+// newerBuild says whether development build a is newer than the running
+// version b. Builds are named dev-<UTC minute of the commit>-<commit>, so
+// a build is newer when its commit is later; GitHub may for a while answer
+// with the build before, which is not an update. Of the same minute
+// another build is taken as newer. A running version that is not a build,
+// such as a release, is left for any build.
+func newerBuild(a, b string) bool {
+	ta, oka := buildTime(a)
+	tb, okb := buildTime(b)
+	if oka && okb && ta != tb {
+		return ta > tb
+	}
+	return a != b
+}
+
+// buildTime is the time stamp of a development build's name, which sorts
+// as text.
+func buildTime(v string) (string, bool) {
+	f := strings.Split(v, "-")
+	if len(f) != 3 || f[0] != "dev" || len(f[1]) != 12 || len(f[2]) == 0 {
+		return "", false
+	}
+	for _, c := range f[1] {
+		if c < '0' || c > '9' {
+			return "", false
+		}
+	}
+	return f[1], true
 }
 
 func semver(v string) ([3]int, bool) {

@@ -143,6 +143,11 @@ func TestReleasesFollowTheDevelopmentBuilds(t *testing.T) {
 	if r.State().Newer {
 		t.Fatal("the running build was offered as newer")
 	}
+	// GitHub may answer with the build before for a while: not an update.
+	r.Version = "dev-202611302201-0c1d2e3"
+	if r.State().Newer {
+		t.Fatal("an older build was offered as newer")
+	}
 	// Back on the stable channel, the development build is not offered
 	// until the releases were looked at again.
 	prefs = Prefs{Channel: Stable}
@@ -230,6 +235,24 @@ func TestNewer(t *testing.T) {
 	} {
 		if got := newer(c.a, c.b); got != c.want {
 			t.Errorf("newer(%q, %q) = %v", c.a, c.b, got)
+		}
+	}
+}
+
+func TestNewerBuild(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"dev-202612011415-97112fa", "dev-202612011341-67091d5", true},
+		{"dev-202612011341-67091d5", "dev-202612011415-97112fa", false},
+		{"dev-202612011415-97112fa", "dev-202612011415-97112fa", false},
+		{"dev-202612011415-97112fa", "dev-202612011415-1a2b3c4", true}, // two commits in a minute
+		{"dev-202612011415-97112fa", "v0.2.1", true}, // a release switched to the builds
+		{"dev-202612011415-97112fa", "devel", true},
+	} {
+		if got := newerBuild(c.a, c.b); got != c.want {
+			t.Errorf("newerBuild(%q, %q) = %v", c.a, c.b, got)
 		}
 	}
 }
