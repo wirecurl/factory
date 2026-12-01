@@ -869,6 +869,7 @@ export const api = {
     host?: string
     config?: Record<string, string>
     profile?: string
+    credential?: string
     roles?: Record<string, string>
     repo?: string
     base?: string

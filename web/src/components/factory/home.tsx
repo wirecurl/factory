@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils"
 
 import { Count, Meter, MiniMeter, SectionLabel } from "./bits"
 import { choiceLabel, Composer, selectOptions } from "./composer"
+import { useCredentialChoice } from "./credential-switch"
 import { age, resetsAt, runTitle } from "./format"
 import { useUsage } from "./credentials-page"
 import { withConfig } from "./profiles-page"
@@ -35,6 +36,8 @@ function NewRun({ catalog }: { catalog?: Catalog }) {
   const advisor = advisorPick ?? advisorDefault
   const advisorProfile = advisors.find((p) => p.id === advisor)
   const current = workers.find((p) => p.id === picked) ?? workers.find((p) => p.default)
+  // The credential follows the profile until it is picked here.
+  const cred = useCredentialChoice(owner, current?.credential)
   // The run starts with the profile's choices; what is picked here goes on top.
   const base = useMemo(() => withConfig(catalog?.options ?? [], current?.config), [catalog?.options, current?.id, current?.updated])
   const config = useConfigChoices(base, undefined)
@@ -46,6 +49,7 @@ function NewRun({ catalog }: { catalog?: Catalog }) {
   const profile = [
     current?.name ?? agentName(catalog?.agent.name),
     model && choiceLabel(model),
+    cred.name,
     advisorProfile && `with ${advisorProfile.name}`,
   ].filter(Boolean).join(" · ")
   // What is shown is what the run gets: the host's last values, or what was
@@ -63,13 +67,13 @@ function NewRun({ catalog }: { catalog?: Catalog }) {
         placeholder={owner ? "Describe a task. Paste screenshots if they help." : "Tell us your name first, at the bottom left"}
         disabled={!owner}
         extra={<RepoPicker value={repo} onChange={setRepo} disabled={!owner} />}
-        groupsFirst={workers.length > 1 ? [{
+        groupsFirst={(workers.length > 1 ? [{
           id: "profile",
           label: "Profile",
           value: current?.id ?? "",
-          onChange: (v) => { setPicked(v); config.reset() },
+          onChange: (v: string) => { setPicked(v); config.reset() },
           choices: workers.map((p) => ({ value: p.id, name: p.name })),
-        }] : []}
+        }] : []).concat(cred.group ?? [])}
         groups={[...(advisors.length > 0 ? [{
           id: "advisor",
           label: "Advisor",
@@ -88,7 +92,7 @@ function NewRun({ catalog }: { catalog?: Catalog }) {
         }] : [])]}
         onSubmit={async (prompt, images) => {
           try {
-            const run = await api.start({ prompt, images, owner, config: chosen(), profile: current?.id,
+            const run = await api.start({ prompt, images, owner, config: chosen(), profile: current?.id, credential: cred.picked,
               roles: advisors.length > 0 ? { advisor: advisor === "off" ? "" : advisor } : undefined, host: host === "auto" ? undefined : host,
               repo: repo.repo || undefined, base: repo.repo && repo.base ? repo.base : undefined })
             navigate(`/runs/${run.id}`)

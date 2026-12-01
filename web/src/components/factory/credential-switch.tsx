@@ -5,8 +5,9 @@ import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { usePolled } from "@/hooks/use-run"
 import { api, type Credential, type CredentialKindInfo, type Run } from "@/lib/api"
-import { lendable } from "@/lib/credentials"
+import { lendable, startCredential } from "@/lib/credentials"
 
+import type { PickerGroup } from "./composer"
 import { StateGlyph } from "./glyph"
 
 // current is the credential the run uses: its own, or the default.
@@ -32,6 +33,29 @@ function switchTo(run: Run, to: Credential, from: Credential | undefined, busy: 
     )
     return r
   })
+}
+
+// useCredentialChoice offers the credentials a new run of owner may use, as
+// a group of the composer's menu, when there is more than one. picked is
+// what to send; without a pick the server chooses as startCredential does.
+export function useCredentialChoice(owner: string, profileCredential?: string): { group?: PickerGroup; picked?: string; name?: string } {
+  const { data } = usePolled(api.credentials, 30000)
+  const [pick, setPick] = useState<string>()
+  if (!data) return {}
+  const choices = lendable(data.credentials, data.kinds, owner)
+  const chosen = choices.find((c) => c.id === pick) ?? startCredential(choices, profileCredential)
+  if (choices.length < 2 || !chosen) return {}
+  return {
+    group: {
+      id: "credential",
+      label: "Credential",
+      value: chosen.id,
+      onChange: setPick,
+      choices: choices.map((c) => ({ value: c.id, name: label(c, data.kinds) })),
+    },
+    picked: choices.some((c) => c.id === pick) ? pick : undefined,
+    name: chosen.name,
+  }
 }
 
 // CredentialSelect switches the credential of a run, in its sandbox menu.
