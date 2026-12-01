@@ -248,7 +248,7 @@ func TestNewerBuild(t *testing.T) {
 		{"dev-202612011341-67091d5", "dev-202612011415-97112fa", false},
 		{"dev-202612011415-97112fa", "dev-202612011415-97112fa", false},
 		{"dev-202612011415-97112fa", "dev-202612011415-1a2b3c4", true}, // two commits in a minute
-		{"dev-202612011415-97112fa", "v0.2.1", true}, // a release switched to the builds
+		{"dev-202612011415-97112fa", "v0.2.1", true},                   // a release switched to the builds
 		{"dev-202612011415-97112fa", "devel", true},
 	} {
 		if got := newerBuild(c.a, c.b); got != c.want {
