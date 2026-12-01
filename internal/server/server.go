@@ -5,7 +5,6 @@
 package server
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"embed"
@@ -461,7 +460,8 @@ func (s *Server) stopSandbox(w http.ResponseWriter, r *http.Request) {
 
 // streamEvents sends a run's event log as server-sent events and then
 // follows it. A client resumes with ?after=<seq> or the Last-Event-ID header
-// and receives exactly the events it has not seen.
+// and receives exactly the events it has not seen. With ?follow=false it
+// gets the log up to its current end as JSON instead; see pageEvents.
 func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if !runIDPattern.MatchString(id) {
@@ -477,6 +477,15 @@ func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request) {
 		if n, err := strconv.ParseInt(v, 10, 64); err == nil {
 			after = n
 		}
+	}
+	switch r.URL.Query().Get("follow") {
+	case "", "true", "1":
+	case "false", "0":
+		s.pageEvents(w, r, id, after)
+		return
+	default:
+		fail(w, http.StatusBadRequest, "follow must be true or false")
+		return
 	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -497,34 +506,28 @@ func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request) {
 			f.Close()
 		}
 	}()
-	var br *bufio.Reader
-	var partial []byte
+	var lr *logReader
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
 	for {
 		if f == nil {
 			if opened, err := os.Open(s.Store.EventsPath(id)); err == nil {
-				f, br = opened, bufio.NewReaderSize(opened, 1<<20)
+				f, lr = opened, newLogReader(id, opened)
 			}
 		}
 		sent := false
-		for f != nil {
-			chunk, err := br.ReadBytes('\n')
-			partial = append(partial, chunk...)
-			if err != nil {
-				break // incomplete line stays in partial until the rest is written
+		for lr != nil {
+			seq, line, ok := lr.next()
+			if !ok {
+				break
 			}
-			line := partial[:len(partial)-1]
-			var head struct {
-				Seq int64 `json:"seq"`
+			if seq <= after {
+				continue
 			}
-			if json.Unmarshal(line, &head) == nil && head.Seq > after {
-				_, _ = w.Write([]byte("id: " + strconv.FormatInt(head.Seq, 10) + "\ndata: "))
-				_, _ = w.Write(line)
-				_, _ = w.Write([]byte("\n\n"))
-				after, sent = head.Seq, true
-			}
-			partial = partial[:0]
+			_, _ = w.Write([]byte("id: " + strconv.FormatInt(seq, 10) + "\ndata: "))
+			_, _ = w.Write(line)
+			_, _ = w.Write([]byte("\n\n"))
+			after, sent = seq, true
 		}
 		if sent {
 			flusher.Flush()
@@ -803,7 +806,11 @@ func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "no such run")
 		return
 	}
-	writeJSON(w, http.StatusOK, run)
+	// LastSeq tells a reader of the event log when it has all of it.
+	writeJSON(w, http.StatusOK, struct {
+		*host.Run
+		LastSeq int64 `json:"lastSeq"`
+	}{run, s.Store.EventCount(id) - 1})
 }
 
 // cancelTurn stops what the agent is doing. The sandbox stays awake.

@@ -11,7 +11,7 @@ Requests and answers are JSON. Errors are `{"error": "message"}` with a status: 
 | Request | What it does |
 |---|---|
 | `GET /api/runs` | All runs, newest first. |
-| `GET /api/runs/{id}` | One run. |
+| `GET /api/runs/{id}` | One run, with `lastSeq`: the seq of its event log's last event, -1 for none. |
 | `POST /api/runs` | Starts a run. Answers once the turn has begun. |
 | `POST /api/runs/{id}/turns` | Sends a message. While the agent works, it joins the turn in progress. |
 | `POST /api/runs/{id}/cancel` | Stops what the agent is doing; the sandbox stays awake. |
@@ -22,7 +22,7 @@ Requests and answers are JSON. Errors are `{"error": "message"}` with a status: 
 | `POST /api/previews/{key}/{port}/wake` | Wakes the run a preview address belongs to and starts its services. Answers `{"run", "url"}`, the preview address to return to. |
 | `DELETE /api/runs/{id}/sandbox` | Puts the run to sleep now. |
 | `DELETE /api/runs/{id}` | Removes the run's work state now; record and event log stay. |
-| `GET /api/runs/{id}/events` | The event log as server-sent events, then live. Resume with `?after=<seq>` or `Last-Event-ID`. |
+| `GET /api/runs/{id}/events` | The event log as server-sent events, then live. Resume with `?after=<seq>` or `Last-Event-ID`. With `?follow=false`, the log up to its current end as JSON, a page at a time; see [Reading the event log](#reading-the-event-log). |
 | `GET /api/runs/{id}/files` | The tree of `/work`. Also while the run sleeps. |
 | `GET /api/runs/{id}/files/{path}` | One file. |
 | `GET /api/runs/{id}/diff` | Everything the run changed since its first sandbox started. |
@@ -63,6 +63,21 @@ Only `prompt` (or `images`) and `owner` are needed.
 - `repo`: a GitHub repository as `owner/name` or its address; the run clones it and works on a branch of its own. `base`: the branch to start from, default the repository's default branch. See [Git and GitHub](../use/git.md).
 - `idleTimeout`: `0s`, a duration, `never` or `default`. `keep`: a duration.
 - `images`: up to 10, PNG, JPEG, GIF or WebP, up to 5 MB each. `data` may also be a `data:` URL.
+
+### Reading the event log
+
+A program that keeps its own copy of a run's log, such as a ticket system, reads it in pages instead of following the stream:
+
+```
+GET /api/runs/{id}/events?follow=false&after=41&limit=500
+{ "events": [ { "seq": 42, … }, …, { "seq": 541, … } ], "lastSeq": 900, "next": 541 }
+```
+
+- `events`: the events after `after` (default: from the start), in order, at most `limit` (default 1000, at most 10000).
+- `lastSeq`: the seq of the log's last event when it was read, -1 for none.
+- `next`: there is more; ask again with `after` set to it. Without `next`, the page reached the log's end.
+
+The answer is one JSON document, so a cut-off answer fails to parse rather than looking complete. Store each event by its `seq` and ask again from the last one you stored; nothing is skipped or repeated. `GET /api/runs/{id}` also has `lastSeq`, to see whether there is anything new. A line of the log that cannot be read comes as an event of type `log.unreadable` with that line's seq, never as a gap; see [Events](events.md).
 
 ### Answering a request
 

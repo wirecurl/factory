@@ -1,6 +1,12 @@
 // Package hooks tells other systems what happens in runs: a ticket system
 // that started a run learns when it waits for someone, ends or fails.
 // Each delivery is a signed JSON POST, retried a few times, and recorded.
+//
+// Deliveries are best effort: those still queued are lost when the server
+// restarts, one is dropped when too many wait at once, and they may arrive
+// out of order. The run in a payload is described when it is sent, so it
+// may be newer than the event. A delivery names the event's seq; the run's
+// event log is the truth, and a receiver catches up from it.
 package hooks
 
 import (
@@ -20,6 +26,7 @@ import (
 	"net/url"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -44,6 +51,7 @@ var Events = []EventInfo{
 	{"advisor.notes", "The advisor has notes on a turn"},
 	{"git.pushed", "The run's branch is pushed to GitHub, by a person or the agent"},
 	{"pull_request.opened", "A pull request is opened from the run's branch"},
+	{"run.expired", "The run's work state is removed; its record and event log stay"},
 }
 
 // kind maps a run event to the hook event it is, or "".
@@ -53,7 +61,7 @@ func kind(t string) string {
 		return t
 	case event.PermissionAsked, event.QuestionAsked:
 		return "run.waiting"
-	case event.AdvisorNotes, event.GitPushed, event.PullRequestOpened:
+	case event.AdvisorNotes, event.GitPushed, event.PullRequestOpened, event.RunExpired:
 		return t
 	}
 	return ""
@@ -86,11 +94,22 @@ type Delivery struct {
 
 // Payload is what a hook receives.
 type Payload struct {
-	ID    string          `json:"id"`
-	Event string          `json:"event"`
-	Time  time.Time       `json:"time"`
-	Run   map[string]any  `json:"run,omitempty"`
-	Data  json.RawMessage `json:"data,omitempty"`
+	ID    string `json:"id"`
+	Event string `json:"event"`
+	// Seq and Type are the event's place in the run's log and its own
+	// type, such as permission.requested for run.waiting. A ping has
+	// neither.
+	Seq  *int64          `json:"seq,omitempty"`
+	Type string          `json:"type,omitempty"`
+	Time time.Time       `json:"time"`
+	Run  map[string]any  `json:"run,omitempty"`
+	Data json.RawMessage `json:"data,omitempty"`
+}
+
+// DeliveryID names the delivery of a run's event to a hook. It is the same
+// every time, so a receiver can tell a delivery it has seen.
+func DeliveryID(hook, run string, seq int64) string {
+	return fmt.Sprintf("d-%s-%s-%d", hook, run, seq)
 }
 
 // Store keeps hooks in a file and delivers to them.
@@ -272,7 +291,8 @@ func (s *Store) start() {
 	})
 }
 
-// Event passes a run event on to the hooks that want it.
+// Event passes a run event on to the hooks that want it, once for each
+// time it is called: the caller calls it once per event of the log.
 func (s *Store) Event(e event.Event) {
 	k := kind(e.Type)
 	if k == "" {
@@ -290,9 +310,10 @@ func (s *Store) Event(e event.Event) {
 		return
 	}
 	s.start()
-	p := Payload{Event: k, Time: e.Time, Data: e.Data}
+	seq := e.Seq
+	p := Payload{Event: k, Seq: &seq, Type: e.Type, Time: e.Time, Data: e.Data}
 	for _, h := range want {
-		p.ID = "d-" + randomHex(8)
+		p.ID = DeliveryID(h.ID, e.Run, e.Seq)
 		select {
 		case s.queue <- job{h, p, e.Run}:
 		default: // too much at once; this one is dropped
@@ -337,6 +358,9 @@ func (s *Store) deliver(h Hook, p Payload, attempt int) Delivery {
 		req.Header.Set("User-Agent", "Factory-Webhook")
 		req.Header.Set("X-Factory-Event", p.Event)
 		req.Header.Set("X-Factory-Delivery", p.ID)
+		if p.Seq != nil {
+			req.Header.Set("X-Factory-Seq", strconv.FormatInt(*p.Seq, 10))
+		}
 		req.Header.Set("X-Factory-Signature", Signature(h.Secret, body))
 		var res *http.Response
 		start := time.Now()

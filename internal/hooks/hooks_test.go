@@ -60,7 +60,7 @@ func TestDeliveriesAreSignedFilteredAndRetried(t *testing.T) {
 	}
 
 	s.Event(event.Event{Type: event.MessageDelta, Run: "r1"}) // not subscribed
-	s.Event(event.Event{Type: event.PermissionAsked, Run: "r1", Time: time.Now(), Data: json.RawMessage(`{"id":"p1"}`)})
+	s.Event(event.Event{Seq: 5, Type: event.PermissionAsked, Run: "r1", Time: time.Now(), Data: json.RawMessage(`{"id":"p1"}`)})
 	deadline := time.Now().Add(3 * time.Second)
 	for {
 		mu.Lock()
@@ -81,11 +81,25 @@ func TestDeliveriesAreSignedFilteredAndRetried(t *testing.T) {
 		p.Run["title"] != "Fix it" || string(p.Data) != `{"id":"p1"}` {
 		t.Fatalf("delivery: %v %s", r.Header, body)
 	}
+	// The delivery names the event's place in the log and its own type,
+	// and its id is the same on every attempt.
+	wantID := "d-" + h.ID + "-r1-5"
+	if p.Seq == nil || *p.Seq != 5 || p.Type != event.PermissionAsked || p.ID != wantID ||
+		r.Header.Get("X-Factory-Seq") != "5" || r.Header.Get("X-Factory-Delivery") != wantID ||
+		got[0].Header.Get("X-Factory-Delivery") != wantID {
+		t.Fatalf("delivery: %v %s", r.Header, body)
+	}
 	if ds := s.Deliveries(h.ID); len(ds) != 2 || ds[0].Status != 200 || ds[1].Status != 503 || ds[0].Attempt != 2 {
 		t.Fatalf("deliveries = %+v", ds)
 	}
 	if d, err := s.Test(h.ID); err != nil || d.Status != 200 || d.Event != "ping" {
 		t.Fatalf("test: %+v %v", d, err)
+	}
+	mu.Lock()
+	ping, pingBody := got[2], string(bodies[2])
+	mu.Unlock()
+	if ping.Header.Get("X-Factory-Seq") != "" || strings.Contains(pingBody, `"seq"`) {
+		t.Fatalf("a ping names a seq: %v %s", ping.Header, pingBody)
 	}
 	if err := publicOnly("tcp", "127.0.0.1:80", nil); err == nil {
 		t.Fatal("a delivery may reach the server itself")

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"maps"
 	"os"
 	"os/exec"
@@ -224,10 +225,16 @@ func (sb *sandbox) stopClockLocked() {
 
 func (sb *sandbox) record(e event.Event) {
 	e.Seq, e.Run = sb.seq, sb.run.ID
-	sb.seq++
 	b, _ := json.Marshal(e)
 	b = append(b, '\n')
-	_, _ = sb.events.Write(b)
+	if err := AppendLog(sb.events, b, false); err != nil {
+		// The seq stays for the next event: a gap would stop the server
+		// from taking any later event of the run.
+		log.Printf("run %s: %s not written to the event log: %v", sb.run.ID, e.Type, err)
+		sb.note(e)
+		return
+	}
+	sb.seq++
 	if sb.mirror != nil {
 		_, _ = sb.mirror.Write(b)
 	}
@@ -674,7 +681,7 @@ func (m *Manager) startSandbox(run *Run, o TurnOptions, created bool) (*sandbox,
 	if err := os.MkdirAll(m.Store.runDir(run.ID), 0o700); err != nil {
 		return nil, err
 	}
-	events, err := os.OpenFile(m.Store.EventsPath(run.ID), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	events, seq, err := m.Store.OpenLog(run.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -750,7 +757,7 @@ func (m *Manager) startSandbox(run *Run, o TurnOptions, created bool) (*sandbox,
 		return nil, err
 	}
 	sb := &sandbox{m: m, run: run, cmd: cmd, stdin: stdin, events: events, mirror: o.Out,
-		seq: m.Store.eventCount(run.ID), open: map[string]string{}, gone: make(chan struct{}),
+		seq: seq, open: map[string]string{}, gone: make(chan struct{}),
 		fwdKey: newForwardKey(), env: maps.Clone(run.Env)}
 	sb.mu.Lock()
 	if created {

@@ -31,11 +31,20 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
+	return newEnvWith(t, nil)
+}
+
+// newEnvWith lets setup change the fleet before the host connects.
+func newEnvWith(t *testing.T, setup func(*fleet.Fleet)) *env {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	central := host.Store{Dir: t.TempDir()}
 	fl, err := fleet.Open(ctx, central, filepath.Join(t.TempDir(), "fleet"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if setup != nil {
+		setup(fl)
 	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

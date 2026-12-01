@@ -71,7 +71,8 @@ type Fleet struct {
 	// PreviewURL, when set, is the public address of a run's port. Hosts
 	// report ports without one; the server knows where it publishes them.
 	PreviewURL func(key string, port int) string
-	// OnEvent, when set, is told every event as it arrives from a host.
+	// OnEvent, when set, is told every event once, when it is added to
+	// the central log.
 	OnEvent func(event.Event)
 	// Advisor makes an advisor profile into what a run's host needs.
 	Advisor func(profile string) *event.Advisor
@@ -323,10 +324,13 @@ func (f *Fleet) take(hostID string, s *syncer, item hostapi.SyncItem) error {
 		if e.Type == event.PreviewPorts {
 			f.addURLs(e)
 		}
-		if err := f.appendEvent(e); err != nil {
+		appended, err := f.appendEvent(e)
+		if err != nil {
 			return err
 		}
-		if f.OnEvent != nil {
+		// An event sent again after a broken sync is here already and
+		// was told before.
+		if appended && f.OnEvent != nil {
 			f.OnEvent(*e)
 		}
 		f.setSync(s, func(st *SyncStatus) { st.Events++; st.LastEvent = time.Now().UTC() })
@@ -359,35 +363,44 @@ func (f *Fleet) addURLs(e *event.Event) {
 	e.Data, _ = json.Marshal(d)
 }
 
-// appendEvent adds an event to the central log if it is the next one.
-func (f *Fleet) appendEvent(e *event.Event) error {
+// appendEvent adds an event to the central log if it is the next one, and
+// says whether it did.
+func (f *Fleet) appendEvent(e *event.Event) (bool, error) {
 	f.logMu.Lock()
 	defer f.logMu.Unlock()
 	next, ok := f.nextSeq[e.Run]
+	var out *os.File
 	if !ok {
-		next = f.Store.EventCount(e.Run)
+		// The first write to a log since the server started also mends a
+		// last line a crash left without its end.
+		var err error
+		if out, next, err = f.Store.OpenLog(e.Run); err != nil {
+			return false, err
+		}
+		defer out.Close()
+		f.nextSeq[e.Run] = next
 	}
 	switch {
 	case e.Seq < next:
-		return nil // already here
+		return false, nil // already here
 	case e.Seq > next:
-		return fmt.Errorf("run %s: event %d arrived, %d expected", e.Run, e.Seq, next)
+		return false, fmt.Errorf("run %s: event %d arrived, %d expected", e.Run, e.Seq, next)
 	}
-	if err := os.MkdirAll(filepath.Dir(f.Store.EventsPath(e.Run)), 0o700); err != nil {
-		return err
+	if out == nil {
+		var err error
+		if out, err = os.OpenFile(f.Store.EventsPath(e.Run), os.O_APPEND|os.O_WRONLY, 0o600); err != nil {
+			return false, err
+		}
+		defer out.Close()
 	}
-	out, err := os.OpenFile(f.Store.EventsPath(e.Run), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
+	// The host sends an event again until the server has it, so it must be
+	// on disk before it counts as here.
 	b, _ := json.Marshal(e)
-	_, err = out.Write(append(b, '\n'))
-	out.Close()
-	if err != nil {
-		return err
+	if err := host.AppendLog(out, append(b, '\n'), true); err != nil {
+		return false, err
 	}
 	f.nextSeq[e.Run] = next + 1
-	return nil
+	return true, nil
 }
 
 // watchInfo asks a connected host how it is doing, every ten seconds.

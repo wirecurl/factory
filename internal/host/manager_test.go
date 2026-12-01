@@ -399,8 +399,14 @@ func TestDeleteRemovesWorkStateButKeepsTheLog(t *testing.T) {
 	if !f.wasRemoved("volume:"+run.WorkVolume) || !f.wasRemoved("volume:"+run.HomeVolume) {
 		t.Error("volumes were not removed")
 	}
-	if len(readEvents(t, m.Store, run.ID)) == 0 {
-		t.Error("the event log is gone")
+	evs := readEvents(t, m.Store, run.ID)
+	if len(evs) == 0 {
+		t.Fatal("the event log is gone")
+	}
+	// The log tells it too, as its next event.
+	last := evs[len(evs)-1]
+	if last.Type != event.RunExpired || last.Seq != int64(len(evs)-1) || !strings.Contains(string(last.Data), "deleted by request") {
+		t.Errorf("the log ends with %+v", last)
 	}
 	if _, _, err := m.Prompt(context.Background(), TurnOptions{RunID: run.ID, Prompt: "more"}); err == nil {
 		t.Error("a deleted run accepted another turn")
