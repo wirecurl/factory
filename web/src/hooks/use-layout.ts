@@ -14,21 +14,25 @@ export interface Layout {
   nav2?: number
   // whether the two navigations show; hidden, the content has the window
   navOpen: boolean
+  // whether the primary navigation is collapsed to a rail of icons
+  rail: boolean
   // the runs the second navigation lists, and how it groups them
   scope: Scope
   groupBy: GroupBy
 }
 
-export const layoutDefaults: Layout = { workspaceOpen: true, navOpen: true, scope: "everyone", groupBy: "status" }
+export const layoutDefaults: Layout = { workspaceOpen: true, navOpen: true, rail: false, scope: "everyone", groupBy: "status" }
 
 // Bounds keep every pane usable.
 export const workspaceBounds = { min: 360 }
 
-// The navigations may be dragged wider, never narrower than the design's
-// width for ordinary windows (design/tokens.css: --w-nav, --w-nav2).
+// The primary navigation may be dragged wider, never narrower than the
+// design's width for ordinary windows (design/tokens.css: --w-nav); for less
+// it collapses to a rail. The second one may lose some of its width, as far
+// as its lines still read.
 export const navBounds = {
   nav: { min: 200, max: 320 },
-  nav2: { min: 312, max: 560 },
+  nav2: { min: 240, max: 560 },
 } as const
 
 export type NavPane = keyof typeof navBounds

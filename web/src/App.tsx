@@ -102,7 +102,7 @@ function Shell({ catalog }: { catalog?: Catalog }) {
       className="flex h-dvh overflow-hidden bg-background text-foreground"
     >
       {layout.navOpen && <PrimaryNav />}
-      {layout.navOpen && sizer("nav", "Width of the navigation")}
+      {layout.navOpen && !layout.rail && sizer("nav", "Width of the navigation")}
       {layout.navOpen && <SecondNav area={areaOf(location)} />}
       {layout.navOpen && sizer("nav2", "Width of the list")}
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background">

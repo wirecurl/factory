@@ -34,8 +34,8 @@ Left to right, full height:
 
 | Region | Width | Surface | Content |
 |---|---|---|---|
-| Primary navigation | 200 px (216 px in wide windows) | `--surface-nav` | Logo and instance name, four groups with icon and label, account row at the bottom |
-| Second navigation | 312 px (340 px wide) | `--surface-nav2` | Title, filter and sort icon buttons, "Live" line, grouped object list, optional fleet footer |
+| Primary navigation | 200 px (216 px in wide windows), dragged up to 320 px; collapsed a 52 px rail | `--surface-nav` | Logo and instance name, four groups with icon and label, account row at the bottom with the button that collapses it. As a rail: logo, icons (name and count in a tooltip), the expand button and the avatar |
+| Second navigation | 312 px (340 px wide), dragged from 240 to 560 px | `--surface-nav2` | Title, filter and sort icon buttons, "Live" line, grouped object list, optional fleet footer |
 | Content | rest | `--surface-content` | Toolbar (52 px), page, status bar (28 px) |
 
 Primary navigation groups:

@@ -1,9 +1,10 @@
 import { Link, useLocation } from "wouter"
 import { useTheme } from "next-themes"
-import { SlidersHorizontalIcon } from "lucide-react"
+import { PanelLeftCloseIcon, PanelLeftOpenIcon, SlidersHorizontalIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useHosts } from "@/hooks/use-hosts"
 import { useLayout } from "@/hooks/use-layout"
 import { useAuth } from "@/hooks/use-auth"
@@ -13,10 +14,10 @@ import { areaOf, primaryNav, type AreaId } from "@/lib/nav"
 import { cn } from "@/lib/utils"
 
 import { areaIcons } from "./area-icon"
-import { Avatar, Segmented } from "./bits"
+import { Avatar, IconButton, Segmented } from "./bits"
 import { Mark } from "./glyph"
 
-function UserMenu() {
+function UserMenu({ rail }: { rail: boolean }) {
   const { user, signOut } = useAuth()
   const owner = user?.name ?? ""
   const { theme, setTheme } = useTheme()
@@ -27,14 +28,17 @@ function UserMenu() {
         <button
           type="button"
           aria-label={`Account of ${owner}`}
-          className="flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-full pr-3 pl-1.5 text-left transition-colors duration-(--duration-quick) hover:bg-sidebar-accent aria-expanded:bg-sidebar-accent"
+          className={cn(
+            "flex h-9 min-w-0 cursor-pointer items-center gap-2.5 rounded-full text-left transition-colors duration-(--duration-quick) hover:bg-sidebar-accent aria-expanded:bg-sidebar-accent",
+            rail ? "w-9 justify-center" : "flex-1 pr-3 pl-1.5",
+          )}
         >
           <Avatar name={owner} className="size-6.5 bg-secondary text-[11px]" />
-          <span className="min-w-0 flex-1 truncate text-sm">{owner}</span>
-          <SlidersHorizontalIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          {!rail && <span className="min-w-0 flex-1 truncate text-sm">{owner}</span>}
+          {!rail && <SlidersHorizontalIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
         </button>
       </PopoverTrigger>
-      <PopoverContent side="top" align="start" className="w-72">
+      <PopoverContent side={rail ? "right" : "top"} align={rail ? "end" : "start"} className="w-72">
         <div className="flex flex-col gap-1">
           <span className="truncate text-sm">
             Signed in as <span className="font-medium">{owner}</span>
@@ -87,52 +91,90 @@ function useCounts(admin: boolean): Partial<Record<AreaId, number>> {
   }
 }
 
+// AreaLink is one area of the primary navigation. In the rail only its icon
+// shows; its name and count come up beside it on hover.
+function AreaLink({ href, title, Icon, on, count, rail }: {
+  href: string
+  title: string
+  Icon: (typeof areaIcons)[AreaId]
+  on: boolean
+  count?: number
+  rail: boolean
+}) {
+  const link = (
+    <Link
+      href={href}
+      aria-current={on ? "page" : undefined}
+      aria-label={rail ? title : undefined}
+      className={cn(
+        "flex items-center gap-2.5 rounded-full transition-colors duration-(--duration-quick) hover:bg-sidebar-accent",
+        rail ? "h-9 w-10 justify-center" : "h-8.5 px-3.5",
+        on && "bg-sidebar-accent font-semibold",
+      )}
+    >
+      <Icon className={cn("shrink-0", rail ? "size-[18px]" : "size-4")} />
+      {!rail && <span className="min-w-0 flex-1 truncate">{title}</span>}
+      {!rail && count !== undefined && <span className="font-normal text-[12.5px] text-dim tnum">{count}</span>}
+    </Link>
+  )
+  if (!rail) return link
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{link}</TooltipTrigger>
+      <TooltipContent side="right" sideOffset={8}>
+        {title}
+        {count !== undefined && <span className="tnum opacity-70">{count}</span>}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
 // PrimaryNav picks an area: the mark, the areas in four groups, each with
 // its icon and how many objects it holds, and the person signed in. The
-// area that is open is filled and semibold, never inverted.
+// area that is open is filled and semibold, never inverted. Collapsed, it is
+// a rail of icons; the groups are then told apart by space alone.
 export function PrimaryNav() {
   const { user } = useAuth()
+  const { layout, set } = useLayout()
   const [location] = useLocation()
   const admin = user?.role === "admin"
   const counts = useCounts(admin)
   const open = areaOf(location)
+  const rail = layout.rail
+  const toggle = (
+    <IconButton
+      label={rail ? "Expand navigation" : "Collapse to icons"}
+      className="size-9 shrink-0 rounded-full text-muted-foreground hover:bg-sidebar-accent"
+      onClick={() => set({ rail: !rail })}
+    >
+      {rail ? <PanelLeftOpenIcon className="size-[18px]" /> : <PanelLeftCloseIcon />}
+    </IconButton>
+  )
   return (
-    <aside aria-label="Primary" className="flex w-(--w-nav) shrink-0 flex-col bg-sidebar text-sidebar-foreground">
-      <Link href="/" aria-label="Overview" className="flex h-14 shrink-0 items-center gap-2.5 px-4">
+    <aside
+      aria-label="Primary"
+      className={cn("flex shrink-0 flex-col bg-sidebar text-sidebar-foreground", rail ? "w-(--w-rail) items-center" : "w-(--w-nav)")}
+    >
+      <Link href="/" aria-label="Overview" className={cn("flex h-14 shrink-0 items-center gap-2.5", rail ? "justify-center" : "px-4")}>
         <Mark className="size-5.5" />
-        <span className="truncate font-semibold text-[15px]">Factory</span>
+        {!rail && <span className="truncate font-semibold text-[15px]">Factory</span>}
       </Link>
 
-      <nav aria-label="Areas" className="flex min-h-0 flex-1 flex-col gap-4.5 overflow-y-auto px-2 py-1">
+      <nav aria-label="Areas" className={cn("flex min-h-0 flex-1 flex-col overflow-y-auto py-1", rail ? "items-center gap-3 px-1.5" : "gap-4.5 px-2")}>
         {primaryNav(admin).map((g) => (
-          <div key={g.label} className="flex flex-col gap-px">
-            <h2 className="label px-3.5 py-1.5">{g.label}</h2>
-            {g.areas.map((a) => {
-              const Icon = areaIcons[a.id]
-              const on = open === a.id
-              const count = counts[a.id]
-              return (
-                <Link
-                  key={a.id}
-                  href={a.href}
-                  aria-current={on ? "page" : undefined}
-                  className={cn(
-                    "flex h-8.5 items-center gap-2.5 rounded-full px-3.5 transition-colors duration-(--duration-quick) hover:bg-sidebar-accent",
-                    on && "bg-sidebar-accent font-semibold",
-                  )}
-                >
-                  <Icon className="size-4 shrink-0" />
-                  <span className="min-w-0 flex-1 truncate">{a.title}</span>
-                  {count !== undefined && <span className="font-normal text-[12.5px] text-dim tnum">{count}</span>}
-                </Link>
-              )
-            })}
+          <div key={g.label} role="group" aria-label={g.label} className="flex flex-col gap-px">
+            {!rail && <h2 className="label px-3.5 py-1.5">{g.label}</h2>}
+            {g.areas.map((a) => (
+              <AreaLink key={a.id} href={a.href} title={a.title} Icon={areaIcons[a.id]} on={open === a.id} count={counts[a.id]} rail={rail} />
+            ))}
           </div>
         ))}
       </nav>
 
-      <div className="flex shrink-0 px-2.5 py-3">
-        <UserMenu />
+      <div className={cn("flex shrink-0 gap-1 py-3", rail ? "flex-col items-center px-1.5" : "items-center px-2.5")}>
+        {rail && toggle}
+        <UserMenu rail={rail} />
+        {!rail && toggle}
       </div>
     </aside>
   )

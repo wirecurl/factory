@@ -86,7 +86,8 @@
   --row-h-table: 2.5rem;     /* 40px table rows       */
   --row-h-compact: 1.875rem; /* 30px sidebar rows     */
   --w-nav: 200px;            /* primary navigation; 216px in wide windows; dragged wider per person */
-  --w-nav2: 312px;           /* second navigation; 340px in wide windows; dragged wider per person */
+  --w-nav2: 312px;           /* second navigation; 340px in wide windows; dragged from 240 to 560px per person */
+  --w-rail: 52px;            /* primary navigation collapsed to its icons */
   --content-w: 45rem;        /* 720px reading column  */
   --gutter: 2rem;            /* 32px  */
 
