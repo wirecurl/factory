@@ -221,7 +221,7 @@ function AddPictures({ disabled, variant }: { disabled?: boolean; variant: "home
       type="button"
       variant={variant === "home" ? "secondary" : "ghost"}
       size={variant === "home" ? "icon-lg" : "icon"}
-      className="shrink-0"
+      className={cn("shrink-0", variant === "home" && "rounded-full")}
       aria-label="Add images"
       title="Add images, or paste or drop them"
       disabled={disabled}
@@ -296,7 +296,7 @@ function CommandMenu({
                 e.preventDefault()
                 onChoose(c)
               }}
-              className={cn("flex cursor-pointer flex-col gap-0.5 rounded-md px-3 py-2", on && "bg-accent text-accent-foreground")}
+              className={cn("flex cursor-pointer flex-col gap-0.5 rounded-[10px] px-3 py-2", on && "bg-accent text-accent-foreground")}
             >
               <span className="flex min-w-0 items-baseline gap-2">
                 <span className="mono shrink-0 whitespace-nowrap font-medium text-sm">/{c.name}</span>
@@ -309,7 +309,7 @@ function CommandMenu({
           )
         })}
       </div>
-      <div className="hidden shrink-0 items-center gap-4 border-t px-4 py-2 text-muted-foreground text-xs sm:flex">
+      <div className="hidden shrink-0 items-center gap-4 border-t px-4.5 py-2 text-muted-foreground text-xs sm:flex">
         <span className="inline-flex items-center gap-1.5">
           <Kbd>↑</Kbd>
           <Kbd>↓</Kbd>

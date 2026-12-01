@@ -69,6 +69,8 @@ These come from explicit decisions; do not deviate without asking.
 - **Boxes.** Content is grouped in borderless boxes (`--surface-box`, radius 18 px) on the content ground.
 - **Surface order.** Content is darkest, second navigation one step lighter, primary navigation lightest. In the light theme the same order runs from grey to near-white.
 - **Round elements, flush layout.** Buttons and chips are pills, boxes have large radii, but the columns touch the window edges. No floating rounded containers.
+- **Padding of pills.** Text sits 14 px from a pill's edge (16 px in large pills, 12 px in small ones); an icon at either end sits 4 px closer, so the chevron of a picker or the icon of a chip does not look indented. A plain icon button beside pills is round as well.
+- **Padding of menus, selects and lists in popovers.** The surface has 16 px corners and 6 px padding; rows have 10 px corners, so the corners run parallel. Text, check marks and chevrons sit 12 px inside a row, 18 px from the surface's edge; group labels and footers line up with that text. Separators run the full width.
 - **Selected items** get `--surface-hover` as fill and weight 600. Never an inverted fill, never a coloured edge.
 - **Attention** ("Needs you") is shown by the inverted label, weight 600 and position at the top of the list. Never a coloured stripe, never a round counter badge. Counts are plain numbers.
 - **Forms save from a save bar.** A page whose settings are saved together has no save button in its header. Once something changes, a raised bar rises at the bottom centre of the content and stays there while scrolling: "Unsaved changes", Discard, "Save changes" with ⌘S. Closing the browser tab with changes asks first.

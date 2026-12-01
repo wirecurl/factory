@@ -79,10 +79,10 @@ function Requests({ runs }: { runs: Run[] }) {
           <span aria-hidden className="absolute top-1 right-1 size-2 rounded-full bg-foreground shadow-[0_0_0_2px_var(--background)]" />
         </IconButton>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-80 gap-1 p-2">
-        <span className="label px-2.5 py-1.5">Needs you</span>
+      <PopoverContent align="end" className="w-80 gap-0 p-1.5">
+        <span className="label px-3 pt-2 pb-1">Needs you</span>
         {runs.map((r) => (
-          <Link key={r.id} href={`/runs/${r.id}`} onClick={() => setOpen(false)} className="flex items-start gap-2.5 rounded-[14px] px-2.5 py-1.75 hover:bg-accent">
+          <Link key={r.id} href={`/runs/${r.id}`} onClick={() => setOpen(false)} className="flex items-start gap-2.5 rounded-[10px] px-3 py-1.75 hover:bg-accent">
             <StateMark state={viewState(r)} className="text-foreground" />
             <span className="min-w-0 flex-1 truncate font-semibold">{runTitle(r)}</span>
             <span className="shrink-0 text-dim text-xs leading-5 tnum">{since(r.updated)}</span>

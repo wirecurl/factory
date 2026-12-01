@@ -108,7 +108,7 @@ export function RepoPicker({ value, onChange, disabled }: { value: RepoChoice; o
           </CommandList>
         </Command>
         {value.repo && (
-          <label className="flex items-center gap-2 border-t px-3 py-2.5">
+          <label className="flex items-center gap-2 border-t px-4.5 py-2.5">
             <GitBranchIcon weight="bold" className="size-4 shrink-0 text-muted-foreground" />
             <span className="shrink-0 text-sm">Start from</span>
             <Input
@@ -120,7 +120,7 @@ export function RepoPicker({ value, onChange, disabled }: { value: RepoChoice; o
           </label>
         )}
         {git && !connected && (
-          <p className="border-t px-3 py-2.5 text-muted-foreground text-xs">
+          <p className="border-t px-4.5 py-2.5 text-muted-foreground text-xs">
             Without a GitHub token, runs clone public repositories only and cannot push.{" "}
             <Link href="/settings/git" className="underline underline-offset-2" onClick={() => setOpen(false)}>Connect GitHub</Link>
           </p>

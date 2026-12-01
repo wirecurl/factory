@@ -3,7 +3,9 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 import { Slot } from "radix-ui"
 
-// Buttons are pills and icon buttons have 10px corners. Default is ink,
+// Buttons are pills and icon buttons have 10px corners. An icon at either
+// end of a pill sits 4px closer to the edge than text would: icons carry
+// their own room, and the pill looks even. Default is ink,
 // secondary is soft, ghost is muted text. There is no colored destructive
 // button; destructive actions are outlined in ink and confirmed in a dialog.
 const buttonVariants = cva(
@@ -19,10 +21,10 @@ const buttonVariants = cva(
         link: "text-foreground underline-offset-4 hover:underline",
       },
       size: {
-        default: "h-8 px-3.5 text-sm",
-        xs: "h-6 gap-1 px-2.5 text-xs [&_svg:not([class*='size-'])]:size-3",
-        sm: "h-7 gap-1 px-3 text-sm [&_svg:not([class*='size-'])]:size-3.5",
-        lg: "h-9 px-4 text-base",
+        default: "h-8 px-3.5 text-sm has-[>svg:first-child]:pl-2.5 has-[>svg:last-child]:pr-2.5",
+        xs: "h-6 gap-1 px-2.5 text-xs has-[>svg:first-child]:pl-2 has-[>svg:last-child]:pr-2 [&_svg:not([class*='size-'])]:size-3",
+        sm: "h-7 gap-1 px-3 text-sm has-[>svg:first-child]:pl-2.25 has-[>svg:last-child]:pr-2.25 [&_svg:not([class*='size-'])]:size-3.5",
+        lg: "h-9 px-4 text-base has-[>svg:first-child]:pl-3 has-[>svg:last-child]:pr-3",
         icon: "size-8 rounded-[10px]",
         "icon-xs": "size-6 rounded-lg [&_svg:not([class*='size-'])]:size-3",
         "icon-sm": "size-7 rounded-[9px] [&_svg:not([class*='size-'])]:size-3.5",

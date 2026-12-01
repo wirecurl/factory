@@ -6,7 +6,7 @@ import { Slot } from "radix-ui"
 // Count and severity pills. signal marks what needs the user; severity is
 // told by weight: nit faint outline, concern outline in ink, blocker filled.
 const badgeVariants = cva(
-  "group/badge inline-flex h-5.5 w-fit shrink-0 items-center justify-center gap-1.5 overflow-hidden rounded-full px-2.5 text-xs leading-none font-semibold whitespace-nowrap tnum [&>svg]:pointer-events-none [&>svg]:size-3!",
+  "group/badge inline-flex h-5.5 w-fit shrink-0 items-center justify-center gap-1.5 overflow-hidden rounded-full px-2.5 text-xs has-[>svg:first-child]:pl-2 has-[>svg:last-child]:pr-2 leading-none font-semibold whitespace-nowrap tnum [&>svg]:pointer-events-none [&>svg]:size-3!",
   {
     variants: {
       variant: {
