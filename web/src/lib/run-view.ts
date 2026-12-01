@@ -338,7 +338,7 @@ function step(prev: RunView, e: FactoryEvent): RunView {
       break
     }
     case "compose.started":
-      notice(`Started the Compose services of ${d.file}${d.seconds ? ` in ${d.seconds} s` : ""}`, "info", "server")
+      notice(`Started the Compose services of ${d.file}${d.seconds ? ` in ${d.seconds} s` : ""}${d.envFrom ? `, with .env from ${d.envFrom}` : ""}`, "info", "server")
       break
     case "compose.failed": {
       const last = String(d.output ?? "").trim().split("\n").slice(-1)[0]

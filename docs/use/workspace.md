@@ -40,6 +40,6 @@ Without it, the preview of a sleeping sandbox says so. When the interface has it
 
 ### Compose services
 
-On hosts with [Docker in sandboxes](../operate/install.md#docker-in-sandboxes), the sandbox starts the repository's Compose file each time it starts, before servers come back for the preview, and the run shows a line when they are up or did not start. Their published ports, such as Mailpit's web interface, appear in the preview like any other; they come back with Compose after sleep, not as servers of their own.
+On hosts with [Docker in sandboxes](../operate/install.md#docker-in-sandboxes), the sandbox starts the repository's Compose file each time it starts, before servers come back for the preview, and the run shows a line when they are up or did not start. If the repository has no `.env` but a template such as `.env.example`, and Git ignores `.env`, the sandbox copies the template first, as setup notes ask developers to. Their published ports, such as Mailpit's web interface, appear in the preview like any other; they come back with Compose after sleep, not as servers of their own.
 
 How previews are published is described in [Previews](../operate/previews.md).

@@ -38,8 +38,12 @@ var DefaultAllow = []string{
 	// Browsers for Playwright, which interface checks use.
 	"cdn.playwright.dev", "playwright.azureedge.net", "playwright.download.prss.microsoft.com",
 	// Container images, for the Compose services of sandboxes with Docker
-	// inside: Docker Hub and GitHub's registry.
-	"registry-1.docker.io", "auth.docker.io", "production.cloudflare.docker.com", "ghcr.io",
+	// inside: Docker Hub, whose registry sends the layers from CDNs, and
+	// GitHub's registry, whose layers come from *.githubusercontent.com.
+	"registry-1.docker.io", "auth.docker.io",
+	"production.cloudfront.docker.com", "production.cloudflare.docker.com",
+	"docker-images-prod.6aa30f8b08e16409b46e0173d6de2f56.r2.cloudflarestorage.com",
+	"ghcr.io",
 }
 
 // Validate checks the patterns.

@@ -233,6 +233,9 @@ type Service struct {
 // compose.started and compose.failed.
 type Compose struct {
 	File string `json:"file"`
+	// EnvFrom is the template the runner copied to the missing .env
+	// before the start, such as ".env.example".
+	EnvFrom string `json:"envFrom,omitempty"`
 	// Seconds the start took, in compose.started.
 	Seconds int `json:"seconds,omitempty"`
 	// Output, in compose.failed: the end of what Compose printed.

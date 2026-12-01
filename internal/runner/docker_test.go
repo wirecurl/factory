@@ -3,6 +3,7 @@ package runner
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -130,4 +131,43 @@ func TestServicesWaitForCompose(t *testing.T) {
 	}
 	close(after)
 	rec.waitFor(t, event.ServiceExited)
+}
+
+func TestSeedEnvCopiesTheTemplateGitIgnores(t *testing.T) {
+	dir := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("init", "-q")
+	must(t, os.WriteFile(filepath.Join(dir, ".env.example"), []byte("DB_USER=app\n"), 0o644))
+
+	// Without the ignore, the copy would be a change of the repository.
+	if got, err := seedEnv(dir); err != nil || got != "" {
+		t.Fatalf("seeded a .env Git does not ignore: %q, %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".env")); !os.IsNotExist(err) {
+		t.Fatal("wrote .env")
+	}
+
+	must(t, os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(".env\n"), 0o644))
+	if got, err := seedEnv(dir); err != nil || got != ".env.example" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, ".env"))
+	must(t, err)
+	if string(b) != "DB_USER=app\n" {
+		t.Fatalf(".env = %q", b)
+	}
+
+	// An existing .env stays as it is.
+	must(t, os.WriteFile(filepath.Join(dir, ".env"), []byte("DB_USER=mine\n"), 0o600))
+	if got, err := seedEnv(dir); err != nil || got != "" {
+		t.Fatalf("got %q, %v", got, err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, ".env")); string(b) != "DB_USER=mine\n" {
+		t.Fatalf(".env overwritten: %q", b)
+	}
 }

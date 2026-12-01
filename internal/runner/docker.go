@@ -204,6 +204,39 @@ func composeFile(dir string) string {
 	return ""
 }
 
+// envTemplates are the names under which repositories ship a template of
+// their .env, in the order they are looked for.
+var envTemplates = []string{".env.example", ".env.sample", ".env.dist", ".env.template"}
+
+// seedEnv does what a repository's setup notes ask of a developer before
+// "docker compose up": copy the template of .env to .env. It does so only
+// when there is no .env and Git ignores it, so the copy never shows up as a
+// change. It returns the template it copied, or "".
+func seedEnv(dir string) (string, error) {
+	env := filepath.Join(dir, ".env")
+	if _, err := os.Lstat(env); !os.IsNotExist(err) {
+		return "", nil
+	}
+	for _, name := range envTemplates {
+		st, err := os.Lstat(filepath.Join(dir, name))
+		if err != nil || !st.Mode().IsRegular() {
+			continue
+		}
+		if exec.Command("git", "-C", dir, "check-ignore", "-q", ".env").Run() != nil {
+			return "", nil
+		}
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			return "", err
+		}
+		if err := os.WriteFile(env, b, 0o600); err != nil {
+			return "", err
+		}
+		return name, nil
+	}
+	return "", nil
+}
+
 // composeTimeout bounds the first start, which pulls or builds images.
 const composeTimeout = 15 * time.Minute
 
@@ -226,6 +259,12 @@ func startCompose(ctx context.Context, em *emitter, dir, file string, logDir str
 		em.emit(event.ComposeFailed, event.Compose{File: file, Output: err.Error()})
 		return
 	}
+	envFrom, err := seedEnv(dir)
+	if err != nil {
+		fmt.Fprintln(logf, "factory: .env:", err)
+	} else if envFrom != "" {
+		fmt.Fprintf(logf, "factory: copied %s to .env\n", envFrom)
+	}
 	ctx, cancel := context.WithTimeout(ctx, composeTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "docker", "compose", "-f", file, "up", "--detach", "--wait")
@@ -237,10 +276,10 @@ func startCompose(ctx context.Context, em *emitter, dir, file string, logDir str
 		return // the sandbox is going to sleep
 	}
 	if err != nil {
-		em.emit(event.ComposeFailed, event.Compose{File: file, Output: tail(logPath, outputTail)})
+		em.emit(event.ComposeFailed, event.Compose{File: file, EnvFrom: envFrom, Output: tail(logPath, outputTail)})
 		return
 	}
-	em.emit(event.ComposeStarted, event.Compose{File: file, Seconds: int(time.Since(began).Seconds())})
+	em.emit(event.ComposeStarted, event.Compose{File: file, EnvFrom: envFrom, Seconds: int(time.Since(began).Seconds())})
 }
 
 // setupDocker runs in a sandbox with Docker inside, still as root, before
