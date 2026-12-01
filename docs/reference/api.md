@@ -57,12 +57,21 @@ POST /api/runs
 Only `prompt` (or `images`) and `owner` are needed.
 
 - `profile`: the profile to start from; default the default worker. `config` goes on top of its options.
-- `credential`: another credential than the profile's.
+- `credential`: another credential than the profile's. Without either, the run gets the default. A subscription is lent only to its owner's runs, also as the default: another person's run then gets their own subscription or one anyone may use, and 403 if there is none.
 - `roles`: per role a profile id, or `""` for none. Roles not named follow their default setting.
 - `host`: a host id or name; default the connected host with the fewest sandboxes.
 - `repo`: a GitHub repository as `owner/name` or its address; the run clones it and works on a branch of its own. `base`: the branch to start from, default the repository's default branch. See [Git and GitHub](../use/git.md).
 - `idleTimeout`: `0s`, a duration, `never` or `default`. `keep`: a duration.
 - `images`: up to 10, PNG, JPEG, GIF or WebP, up to 5 MB each. `data` may also be a `data:` URL.
+
+A caller that may send the same start twice, such as a ticket system after a timeout, sends a header `Idempotency-Key` of its own choosing, up to 200 characters. Keys belong to the person calling:
+
+- The first call starts the run and answers 202, as without a key.
+- A repeat with the same key and the same body answers 200 with that run and the header `Idempotent-Replay: true`, also after the server restarted. Calls that arrive together start one run.
+- The same key with another body answers 422.
+- If the server stopped after it chose the run's id but before the host started it, a repeat starts it then, with the same id on the same host. While that host is away, the answer is 503 with the run's id in `run`.
+
+A key is kept for 30 days, or until its run is removed with `DELETE /api/runs/{id}`; after that it starts a new run. The server reserves the run and its host for the key before it asks the host, and a caller that disconnects does not stop the start.
 
 ### Answering a request
 

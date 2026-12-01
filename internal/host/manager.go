@@ -270,7 +270,7 @@ func (m *Manager) acquire(ctx context.Context, o TurnOptions) (*sandbox, error) 
 				id = NewRunID()
 			}
 			if _, err := m.Store.Load(id); err == nil {
-				return nil, fmt.Errorf("run %s exists already", id)
+				return nil, fmt.Errorf("run %s %w", id, ErrExists)
 			}
 			run = &Run{
 				ID: id, Owner: o.Owner, Image: o.Image, Runtime: o.Runtime, Keep: m.settings().Keep, Source: o.Source, Repo: o.Repo.clone(),
@@ -420,6 +420,9 @@ func (m *Manager) turnLimit() time.Duration { return time.Duration(m.settings().
 
 // ErrNotBusy means the run has no turn in progress.
 var ErrNotBusy = errors.New("the run has no turn in progress")
+
+// ErrExists means a new run was to get an id that a run has already.
+var ErrExists = errors.New("exists already")
 
 // ErrNoRequest means there is no open request with that id.
 var ErrNoRequest = errors.New("no open request with that id")

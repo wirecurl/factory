@@ -49,8 +49,10 @@ func (f *Fleet) hostOf(runID string) (*hostapi.Client, *host.Run, error) {
 	return f.Client(run.Host), run, nil
 }
 
-// pick chooses the host for a new run: the one asked for, or the connected
+// Pick chooses the host for a new run: the one asked for, or the connected
 // host with the fewest awake sandboxes.
+func (f *Fleet) Pick(want string) (string, error) { return f.pick(want) }
+
 func (f *Fleet) pick(want string) (string, error) {
 	views := f.Hosts()
 	if want != "" {
@@ -148,7 +150,9 @@ When the sandbox has Docker ("docker info" answers), Factory starts the reposito
 `, r.Name, r.Branch, base)
 }
 
-// Start begins a new run on a host.
+// Start begins a new run on a host. With req.NewID the caller has chosen
+// its id, to start it again after a crash; the host refuses an id it has
+// with host.ErrExists.
 func (f *Fleet) Start(ctx context.Context, hostID string, req hostapi.TurnRequest) (host.Run, error) {
 	hid, err := f.pick(hostID)
 	if err != nil {
@@ -157,7 +161,10 @@ func (f *Fleet) Start(ctx context.Context, hostID string, req hostapi.TurnReques
 	if req.Credential, req.Env, err = f.lend(req.Credential, ""); err != nil {
 		return host.Run{}, err
 	}
-	id := host.NewRunID()
+	id := req.NewID
+	if id == "" {
+		id = host.NewRunID()
+	}
 	req.NewID = id
 	if req.Repo != nil {
 		req.Repo.Branch = strings.ReplaceAll(req.Repo.Branch, "{run}", id)
