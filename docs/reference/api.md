@@ -128,6 +128,11 @@ All fields are optional. `idleTimeout: "default"` goes back to the host setting.
 | `POST /api/webhooks/{id}/test` | Sends a `ping` and returns the delivery. |
 | `GET /api/images` | The sandbox image on the server, its last build with the log, and each host's copy. |
 | `POST /api/images/build` | Builds the image from the shipped Dockerfile, in the background. |
+| `GET /api/images/repos` | The repositories with an image of their own: each with its setup and the state of its image. |
+| `GET /api/images/repos/{owner}/{name}` | One repository's setup, its image, and the version files (`mise.toml`, `.nvmrc`, `.python-version` and the like) of its default branch, whose versions the image installs. |
+| `PUT /api/images/repos/{owner}/{name}` | `{"packages", "script"}`: Debian packages and a script run as root, on top of the sandbox image. Saves the setup and builds the image in the background; new runs of the repository start from it once it is there. Admins. |
+| `POST /api/images/repos/{owner}/{name}/build` | Builds the repository's image again, for example after its version files changed. Admins. |
+| `DELETE /api/images/repos/{owner}/{name}` | Removes the setup and the image; the repository's runs use the sandbox image again. Admins. |
 | `POST /api/hosts/{id}/image` | Tells a host to check its image now. |
 | `GET /api/domains` | Domains and HTTPS: the settings, the DNS token's metadata, each certificate's state and dates, the public ports, where previews are published, the server's public addresses and warnings. |
 | `PUT /api/domains` | `{"https", "domain", "previewDomain", "previewScheme", "email", "staging", "dnsProvider", "dnsToken"}`. `dnsToken` only when new; it is tried with the provider before it is stored. `dnsProvider: ""` removes the token. |

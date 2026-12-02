@@ -9,12 +9,14 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -83,6 +85,8 @@ type Host struct {
 	// Image reports on the sandbox image; ImageKick checks it now.
 	Image     func() images.Sync
 	ImageKick func()
+	// LoadRepoImage, when set, loads a repository's image from the server.
+	LoadRepoImage func(ctx context.Context, name string) error
 	// Update reports whether the host runs the server's binary.
 	Update func() update.State
 
@@ -214,6 +218,9 @@ type TurnRequest struct {
 	Source *host.Source `json:"source,omitempty"`
 	// Repo, for a new run, is the repository it works in.
 	Repo *host.Repo `json:"repo,omitempty"`
+	// Image, for a new run, is its repository's image, which the run gets
+	// when the host has it; when not, the host loads it for later runs.
+	Image string `json:"image,omitempty"`
 }
 
 func (h *Host) turn(w http.ResponseWriter, r *http.Request) {
@@ -238,6 +245,19 @@ func (h *Host) turn(w http.ResponseWriter, r *http.Request) {
 	o.Prompt, o.Images, o.Config, o.IdleTimeout, o.Keep = req.Prompt, req.Images, req.Config, req.IdleTimeout, req.Keep
 	o.Credential, o.Env, o.Profile, o.Roles, o.Kit = req.Credential, req.Env, req.Profile, req.Roles, req.Kit
 	o.Advisor, o.SetAdvisor, o.Source, o.Repo = req.Advisor, req.AdvisorSet, req.Source, req.Repo
+	if o.NewID != "" && strings.HasPrefix(req.Image, images.RepoPrefix) {
+		if host.ImageExists(r.Context(), req.Image) {
+			o.Image = req.Image
+		} else if h.LoadRepoImage != nil {
+			go func() {
+				ctx, cancel := context.WithTimeout(context.WithoutCancel(h.Ctx), 30*time.Minute)
+				defer cancel()
+				if err := h.LoadRepoImage(ctx, req.Image); err != nil {
+					log.Printf("loading %s: %v", req.Image, err)
+				}
+			}()
+		}
+	}
 	if req.Owner != "" {
 		o.Owner = req.Owner
 	}

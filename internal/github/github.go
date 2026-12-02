@@ -6,6 +6,7 @@ package github
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -200,6 +201,31 @@ func (c *Client) Repo(ctx context.Context, name string) (Repo, error) {
 	return r.repo(), nil
 }
 
+// File returns a file of a repository's default branch, and false when
+// there is none.
+func (c *Client) File(ctx context.Context, repo, path string) ([]byte, bool, error) {
+	var f struct {
+		Type     string `json:"type"`
+		Content  string `json:"content"`
+		Encoding string `json:"encoding"`
+	}
+	if _, err := c.do(ctx, "GET", "/repos/"+repo+"/contents/"+path, nil, &f); err != nil {
+		var ge *Error
+		if errors.As(err, &ge) && ge.Status == http.StatusNotFound {
+			return nil, false, nil
+		}
+		return nil, false, err
+	}
+	if f.Type != "file" || f.Encoding != "base64" {
+		return nil, false, nil
+	}
+	b, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(f.Content, "\n", ""))
+	if err != nil {
+		return nil, false, fmt.Errorf("GitHub's answer for %s cannot be read: %w", path, err)
+	}
+	return b, true, nil
+}
+
 // Pull is a pull request.
 type Pull struct {
 	Number int    `json:"number"`
@@ -267,3 +293,4 @@ func (c *Client) GetPull(ctx context.Context, repo string, number int) (Pull, er
 	}
 	return out.pull(), nil
 }
+

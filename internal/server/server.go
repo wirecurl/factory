@@ -89,6 +89,8 @@ type Server struct {
 	Auth *auth.Passkeys
 	// Images builds the sandbox image and hands it out to hosts.
 	Images *images.Server
+	// Repos builds repositories' images.
+	Repos *images.Repos
 	// Hooks tells other systems about runs.
 	Hooks *hooks.Store
 	// Updates follows Factory's releases and updates the server; nil
@@ -135,6 +137,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PATCH /api/runs/{id}", s.updateRun)
 	mux.HandleFunc("POST /api/runs/{id}/reach", s.decideReach)
 	mux.HandleFunc("GET /api/runs/{id}/logs", s.runLogs)
+	mux.HandleFunc("GET /api/images/repos", s.listSetups)
+	mux.HandleFunc("GET /api/images/repos/{owner}/{name}", s.getSetup)
+	mux.HandleFunc("PUT /api/images/repos/{owner}/{name}", s.putSetup)
+	mux.HandleFunc("POST /api/images/repos/{owner}/{name}/build", s.buildSetup)
+	mux.HandleFunc("DELETE /api/images/repos/{owner}/{name}", s.deleteSetup)
 	mux.HandleFunc("DELETE /api/runs/{id}", s.deleteRun)
 	mux.HandleFunc("POST /api/runs/{id}/sandbox", s.wakeSandbox)
 	mux.HandleFunc("DELETE /api/runs/{id}/sandbox", s.stopSandbox)
@@ -318,6 +325,7 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		req.Image = s.repoImage(r.Context(), req.Repo.Name)
 	}
 	if id == "" && s.Profiles != nil {
 		p, err := s.Profiles.Pick(body.Profile, profile.Worker)

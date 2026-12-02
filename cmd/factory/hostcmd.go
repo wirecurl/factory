@@ -86,7 +86,8 @@ func newHost(ctx context.Context, store host.Store, d host.TurnOptions, name str
 	}
 	h := &localHost{}
 	h.Host = &hostapi.Host{Defaults: d, Name: name, Version: version(), Ctx: ctx,
-		GC: host.GCOptions{Grace: 2 * time.Minute, DockerRoot: "/var/lib/docker", HostID: hostID, ClaimUnlabeled: claim}}
+		GC: host.GCOptions{Grace: 2 * time.Minute, DockerRoot: "/var/lib/docker", HostID: hostID, ClaimUnlabeled: claim,
+			RepoImages: hostID != "local"}}
 	store.Changed = h.Host.Changed
 	h.Store = store
 	h.Manager = &host.Manager{Store: store, Settings: store.LoadSettings, HostID: hostID}
@@ -122,6 +123,7 @@ func (h *localHost) dial(ctx context.Context, id *link.Identity, u *update.Updat
 	// The sandbox image comes from the server, over the same connection.
 	y := &images.Syncer{Name: h.Defaults.Image, Fetch: h.dialer.Egress()}
 	h.Host.Image, h.Host.ImageKick, h.Manager.ImageProblem = y.State, y.Kick, y.Problem
+	h.Host.LoadRepoImage = y.LoadRepo
 	go y.Run(ctx, 10*time.Minute)
 	// So is the server's binary, for hosts on machines of their own.
 	if u != nil {

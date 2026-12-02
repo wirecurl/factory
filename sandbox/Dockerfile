@@ -56,10 +56,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends libpangoft2-1.0
     && echo "${uv_sum}  /tmp/uv.tar.gz" | sha256sum -c - \
     && tar -xzf /tmp/uv.tar.gz -C /usr/local/bin --strip-components=1 \
     && rm /tmp/uv.tar.gz
-# Tools mise installs are found by every shell through its shims; the
-# repository's mise.toml is trusted, as the run works in it anyway.
-ENV PATH=/home/node/.local/share/mise/shims:/home/node/.local/bin:$PATH \
+# Tools mise installs are found by every shell through its shims: those
+# a run installs in its home, and those a repository's image has in
+# /usr/local/share/mise. The repository's mise.toml is trusted, as the run
+# works in it anyway, and .nvmrc and .python-version count as well.
+ENV PATH=/home/node/.local/share/mise/shims:/usr/local/share/mise/shims:/home/node/.local/bin:$PATH \
     MISE_TRUSTED_CONFIG_PATHS=/work \
+    MISE_IDIOMATIC_VERSION_FILE_ENABLE_TOOLS=node,python \
     MISE_YES=1
 RUN mkdir -p /work && chown node:node /work
 USER node

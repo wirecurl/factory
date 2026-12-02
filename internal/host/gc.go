@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -33,6 +34,10 @@ type GCOptions struct {
 	// before hosts had ids.
 	HostID         string
 	ClaimUnlabeled bool
+	// RepoImages lets cleanup remove repositories' images no run on this
+	// host uses; they come from the server again when a run needs one. It
+	// is off on the server's own machine, which builds them.
+	RepoImages bool
 }
 
 func (o GCOptions) mine(labels map[string]string) bool {
@@ -49,6 +54,7 @@ func (o GCOptions) mine(labels map[string]string) bool {
 //  3. Runs: expire those whose retention ended, removing their volumes.
 //  4. Volumes: remove those without a run record.
 //  5. Disk pressure: expire idle runs early, oldest first.
+//  6. Images of repositories no run uses, with RepoImages.
 func GC(ctx context.Context, s Store, o GCOptions) ([]Action, error) {
 	var actions []Action
 	now := time.Now().UTC()
@@ -180,6 +186,28 @@ func GC(ctx context.Context, s Store, o GCOptions) ([]Action, error) {
 			if o.DryRun {
 				break // free space does not change in a dry run; report the first candidate only
 			}
+		}
+	}
+
+	if o.RepoImages {
+		used := map[string]bool{}
+		for _, r := range runs {
+			if r.State != StateExpired {
+				used[r.Image] = true
+			}
+		}
+		names, err := docker(ctx, "image", "ls", "--filter", "label=factory.repo", "--format", "{{.Repository}}")
+		if err != nil {
+			return actions, err
+		}
+		for _, name := range strings.Fields(names) {
+			if used[name] || name == "<none>" {
+				continue
+			}
+			act(Action{Kind: "image", Name: name, Do: "remove", Reason: "no run on this host uses it"}, func() error {
+				_, err := docker(ctx, "image", "rm", name)
+				return err
+			})
 		}
 	}
 	return actions, nil

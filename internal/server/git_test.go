@@ -33,6 +33,9 @@ func fakeGitHub(t *testing.T) *httptest.Server {
 				{"full_name":"else/read","permissions":{"push":false}}]`)
 		case "/repos/octo/shop":
 			io.WriteString(w, `{"full_name":"octo/shop","default_branch":"trunk","permissions":{"push":true}}`)
+		case "/repos/octo/shop/contents/mise.toml":
+			// "[tools]\nnode = \"22\"\n[hooks]\nx = \"y\"\n", as GitHub sends it.
+			io.WriteString(w, `{"type":"file","encoding":"base64","content":"W3Rvb2xzXQpub2RlID0gIjIyIgpbaG9va3NdCnggPSAi\neSIK\n"}`)
 		case "/repos/octo/shop/pulls":
 			if r.Method == "GET" {
 				if r.URL.Query().Get("head") != "octo:factory/r1" {

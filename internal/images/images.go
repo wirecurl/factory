@@ -18,6 +18,7 @@ import (
 	"io"
 	"net/http"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -69,6 +70,9 @@ func Label(ctx context.Context, name, key string) string {
 type Server struct {
 	Name       string
 	Dockerfile []byte
+	// AfterBuild, when set, is called after a build that worked: the
+	// repositories' images are built on the old image until built again.
+	AfterBuild func()
 
 	mu       sync.Mutex
 	building bool
@@ -179,27 +183,48 @@ func (s *Server) build() {
 	s.building, s.finished = false, &now
 	if err != nil {
 		s.err = "the build failed: " + err.Error()
+	} else if s.AfterBuild != nil {
+		go s.AfterBuild()
 	}
 }
 
+// RepoPath is where hosts fetch a repository's image, by its name.
+const RepoPath = Path + "/repo/"
+
+var repoName = regexp.MustCompile(`^` + RepoPrefix + `[a-z0-9-]+$`)
+
 // ServeHTTP answers hosts: Path+"/id" says which image is current, Path
-// streams it as a gzipped docker save.
+// streams it as a gzipped docker save; RepoPath+name and its "/id" do the
+// same for a repository's image.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	img, err := Inspect(r.Context(), s.Name)
+	name, path := s.Name, r.URL.Path
+	if rest, ok := strings.CutPrefix(path, RepoPath); ok {
+		name, _ = strings.CutSuffix(rest, "/id")
+		if !repoName.MatchString(name) {
+			http.NotFound(w, r)
+			return
+		}
+		path = strings.Replace(path, RepoPath+name, Path, 1)
+	}
+	img, err := Inspect(r.Context(), name)
 	if err != nil {
+		if name != s.Name {
+			http.Error(w, "the server has no image "+name, http.StatusNotFound)
+			return
+		}
 		http.Error(w, "the server has no sandbox image yet: build it in Settings, Sandbox image", http.StatusNotFound)
 		return
 	}
-	if r.URL.Path == Path+"/id" {
+	if path == Path+"/id" {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(img)
 		return
 	}
-	if r.URL.Path != Path {
+	if path != Path {
 		http.NotFound(w, r)
 		return
 	}
-	cmd := exec.CommandContext(r.Context(), "docker", "save", s.Name)
+	cmd := exec.CommandContext(r.Context(), "docker", "save", name)
 	out, err := cmd.StdoutPipe()
 	if err == nil {
 		err = cmd.Start()
@@ -234,6 +259,7 @@ type Syncer struct {
 	Fetch http.RoundTripper // the host's egress connection
 
 	run   sync.Mutex // one sync at a time
+	loads sync.Mutex // one load of a repository's image at a time
 	mu    sync.Mutex
 	state Sync
 	kick  chan struct{}
@@ -314,19 +340,9 @@ func (y *Syncer) Once(ctx context.Context) error {
 	y.set(func(s *Sync) {
 		*s = Sync{ID: local.ID, Want: want.ID, State: "loading", Size: want.Size, Checked: &now}
 	})
-	res, err = y.get(ctx, Path)
-	if err == nil {
-		defer res.Body.Close()
-		var gz *gzip.Reader
-		if gz, err = gzip.NewReader(counter{res.Body, y}); err == nil {
-			cmd := exec.CommandContext(ctx, "docker", "load", "-q")
-			cmd.Stdin = gz
-			var out bytes.Buffer
-			cmd.Stdout, cmd.Stderr = &out, &out
-			if err = cmd.Run(); err != nil {
-				err = fmt.Errorf("docker load: %v: %s", err, strings.TrimSpace(out.String()))
-			}
-		}
+	if res, err = y.get(ctx, Path); err == nil {
+		err = dockerLoad(ctx, counter{res.Body, y})
+		res.Body.Close()
 	}
 	local, _ = Inspect(ctx, y.Name)
 	if err == nil && local.ID != want.ID {
@@ -337,6 +353,53 @@ func (y *Syncer) Once(ctx context.Context) error {
 		return err
 	}
 	y.set(func(s *Sync) { s.ID, s.State, s.Error = local.ID, "ok", "" })
+	return nil
+}
+
+// dockerLoad loads a gzipped docker save into the local Docker.
+func dockerLoad(ctx context.Context, r io.Reader) error {
+	gz, err := gzip.NewReader(r)
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, "docker", "load", "-q")
+	cmd.Stdin = gz
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("docker load: %v: %s", err, strings.TrimSpace(out.String()))
+	}
+	return nil
+}
+
+// LoadRepo loads a repository's image from the server unless the host has
+// the server's already. Only one load runs at a time.
+func (y *Syncer) LoadRepo(ctx context.Context, name string) error {
+	if !repoName.MatchString(name) {
+		return fmt.Errorf("%q is not a repository's image", name)
+	}
+	y.loads.Lock()
+	defer y.loads.Unlock()
+	res, err := y.get(ctx, RepoPath+name+"/id")
+	if err != nil {
+		return err
+	}
+	var want Image
+	_ = json.NewDecoder(res.Body).Decode(&want)
+	res.Body.Close()
+	if local, _ := Inspect(ctx, name); local.ID != "" && local.ID == want.ID {
+		return nil
+	}
+	if res, err = y.get(ctx, RepoPath+name); err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if err := dockerLoad(ctx, res.Body); err != nil {
+		return err
+	}
+	if local, _ := Inspect(ctx, name); local.ID != want.ID {
+		return errors.New("the loaded image is not the server's")
+	}
 	return nil
 }
 

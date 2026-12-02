@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"factory/internal/egress"
+	"factory/internal/images"
 	"factory/internal/repo"
 )
 
@@ -36,6 +37,9 @@ type Config struct {
 	Git GitConfig `json:"git"`
 	// Updates is how the server follows Factory's releases.
 	Updates UpdatesConfig `json:"updates"`
+	// Setups are what repositories' images add to the sandbox image, by
+	// repository (owner/name, in lower case).
+	Setups map[string]images.Setup `json:"setups,omitempty"`
 }
 
 // UpdatesConfig is how the server follows Factory's releases.
@@ -140,6 +144,11 @@ func (c Config) validate() error {
 	}
 	if (c.Git.AuthorName == "") != (c.Git.AuthorEmail == "") {
 		return errors.New("commit author: give both a name and an address, or neither")
+	}
+	for repo, s := range c.Setups {
+		if err := s.Validate(); err != nil {
+			return fmt.Errorf("setup of %s: %w", repo, err)
+		}
 	}
 	return c.Egress.Validate()
 }

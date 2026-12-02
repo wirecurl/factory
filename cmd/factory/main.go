@@ -30,6 +30,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -450,7 +451,14 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 	}
 	// Hosts fetch the sandbox image on their egress connection; requests
 	// from sandboxes carry their run and go to the exit.
-	imgs := &images.Server{Name: d.Image, Dockerfile: sandbox.Dockerfile}
+	// Repositories' images are built on the sandbox image, so they are built
+	// again after it; the server that knows them comes below.
+	var srvRef atomic.Pointer[server.Server]
+	imgs := &images.Server{Name: d.Image, Dockerfile: sandbox.Dockerfile, AfterBuild: func() {
+		if s := srvRef.Load(); s != nil {
+			s.RebuildRepos()
+		}
+	}}
 	// A new server builds its sandbox image by itself, so the first run
 	// does not wait for someone to find the button; an upgraded one builds
 	// it again when the shipped Dockerfile changed. Until the build is
@@ -587,7 +595,9 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 		go rel.Run(ctx)
 	}
 	srv := &server.Server{Fleet: fl, Store: central, Ctx: ctx, Config: cfg, Info: info, Vault: vlt, Egress: exit, Profiles: profiles, Library: lib,
-		Meter: ledger, Web: web, Auth: &auth.Passkeys{Store: people}, Images: imgs, Hooks: hks, Updates: rel}
+		Meter: ledger, Web: web, Auth: &auth.Passkeys{Store: people}, Images: imgs, Hooks: hks, Updates: rel,
+		Repos: &images.Repos{Base: d.Image}}
+	srvRef.Store(srv)
 	go srv.RunGCLoop(*gcEvery)
 	site = srv.Handler()
 	httpSrv := &http.Server{Addr: *addr, Handler: site}
