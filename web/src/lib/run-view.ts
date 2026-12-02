@@ -79,6 +79,25 @@ export type Item =
 
 export type Routine = "sleep" | "wake" | "server"
 
+// AsideThread is what people asked about lines of the code on the side,
+// and the answers of the session that only reads. id is the first
+// question's, the thread's.
+export interface AsideThread {
+  id: string
+  path: string
+  from: number
+  to: number
+  side: "new" | "old"
+  lang?: string
+  snippet?: string
+  time: string
+  turns: { id: string; text: string; by?: string; time: string; answer?: string; failed?: string }[]
+}
+
+export function asideWaiting(t: AsideThread): boolean {
+  return t.turns.some((x) => x.answer === undefined && x.failed === undefined)
+}
+
 export interface RunView {
   items: Item[]
   lastSeq: number
@@ -103,6 +122,7 @@ export interface RunView {
   // the last turn failed because the credential's limit was reached; the
   // text of the message it was asked
   limitHit?: { message: string; prompt: string }
+  asides: AsideThread[]
 }
 
 export const emptyView: RunView = {
@@ -118,6 +138,7 @@ export const emptyView: RunView = {
   completedTurns: 0,
   turnStarts: {},
   gitChanges: 0,
+  asides: [],
 }
 
 function replaceAt<T>(list: T[], i: number, item: T): T[] {
@@ -198,6 +219,12 @@ function step(prev: RunView, e: FactoryEvent): RunView {
       v.openRequests = []
       v.turnStarts = {}
       v.items = settle(v.items)
+      // Questions still open are not answered any more.
+      if (v.asides.some(asideWaiting)) {
+        v.asides = v.asides.map((t) =>
+          asideWaiting(t) ? { ...t, turns: t.turns.map((x) => (x.answer === undefined && x.failed === undefined ? { ...x, failed: "The sandbox went to sleep before it answered." } : x)) } : t,
+        )
+      }
       notice(d.reason ? `Went to sleep: ${d.reason}` : "Went to sleep", "info", "sleep")
       break
     case "session.started":
@@ -212,6 +239,10 @@ function step(prev: RunView, e: FactoryEvent): RunView {
     case "user.message":
       if (d.compact) {
         notice("Compacting the agent's context before the sandbox sleeps, while its cache is still warm")
+        break
+      }
+      if (d.handover) {
+        notice("The agent writes a handover for a fresh session")
         break
       }
       push({
@@ -320,12 +351,45 @@ function step(prev: RunView, e: FactoryEvent): RunView {
     case "preview.ports":
       v.ports = d.ports ?? []
       break
+    case "aside.asked": {
+      const turn = { id: d.id, text: d.text ?? "", by: d.by, time: e.time }
+      const i = v.asides.findIndex((t) => t.id === d.thread)
+      if (i >= 0) {
+        v.asides = replaceAt(v.asides, i, { ...v.asides[i], turns: [...v.asides[i].turns, turn] })
+      } else {
+        v.asides = [...v.asides, { id: d.thread ?? d.id, path: d.path, from: d.from, to: d.to, side: d.side === "old" ? "old" : "new", lang: d.lang, snippet: d.snippet, time: e.time, turns: [turn] }]
+        const lines = d.from === d.to ? `${d.from}` : `${d.from}-${d.to}`
+        notice(`${d.by ?? "Someone"} asked about ${d.path}:${lines} on the side; the answer is with the lines`)
+      }
+      break
+    }
+    case "aside.answered":
+    case "aside.failed": {
+      const i = v.asides.findIndex((t) => t.id === d.thread)
+      if (i < 0) break
+      const done = e.type === "aside.answered" ? { answer: d.text ?? "" } : { failed: d.message || "It could not be answered." }
+      v.asides = replaceAt(v.asides, i, { ...v.asides[i], turns: v.asides[i].turns.map((x) => (x.id === d.id ? { ...x, ...done } : x)) })
+      break
+    }
     case "context.compacted": {
       const k = (n?: number) => (n ? `${Math.round(n / 1000)}k` : "?")
       notice(d.failed ? `Compacting the context failed: ${d.failed}` : `Compacted the context from ${k(d.before)} to ${k(d.after)} tokens`, d.failed ? "warn" : "info")
       break
     }
     case "context.handed_over":
+      if (d.failed) {
+        notice(`Handing the ${d.role ?? "agent"}'s work over failed: ${d.failed}`, "warn")
+        break
+      }
+      if (d.role === "worker") {
+        if (v.usage) v.usage = { ...v.usage, used: 0 }
+        notice(
+          `The agent goes on in a fresh session${d.by ? `, as ${d.by} asked` : `: ${d.reason ?? "its context filled up"}`}. ` +
+            (d.noNote ? "Its briefing is what Factory knows of the run" : "Its briefing is the handover and what Factory knows of the run") +
+            "; it goes with the next message.",
+        )
+        break
+      }
       notice(`The ${d.role ?? "agent"} starts a fresh session with a briefing: ${d.reason ?? "its context filled up"}`)
       break
     case "credential.changed":

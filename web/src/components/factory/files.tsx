@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
-import { ChevronDownIcon, ChevronUpIcon, CopyIcon, InfoIcon, MessageSquareIcon, PinIcon, TextQuoteIcon, XIcon } from "lucide-react"
+import { ChevronDownIcon, ChevronUpIcon, CopyIcon, InfoIcon, LoaderCircleIcon, MessageCircleQuestionIcon, MessageSquareIcon, PinIcon, TextQuoteIcon, XIcon } from "lucide-react"
 import type { BundledLanguage, ThemedToken } from "shiki"
 import { toast } from "sonner"
 
@@ -12,11 +12,12 @@ import { Textarea } from "@/components/ui/textarea"
 import { api, type FileContent, type FileStat, type TreeEntry } from "@/lib/api"
 import { parsePatch, patchKey, statusWord, type DiffLine } from "@/lib/patch"
 import { lineLabel, resolveImport, type Note } from "@/lib/refs"
+import { asideWaiting, type AsideThread } from "@/lib/run-view"
 import { cn } from "@/lib/utils"
 
 import { Empty, Facts, IconButton, Segmented } from "./bits"
 import { FileCount } from "./changes"
-import { useLinks } from "./code-links"
+import { AgentText, useLinks } from "./code-links"
 import { bytes, languageOf, splitPath } from "./format"
 
 // useTree loads the run's work tree, again after every turn. It works
@@ -111,6 +112,9 @@ function cut(tokens: ThemedToken[], at: number): [ThemedToken[], ThemedToken[]] 
 const noteMark = {
   note: "underline decoration-foreground/35 decoration-[1.5px] underline-offset-[5px] [text-decoration-skip-ink:none]",
   open: "underline decoration-foreground/80 decoration-[1.5px] underline-offset-[5px] [text-decoration-skip-ink:none]",
+  // lines asked about on the side, which go to nobody
+  aside: "underline decoration-dashed decoration-foreground/35 decoration-[1.5px] underline-offset-[5px] [text-decoration-skip-ink:none]",
+  asideOpen: "underline decoration-dashed decoration-foreground/80 decoration-[1.5px] underline-offset-[5px] [text-decoration-skip-ink:none]",
 }
 
 // LineText draws a line, from its tokens where there are any; the module
@@ -206,8 +210,84 @@ function NotePeek({ notes, stale, onHold }: { notes: Note[]; stale: (n: Note) =>
           )}
         </div>
       ))}
-      <span className="text-dim text-xs">{notes.length === 1 ? "Goes" : "Go"} with your next message.</span>
+      {notes.length > 0 && <span className="text-dim text-xs">{notes.length === 1 ? "Goes" : "Go"} with your next message.</span>}
     </>
+  )
+}
+
+// AsidePeek shows the threads of questions asked about a line on the side:
+// each question with its answer, a field for one more, and a way to hand
+// the thread to the agent as a note with the next message.
+function AsidePeek({ threads, onHold, onNote }: {
+  threads: AsideThread[]
+  onHold: () => void
+  onNote: (n: Omit<Note, "id" | "key">) => void
+}) {
+  return (
+    <>
+      {threads.map((t) => <AsideThreadView key={t.id} thread={t} onHold={onHold} onNote={onNote} />)}
+    </>
+  )
+}
+
+function AsideThreadView({ thread: t, onHold, onNote }: { thread: AsideThread; onHold: () => void; onNote: (n: Omit<Note, "id" | "key">) => void }) {
+  const { ask } = useLinks()
+  const [text, setText] = useState("")
+  const [sending, setSending] = useState(false)
+  const waiting = asideWaiting(t)
+  const answered = t.turns.filter((x) => x.answer)
+  const send = () => {
+    if (!text.trim() || sending) return
+    setSending(true)
+    ask({ thread: t.id, text }).then(() => setText(""), () => {}).finally(() => setSending(false))
+  }
+  const handOver = () => {
+    const said = answered.map((x) => `Q: ${x.text.trim()}\nA: ${x.answer!.trim()}`).join("\n\n")
+    onNote({ path: t.path, from: t.from, to: t.to, side: t.side, lang: t.lang ?? "", snippet: t.snippet ?? "", text: `I asked about these lines on the side:\n\n${said}` })
+    toast.success("Added to your next message")
+  }
+  return (
+    <div className="flex flex-col gap-2.5">
+      <span className="flex items-center gap-1.5 text-muted-foreground text-xs">
+        <MessageCircleQuestionIcon className="size-3.5" />
+        Asked on the side · {t.side === "old" ? "removed lines" : "lines"} {lineLabel(t)}
+      </span>
+      {t.turns.map((x) => (
+        <div key={x.id} className="flex flex-col gap-1.5">
+          <p className="whitespace-pre-wrap"><span className="text-muted-foreground">{x.by ?? "Someone"}: </span>{x.text}</p>
+          {x.answer !== undefined ? (
+            <div className="prose-agent max-h-72 overflow-y-auto rounded-[10px] bg-secondary px-3 py-2 text-sm dark:bg-background/60">
+              <AgentText text={x.answer || "(no answer)"} />
+            </div>
+          ) : x.failed ? (
+            <p className="text-muted-foreground">{x.failed}</p>
+          ) : (
+            <p className="flex items-center gap-1.5 text-muted-foreground"><LoaderCircleIcon className="size-3.5 animate-spin" />Reading the code…</p>
+          )}
+        </div>
+      ))}
+      <Textarea
+        value={text}
+        onFocus={onHold}
+        onChange={(e) => setText(e.target.value)}
+        placeholder="Ask more"
+        className="min-h-12 text-sm"
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+            e.preventDefault()
+            send()
+          }
+        }}
+      />
+      <div className="flex items-center justify-end gap-1.5">
+        {answered.length > 0 && (
+          <Button size="sm" variant="ghost" className="mr-auto hover:bg-accent" onClick={handOver} title="The questions and answers go with your next message, as a note on these lines">
+            Give to the agent
+          </Button>
+        )}
+        <Button size="sm" disabled={!text.trim() || sending || waiting} title="⌘↵" onClick={send}>Ask</Button>
+      </div>
+    </div>
   )
 }
 
@@ -227,13 +307,15 @@ function rowOf(node: Node | null): number | undefined {
   return row ? Number(row.dataset.row) : undefined
 }
 
-// FloatingBar is the bar that floats under a selection of lines: Comment
-// and Add to message, or, once Comment is chosen, the field to write in.
-// It sits on the page, where the selection ends, and keeps inside it.
-function FloatingBar({ at, writing, onComment, onAdd, onSave, onClose }: {
+// FloatingBar is the bar that floats under a selection of lines: Comment,
+// Add to message and Ask, or, once Comment or Ask is chosen, the field to
+// write in. It sits on the page, where the selection ends, and keeps
+// inside it.
+function FloatingBar({ at, writing, onComment, onAsk, onAdd, onSave, onClose }: {
   at: { x: number; y: number }
-  writing: boolean
+  writing: Writing
   onComment: () => void
+  onAsk: () => void
   onAdd: () => void
   onSave: (text: string) => void
   onClose: () => void
@@ -271,7 +353,7 @@ function FloatingBar({ at, writing, onComment, onAdd, onSave, onClose }: {
             autoFocus
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="What should the agent do here?"
+            placeholder={writing === "ask" ? "What do you want to know about these lines?" : "What should the agent do here?"}
             className="min-h-20 resize-none border-0 bg-transparent text-sm shadow-none focus-visible:ring-0 dark:bg-transparent"
             onKeyDown={(e) => {
               if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
@@ -281,15 +363,16 @@ function FloatingBar({ at, writing, onComment, onAdd, onSave, onClose }: {
             }}
           />
           <div className="flex items-center gap-1.5">
-            <span className="mr-auto pl-2 text-dim text-xs">Goes with your next message</span>
+            <span className="mr-auto pl-2 text-dim text-xs">{writing === "ask" ? "Answered on the side; the agent goes on" : "Goes with your next message"}</span>
             <Button size="sm" variant="ghost" className="hover:bg-accent" onClick={onClose}>Cancel</Button>
-            <Button size="sm" disabled={!text.trim()} title="⌘↵" onClick={() => onSave(text)}>Comment</Button>
+            <Button size="sm" disabled={!text.trim()} title="⌘↵" onClick={() => onSave(text)}>{writing === "ask" ? "Ask" : "Comment"}</Button>
           </div>
         </div>
       ) : (
         <div className="flex items-center gap-0.5">
           <button type="button" className={item} onClick={onComment}><MessageSquareIcon />Comment</button>
           <button type="button" className={item} onClick={onAdd}><TextQuoteIcon />Add to message</button>
+          <button type="button" className={item} onClick={onAsk} title="A session that only reads answers here, while the agent goes on"><MessageCircleQuestionIcon />Ask</button>
         </div>
       )}
     </div>,
@@ -302,27 +385,39 @@ function FloatingBar({ at, writing, onComment, onAdd, onSave, onClose }: {
 // let them go with the next message as they are; a click on a line number
 // selects its line, shift and a click more. Notes on the file's lines show
 // under them.
-function Lines({ rows, path, lang, mode, notes, stale, files, initial, onNote }: {
+// markOf is how a line with notes or questions on it is underlined.
+function markOf(on: (Note | AsideThread)[], open?: string[]): keyof typeof noteMark | undefined {
+  if (on.length === 0) return undefined
+  const shown = on.some((n) => open?.includes(n.id))
+  if (on.some((n) => !("turns" in n))) return shown ? "open" : "note"
+  return shown ? "asideOpen" : "aside"
+}
+
+// Writing is what the bar under a selection is being written for.
+type Writing = false | "comment" | "ask"
+
+function Lines({ rows, path, lang, mode, notes, asides, stale, files, initial, onNote }: {
   rows: Row[]
   path: string
   lang: string
   mode: "file" | "changes"
   notes: Note[]
+  asides: AsideThread[]
   stale: (n: Note) => boolean
   files: Set<string>
   initial?: { from: number; to: number }
   onNote: (n: Omit<Note, "id" | "key">) => void
 }) {
-  const { open } = useLinks()
+  const { open, ask } = useLinks()
   const both = mode === "changes"
   const box = useRef<HTMLDivElement>(null)
   const [picked, setPicked] = useState<Picked>()
-  const [writing, setWritingState] = useState(false)
+  const [writing, setWritingState] = useState<Writing>(false)
   // Whether a comment is being written, for the page's events, which come
   // before the next render: focus in the field moves the selection away.
   const writingNow = useRef(false)
-  const setWriting = (on: boolean) => {
-    writingNow.current = on
+  const setWriting = (on: Writing) => {
+    writingNow.current = !!on
     setWritingState(on)
   }
   const anchor = useRef<number | undefined>(undefined)
@@ -394,44 +489,56 @@ function Lines({ rows, path, lang, mode, notes, stale, files, initial, onNote }:
     setPicked(undefined)
     window.getSelection()?.removeAllRanges()
   }
-  const makeNote = (text: string) => {
+  // place is the picked lines as a note or a question names them.
+  const place = () => {
     if (!picked) return
     const chosen = rows.slice(picked.lo, picked.hi + 1).filter((r) => r.type !== "…")
-    if (!chosen.length) return close()
+    if (!chosen.length) return
     const kept = chosen.filter((r) => r.type !== "-")
     const side: "new" | "old" = kept.length ? "new" : "old"
     const nums = (side === "new" ? kept : chosen).map((r) => r.no ?? 0).filter(Boolean)
     const mixed = mode === "changes" && chosen.some((r) => r.type !== " ")
-    onNote({
+    return {
       path,
       from: Math.min(...nums),
       to: Math.max(...nums),
       side,
       lang: mixed ? "diff" : lang,
       snippet: chosen.map((r) => (mixed ? `${r.type === "-" ? "-" : r.type === "+" ? "+" : " "}${r.text}` : r.text)).join("\n"),
-      text,
-    })
+    }
+  }
+  const makeNote = (text: string) => {
+    const at = place()
+    if (at) onNote({ ...at, text })
     close()
   }
+  const makeQuestion = (text: string) => {
+    const at = place()
+    if (!at) return close()
+    ask({ ...at, text }).then(close, () => {})
+  }
 
-  // The notes on a line: it is underlined, and under the pointer, or with
-  // a click that selects nothing, shows them.
-  const notesOn = (r: Row) =>
-    r.type === "…" || r.no === undefined ? [] : notes.filter((n) => (n.side === "old") === (r.type === "-") && r.no! >= n.from && r.no! <= n.to)
+  // The notes and the questions on a line: it is underlined, and under the
+  // pointer, or with a click that selects nothing, shows them.
+  const onRow = <T extends { side: "new" | "old"; from: number; to: number }>(list: T[], r: Row) =>
+    r.type === "…" || r.no === undefined ? [] : list.filter((n) => (n.side === "old") === (r.type === "-") && r.no! >= n.from && r.no! <= n.to)
+  const notesOn = (r: Row): (Note | AsideThread)[] => [...onRow(notes, r), ...onRow(asides, r)]
   const [peek, setPeek] = useState<{ ids: string[]; el: HTMLElement; held: boolean }>()
   const peekTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(peekTimer.current), [])
   // The notes open under their last line, so they cover none of theirs.
-  const under = (on: Note[], el: HTMLElement) => {
+  const under = (on: (Note | AsideThread)[], el: HTMLElement) => {
     const last = Math.max(...on.map((n) => findRow(n.to, n.side)))
     return box.current?.querySelector<HTMLElement>(`[data-row="${last}"] [data-text]`) ?? el
   }
-  const hoverNote = (on: Note[] | undefined, el?: HTMLElement) => {
+  const hoverNote = (on: (Note | AsideThread)[] | undefined, el?: HTMLElement) => {
     clearTimeout(peekTimer.current)
     if (peek?.held || writing) return
     peekTimer.current = setTimeout(() => setPeek(on?.length && el ? { ids: on.map((n) => n.id), el: under(on, el), held: false } : undefined), on ? 250 : 200)
   }
   const peeked = peek ? notes.filter((n) => peek.ids.includes(n.id)) : []
+  const peekedAsides = peek ? asides.filter((t) => peek.ids.includes(t.id)) : []
+  const hold = () => peek && setPeek({ ...peek, held: true })
 
   return (
     <div ref={box} className="mono pt-1 pb-2 leading-[1.6] [--pick-tint:color-mix(in_oklab,var(--foreground)_14%,transparent)] selection:bg-foreground/25" onMouseUp={() => setTimeout(read)} onKeyUp={read}>
@@ -485,7 +592,7 @@ function Lines({ rows, path, lang, mode, notes, stale, files, initial, onNote }:
               >
                 <LineText
                   row={r}
-                  mark={on.length ? (on.some((n) => peek?.ids.includes(n.id)) ? "open" : "note") : undefined}
+                  mark={markOf(on, peek?.ids)}
                   link={spec && target ? { spec, open: () => open({ kind: "file", path: target }) } : undefined}
                 />
               </span>
@@ -494,7 +601,7 @@ function Lines({ rows, path, lang, mode, notes, stale, files, initial, onNote }:
         )
       })}
       <Popover
-        open={!!peek && peeked.length > 0}
+        open={!!peek && peeked.length + peekedAsides.length > 0}
         onOpenChange={(o) => {
           if (!o) setPeek(undefined)
         }}
@@ -507,9 +614,10 @@ function Lines({ rows, path, lang, mode, notes, stale, files, initial, onNote }:
           onOpenAutoFocus={(e) => e.preventDefault()}
           onMouseEnter={() => clearTimeout(peekTimer.current)}
           onMouseLeave={() => hoverNote(undefined)}
-          className="flex w-80 flex-col gap-3 p-3 font-sans text-sm"
+          className={cn("flex max-h-[70vh] flex-col gap-3 overflow-y-auto p-3 font-sans text-sm", peekedAsides.length ? "w-[28rem]" : "w-80")}
         >
-          <NotePeek key={peek?.ids.join()} notes={peeked} stale={stale} onHold={() => peek && setPeek({ ...peek, held: true })} />
+          <NotePeek key={peek?.ids.join()} notes={peeked} stale={stale} onHold={hold} />
+          <AsidePeek threads={peekedAsides} onHold={hold} onNote={onNote} />
         </PopoverContent>
       </Popover>
       {picked && (
@@ -517,9 +625,10 @@ function Lines({ rows, path, lang, mode, notes, stale, files, initial, onNote }:
           key={`${picked.lo}-${picked.hi}`}
           at={picked}
           writing={writing}
-          onComment={() => setWriting(true)}
+          onComment={() => setWriting("comment")}
+          onAsk={() => setWriting("ask")}
           onAdd={() => makeNote("")}
-          onSave={makeNote}
+          onSave={writing === "ask" ? makeQuestion : makeNote}
           onClose={close}
         />
       )}
@@ -588,12 +697,13 @@ export function FileView({ run, path, version, stat, patch, bar, viewed, steps, 
 
   const key = patchKey(path, patch)
   const notes = links.notes.filter((n) => n.path === path)
+  const asides = links.asides.filter((t) => t.path === path)
   const { name, dir } = splitPath(path)
 
   let body: ReactNode
   if (rows) {
     body = (
-      <Lines key={mode} rows={rows} path={path} lang={lang} mode={mode} notes={notes} stale={(n) => n.key !== key}
+      <Lines key={mode} rows={rows} path={path} lang={lang} mode={mode} notes={notes} asides={asides} stale={(n) => n.key !== key}
         files={files} initial={focus} onNote={(n) => links.addNote({ ...n, key })} />
     )
   } else if (mode === "changes") {
@@ -609,7 +719,8 @@ export function FileView({ run, path, version, stat, patch, bar, viewed, steps, 
       <span className="mono flex min-w-48 flex-1 items-baseline" title={path}>
         {dir && <span className="min-w-0 truncate text-muted-foreground">{dir}/</span>}
         <span className="shrink-0 font-medium">{name}</span>
-        {notes.length > 0 && <span className="ml-2 flex shrink-0 items-center gap-1 self-center font-sans text-muted-foreground text-xs"><MessageSquareIcon className="size-3" />{notes.length}</span>}
+        {notes.length > 0 && <span className="ml-2 flex shrink-0 items-center gap-1 self-center font-sans text-muted-foreground text-xs" title="Notes that go with your next message"><MessageSquareIcon className="size-3" />{notes.length}</span>}
+        {asides.length > 0 && <span className="ml-2 flex shrink-0 items-center gap-1 self-center font-sans text-muted-foreground text-xs" title="Questions asked on the side">{asides.some(asideWaiting) ? <LoaderCircleIcon className="size-3 animate-spin" /> : <MessageCircleQuestionIcon className="size-3" />}{asides.length}</span>}
       </span>
       <div className="ml-auto flex shrink-0 items-center gap-1">
         {viewed && (

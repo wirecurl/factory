@@ -91,6 +91,11 @@ type Settings struct {
 	// cache is still warm then, so the compaction is cheap, and the next
 	// message after the sleep does not pay for the whole context again.
 	CompactAt int `json:"compactAt"`
+	// HandOverAt: after a turn that leaves the worker's context with at
+	// least this many tokens, the worker writes a handover and the run goes
+	// on in a fresh session that starts from it; 0 never. A fresh session
+	// with a briefing costs less per step than a full one.
+	HandOverAt int `json:"handOverAt"`
 }
 
 func DefaultSettings() Settings {
@@ -100,6 +105,7 @@ func DefaultSettings() Settings {
 		MaxTurnRuntime: Duration(2 * time.Hour),
 		Keep:           Duration(7 * 24 * time.Hour),
 		CompactAt:      200_000,
+		HandOverAt:     400_000,
 	}
 }
 
@@ -113,6 +119,8 @@ func (s Settings) Validate() error {
 		return errors.New("keep must be a positive duration")
 	case s.CompactAt < 0 || s.CompactAt > 0 && s.CompactAt < 10_000:
 		return errors.New("compactAt must be 0 (never) or at least 10000 tokens")
+	case s.HandOverAt < 0 || s.HandOverAt > 0 && s.HandOverAt < 10_000:
+		return errors.New("handOverAt must be 0 (never) or at least 10000 tokens")
 	}
 	return nil
 }

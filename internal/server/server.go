@@ -128,6 +128,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/runs/{id}/cancel", s.cancelTurn)
 	mux.HandleFunc("POST /api/runs/{id}/requests/{req}", s.answerRequest)
 	mux.HandleFunc("PUT /api/runs/{id}/config", s.putConfig)
+	mux.HandleFunc("POST /api/runs/{id}/handover", s.handOver)
+	mux.HandleFunc("POST /api/runs/{id}/asides", s.ask)
 	mux.HandleFunc("GET /api/runs/{id}/files", s.listFiles)
 	mux.HandleFunc("GET /api/runs/{id}/files/{path...}", s.readFile)
 	mux.HandleFunc("GET /api/runs/{id}/diff", s.diff)
@@ -815,6 +817,52 @@ func (s *Server) deleteRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, run)
+}
+
+// handOver has the run's worker go on in a fresh session: an awake agent
+// writes a handover first, and the next message starts the new session
+// with it and what Factory knows of the run.
+func (s *Server) handOver(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.runID(w, r)
+	if !ok {
+		return
+	}
+	by := ""
+	if u, ok := UserFrom(r.Context()); ok {
+		by = u.Name
+	}
+	run, err := s.Fleet.HandOver(r.Context(), id, by)
+	if err != nil {
+		fail(w, status(err), err.Error())
+		return
+	}
+	writeJSON(w, http.StatusAccepted, run)
+}
+
+// ask puts a person's question about lines of the run's code to a session
+// that only reads, beside the worker: {"path", "from", "to", "side",
+// "lang", "snippet", "text"}, or {"thread", "text"} for a follow-up. The
+// answer comes as an event.
+func (s *Server) ask(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.runID(w, r)
+	if !ok {
+		return
+	}
+	var q event.Aside
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&q); err != nil {
+		fail(w, http.StatusBadRequest, "body must be JSON")
+		return
+	}
+	q.ID, q.By = "", ""
+	if u, ok := UserFrom(r.Context()); ok {
+		q.By = u.Name
+	}
+	q, err := s.Fleet.Ask(r.Context(), id, q)
+	if err != nil {
+		fail(w, status(err), err.Error())
+		return
+	}
+	writeJSON(w, http.StatusAccepted, q)
 }
 
 // wakeSandbox starts the run's sandbox without giving it work. With

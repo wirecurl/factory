@@ -7,7 +7,7 @@ import { useHosts } from "@/hooks/use-hosts"
 import { useLayout, workspaceBounds } from "@/hooks/use-layout"
 import { usePhone } from "@/hooks/use-media"
 import { useOwner, usePolled, useRun, useRunView, useRuns } from "@/hooks/use-run"
-import { api, type Catalog, type ConfigOption, type Issue, type Run, type Skill } from "@/lib/api"
+import { api, type AsideQuestion, type Catalog, type ConfigOption, type Issue, type Run, type Skill } from "@/lib/api"
 import { withSkills } from "@/lib/commands"
 import { type OtherRun, runMentions } from "@/lib/mentions"
 import { formatMessage, touchesOf, turnsOf, type Known, type Ref } from "@/lib/refs"
@@ -242,7 +242,12 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
     if (over) setAsked(undefined)
     requestAnimationFrame(() => document.querySelector(`[data-keys~="${CSS.escape(key)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }))
   }
-  const links: Links = { known: refsKnown, open: openRef, touches, jump, ...notes }
+  const ask = (q: AsideQuestion) =>
+    api.ask(id, q).then(
+      () => refresh(),
+      (e) => { toast.error(e.message); throw e },
+    )
+  const links: Links = { known: refsKnown, open: openRef, touches, jump, ...notes, asides: view.asides, ask }
   const workspace = { openFile: (path: string) => openRef({ kind: "file", path: relPath(path) }) }
 
   // On a phone the result is a page over the run, so the back button or

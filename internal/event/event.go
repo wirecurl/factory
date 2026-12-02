@@ -48,6 +48,11 @@ const (
 	AdvisorStarted = "advisor.started"
 	AdvisorNotes   = "advisor.notes"
 	AdvisorFailed  = "advisor.failed"
+	// An aside: a person's question about lines of the code, answered on
+	// the side by a session that only reads, while the worker goes on.
+	AsideAsked    = "aside.asked"
+	AsideAnswered = "aside.answered"
+	AsideFailed   = "aside.failed"
 	// A session's context was handed over to a fresh session with a
 	// briefing, so it does not grow without end.
 	ContextHandedOver = "context.handed_over"
@@ -271,14 +276,14 @@ const ForwardPort = 47100
 
 // Command is what the host sends to the runner on stdin, one JSON per line.
 type Command struct {
-	Type      string            `json:"type"` // start, prompt, cancel, answer, config, service, close
+	Type      string            `json:"type"` // start, prompt, cancel, answer, config, service, session, aside, close
 	SessionID string            `json:"sessionId,omitempty"`
 	Cwd       string            `json:"cwd,omitempty"`
 	Agent     []string          `json:"agent,omitempty"`
 	Text      string            `json:"text,omitempty"`
 	Images    []Image           `json:"images,omitempty"`    // prompt
 	Turn      int               `json:"turn,omitempty"`      // prompt: echoed back in turn.completed or turn.failed
-	Config    map[string]string `json:"config,omitempty"`    // start, config: option id to value
+	Config    map[string]string `json:"config,omitempty"`    // start, config, session: option id to value
 	RequestID string            `json:"requestId,omitempty"` // answer
 	Answer    *Answer           `json:"answer,omitempty"`    // answer
 	By        string            `json:"by,omitempty"`        // answer: the person who answered
@@ -292,6 +297,36 @@ type Command struct {
 	// Port, in service, is the port the server listens on; Text is its
 	// command line and Cwd its directory.
 	Port int `json:"port,omitempty"`
+	// Aside, in aside, is the question; Text is what the session reads for
+	// it, and Preface what a session new to the thread reads first.
+	Aside   *Aside `json:"aside,omitempty"`
+	Preface string `json:"preface,omitempty"`
+}
+
+// Aside is a person's question about lines of the code. Thread is the id
+// of the thread's first question; a follow-up goes to the same session.
+type Aside struct {
+	ID     string `json:"id"`
+	Thread string `json:"thread"`
+	Path   string `json:"path"`
+	From   int    `json:"from"`
+	To     int    `json:"to"`
+	// Side says whether the lines are of the file as it is ("new") or
+	// removed ones ("old").
+	Side    string `json:"side,omitempty"`
+	Lang    string `json:"lang,omitempty"`
+	Snippet string `json:"snippet,omitempty"`
+	Text    string `json:"text"`
+	By      string `json:"by,omitempty"`
+}
+
+// AsideAnswer is how an aside was answered, or why it was not.
+type AsideAnswer struct {
+	ID      string          `json:"id"`
+	Thread  string          `json:"thread"`
+	Text    string          `json:"text,omitempty"`
+	Message string          `json:"message,omitempty"`
+	Usage   json.RawMessage `json:"usage,omitempty"`
 }
 
 // Advisor is an advisor profile as a run uses it.

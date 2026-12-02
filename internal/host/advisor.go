@@ -280,12 +280,12 @@ func advisorFull(usage json.RawMessage, estimate int) (bool, string) {
 
 // adviseDoneLocked takes the advisor's notes. Concerns and blockers start
 // a turn of their own, once per turn a person started; nits wait for the
-// person's next message.
-func (sb *sandbox) adviseDoneLocked(e event.Event) {
+// person's next message. It tells whether it started such a turn.
+func (sb *sandbox) adviseDoneLocked(e event.Event) bool {
 	a := &sb.adv
 	a.busy = false
 	if e.Type != event.AdvisorNotes {
-		return
+		return false
 	}
 	var n event.Notes
 	_ = json.Unmarshal(e.Data, &n)
@@ -312,7 +312,7 @@ func (sb *sandbox) adviseDoneLocked(e event.Event) {
 	}
 	_ = sb.m.Store.Save(sb.run)
 	if len(urgent) == 0 {
-		return
+		return false
 	}
 	o := a.base
 	o.RunID, o.NewID, o.Images = sb.run.ID, "", nil
@@ -320,6 +320,7 @@ func (sb *sandbox) adviseDoneLocked(e event.Event) {
 	o.Prompt = "Notes from " + n.Advisor + ", who reviewed your last turn. Weigh them and act on what holds up; say briefly if you disagree.\n\n" + strings.Join(urgent, "\n\n")
 	m := sb.m
 	go func() { _, _, _ = m.Prompt(context.Background(), o) }()
+	return true
 }
 
 // withNits adds the advisor's waiting nits to a person's message to the

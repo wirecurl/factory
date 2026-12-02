@@ -11,6 +11,7 @@
 | Longest turn | 2h | A turn that runs longer is stopped. Time spent waiting for an answer does not count. |
 | Retention | 7d | How long a run's work state stays after its last turn. |
 | Compact from | 200000 | Tokens in the agent's context. A sandbox about to sleep with more first has its agent compact the context, see below. `0` never. |
+| Fresh session from | 400000 | Tokens in the agent's context after a turn. With more, the run goes on in a fresh session, see [Runs](../use/runs.md#when-the-context-fills-up). `0` never. |
 | Wake a sleeping sandbox when its preview is opened | off | Opening a preview of a sleeping run wakes it and starts the servers it remembers, at most once a minute. See [Previews](previews.md#when-the-sandbox-sleeps). |
 
 Durations are written like `30s`, `15m`, `12h`, `7d`. Each run can set its own idle timeout and retention, at the start through the API or later in its sandbox menu. An automated caller might start runs with idle timeout `0s`, so sandboxes sleep as soon as they finish but the work stays for follow-ups.

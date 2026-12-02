@@ -47,12 +47,15 @@ type session struct {
 	em     *emitter
 	client *acp.Client
 	id     string
+	cwd    string
+	agent  map[string]string // the agent's name and version, as it told
 	// steering means the agent accepts a prompt while another is running and
 	// folds it into the work in progress. Without it, prompts wait here.
 	steering bool
 	images   bool // the agent accepts pictures in a prompt
 
-	adv *advisor // reads along when the run has one
+	adv    *advisor // reads along when the run has one
+	asides *asides  // answers questions about the code on the side
 
 	agents   *pidSet     // agent processes, to tell them from servers
 	services *serviceSet // servers started again by the host
@@ -168,6 +171,8 @@ func Run(ctx context.Context, in io.Reader, out, errw io.Writer) error {
 		compose:  comp}
 	s.adv = &advisor{ctx: ctx, em: em, errw: errw, cwd: start.Cwd, agents: agents}
 	defer s.adv.close()
+	s.asides = &asides{ctx: ctx, em: em, errw: errw, cwd: start.Cwd, agent: start.Agent, agents: agents}
+	defer s.asides.close()
 
 	// While an existing session loads, the agent replays its history. Those
 	// events are already in the run's log, so they are dropped here.
@@ -242,9 +247,10 @@ func Run(ctx context.Context, in io.Reader, out, errw io.Writer) error {
 		}
 		s.id = opened.SessionID
 	}
+	s.cwd = start.Cwd
+	s.agent = map[string]string{"name": init.AgentInfo.Name, "version": init.AgentInfo.Version}
 	em.emit(event.SessionStarted, map[string]any{
-		"sessionId": s.id, "resumed": resumed, "steering": s.steering,
-		"agent": map[string]string{"name": init.AgentInfo.Name, "version": init.AgentInfo.Version},
+		"sessionId": s.id, "resumed": resumed, "steering": s.steering, "agent": s.agent,
 	})
 	if opened.ConfigOptions != nil {
 		s.setConfig(parseConfigOptions(opened.ConfigOptions))
@@ -359,8 +365,20 @@ func (s *session) serve(cmds <-chan event.Command) error {
 				s.answer(c)
 			case "advise":
 				go s.adv.review(c)
+			case "aside":
+				go s.asides.ask(c)
 			case "service":
 				s.services.start(c)
+			case "session":
+				// The host hands the worker's context over: the run goes on
+				// in a fresh session of the same agent. Without one the
+				// sandbox ends, and the next starts a fresh session anyway.
+				if inflight > 0 {
+					stop()
+				}
+				if err := s.fresh(c.Config); err != nil {
+					return fmt.Errorf("a fresh session: %w", err)
+				}
 			case "compose":
 				if s.compose != nil {
 					go s.compose.retry()
@@ -374,6 +392,32 @@ func (s *session) serve(cmds <-chan event.Command) error {
 			}
 		}
 	}
+}
+
+// fresh opens a new session of the agent in place of the current one and
+// sets the run's options in it again.
+func (s *session) fresh(config map[string]string) error {
+	var opened struct {
+		SessionID     string            `json:"sessionId"`
+		ConfigOptions []json.RawMessage `json:"configOptions"`
+	}
+	if err := s.client.Call(s.ctx, "session/new", map[string]any{"cwd": s.cwd, "mcpServers": []any{}}, &opened); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.id = opened.SessionID
+	s.config = nil
+	s.mu.Unlock()
+	s.em.emit(event.SessionStarted, map[string]any{
+		"sessionId": opened.SessionID, "resumed": false, "fresh": true, "steering": s.steering, "agent": s.agent,
+	})
+	if opened.ConfigOptions != nil {
+		s.setConfig(parseConfigOptions(opened.ConfigOptions))
+	}
+	for _, id := range configOrder(config) {
+		s.applyConfig(id, config[id])
+	}
+	return nil
 }
 
 // cancel stops the agent's work, drops prompts that never reached it, and

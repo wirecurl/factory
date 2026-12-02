@@ -65,7 +65,7 @@ test("durations and resets read as words", () => {
   assert.equal(durationWords("1h30m"), "1 h 30 min")
   assert.equal(durationWords("never"), "never")
   assert.equal(durationWords("0s"), "right away")
-  assert.equal(lifetimesLine({ idleTimeout: "30m", keep: "14d", maxLifetime: "", maxTurnRuntime: "", wakeOnVisit: true, compactAt: 0 }), "Sleep after 30 min · delete after 14 days")
+  assert.equal(lifetimesLine({ idleTimeout: "30m", keep: "14d", maxLifetime: "", maxTurnRuntime: "", wakeOnVisit: true, compactAt: 0, handOverAt: 0 }), "Sleep after 30 min · delete after 14 days")
   assert.equal(resetWords(now / 1000 + 6720, now), "resets in 1 h 52 min")
   assert.equal(resetWords(now / 1000 + 600, now), "resets in 10 min")
   assert.match(resetWords(now / 1000 + 3 * 86400, now) ?? "", /^resets [A-Z][a-z]{2} \d\d:\d\d$/)

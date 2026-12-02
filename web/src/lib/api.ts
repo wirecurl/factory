@@ -230,7 +230,15 @@ export interface Settings {
   // compactAt: a sandbox about to sleep first has its agent compact the
   // context when it holds at least this many tokens; 0 never.
   compactAt: number
+  // handOverAt: after a turn that leaves the worker's context with at
+  // least this many tokens, the run goes on in a fresh session that starts
+  // from a handover; 0 never.
+  handOverAt: number
 }
+
+export type AsideQuestion =
+  | { path: string; from: number; to: number; side: "new" | "old"; lang?: string; snippet?: string; text: string }
+  | { thread: string; text: string }
 
 export interface FactoryEvent<T = any> {
   seq: number
@@ -973,6 +981,10 @@ export const api = {
   send: (id: string, prompt: string, owner: string, images?: ImageUpload[]) =>
     call<Run>("POST", `${run(id)}/turns`, { prompt, owner, images }),
   cancel: (id: string) => call<void>("POST", `${run(id)}/cancel`),
+  handOver: (id: string) => call<Run>("POST", `${run(id)}/handover`),
+  // ask puts a question about lines of the code to a session that only
+  // reads, beside the agent; a follow-up names the thread instead.
+  ask: (id: string, q: AsideQuestion) => call<{ id: string; thread: string }>("POST", `${run(id)}/asides`, q),
   answer: (id: string, request: string, answer: Answer & { by?: string }) =>
     call<void>("POST", `${run(id)}/requests/${encodeURIComponent(request)}`, answer),
   setConfig: (id: string, config: Record<string, string>) => call<Run>("PUT", `${run(id)}/config`, config),

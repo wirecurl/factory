@@ -64,6 +64,9 @@ type TurnOptions struct {
 	// Compact marks the turn the host starts to compact the agent's
 	// context before the sandbox sleeps.
 	Compact bool
+	// HandOver marks the turn in which the worker writes its handover to
+	// a fresh session.
+	HandOver bool
 	// Source, for a new run, is where it came from.
 	Source *Source
 	// Repo, for a new run, is the repository to clone and the branch to
@@ -151,6 +154,9 @@ type sandbox struct {
 	touched     time.Time
 	adv         advising
 	ctx         contextState
+	hand        handing
+	// asides is how many questions about the code wait for an answer.
+	asides int
 	// closed means the sandbox has ended and its log file is closed; gitOp
 	// names the commit or push running in it for a person.
 	closed bool
@@ -358,6 +364,9 @@ func (m *Manager) Prompt(ctx context.Context, o TurnOptions) (Run, <-chan error,
 	if sb.gitOp != "" {
 		return Run{}, nil, fmt.Errorf("Factory is running a %s in the sandbox; send the message again in a moment", sb.gitOp)
 	}
+	if sb.hand.turn != 0 && !o.HandOver {
+		return Run{}, nil, ErrHandingOver
+	}
 	run := sb.run
 	atts, imgs, err := m.Store.SaveUploads(run.ID, o.Images)
 	if err != nil {
@@ -370,7 +379,7 @@ func (m *Manager) Prompt(ctx context.Context, o TurnOptions) (Run, <-chan error,
 	if o.SetAdvisor {
 		run.Advisor = o.Advisor
 	}
-	if !o.FromAdvisor && !o.Compact {
+	if !o.FromAdvisor && !o.Compact && !o.HandOver {
 		sb.adv.base = o
 		sb.ctx.personTurn()
 	}
@@ -394,7 +403,10 @@ func (m *Manager) Prompt(ctx context.Context, o TurnOptions) (Run, <-chan error,
 		msg["images"] = atts
 	}
 	text := o.Prompt
-	if o.Compact {
+	if o.HandOver {
+		msg["handover"] = true
+		sb.hand.turn = t.n
+	} else if o.Compact {
 		msg["compact"] = true
 		sb.ctx.compactTurn = t.n
 	} else if o.FromAdvisor {
@@ -405,6 +417,11 @@ func (m *Manager) Prompt(ctx context.Context, o TurnOptions) (Run, <-chan error,
 		sb.adv.followUp[t.n] = true
 	} else {
 		text = sb.withNitsLocked(text)
+	}
+	if !o.Compact && !o.HandOver && run.Briefing != "" {
+		text = sb.withBriefingLocked(text)
+		msg["briefed"] = true
+		_ = m.Store.Save(run)
 	}
 	sb.record(event.New(event.UserMessage, msg))
 	sb.send(event.Command{Type: "prompt", Text: text, Images: imgs, Turn: t.n})
@@ -918,6 +935,8 @@ func (sb *sandbox) handle(e event.Event) {
 		sb.ctx.noteCommands(d.Commands)
 	case event.Usage:
 		sb.ctx.noteUsage(e.Data)
+	case event.MessageDelta:
+		sb.noteHandOver(e)
 	case event.Limits:
 		sb.ctx.noteLimits(e.Data)
 	case event.PermissionAsked, event.QuestionAsked:
@@ -954,10 +973,22 @@ func (sb *sandbox) handle(e event.Event) {
 			// The runner ends after this; its turns fail for this reason.
 			sb.stopReason = fmt.Sprintf("cannot clone %s: %s", sb.run.Repo.Name, d.Message)
 		}
+	case event.AsideAnswered, event.AsideFailed:
+		sb.record(e)
+		sb.asideDoneLocked()
+		return
 	case event.AdvisorNotes, event.AdvisorFailed:
 		sb.record(e)
-		sb.adviseDoneLocked(e)
+		followUp := sb.adviseDoneLocked(e)
 		if !sb.busy() && !sb.adv.busy {
+			// The review held back a handover the turn before asked for.
+			if !followUp {
+				var n struct {
+					Turn int `json:"turn"`
+				}
+				_ = json.Unmarshal(e.Data, &n)
+				sb.maybeHandOverLocked(n.Turn, "")
+			}
 			sb.armIdleLocked(false)
 		}
 		return
@@ -986,6 +1017,8 @@ func (sb *sandbox) handle(e event.Event) {
 			}
 		}
 		sb.compactedLocked(d.Turn, failure)
+		handTurn := sb.hand.turn
+		sb.handedOverLocked(d.Turn, d.StopReason, failure)
 		if t := sb.takeTurnLocked(d.Turn); t != nil {
 			// The record is saved before the caller learns the outcome.
 			var err error
@@ -998,8 +1031,9 @@ func (sb *sandbox) handle(e event.Event) {
 				if sb.applyPendingCredentialLocked() {
 					return
 				}
-				if failure == "" {
+				if failure == "" && d.Turn != handTurn {
 					sb.maybeAdviseLocked(d.Turn, d.StopReason)
+					sb.maybeHandOverLocked(d.Turn, d.StopReason)
 				}
 				if !sb.adv.busy {
 					sb.armIdleLocked(false)

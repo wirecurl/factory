@@ -1,17 +1,15 @@
-import { useMemo, useState } from "react"
+import { useState } from "react"
 import { CheckIcon, ChevronRightIcon, LoaderCircleIcon } from "lucide-react"
 
 import { Conversation, ConversationContent, ConversationScrollButton } from "@/components/ai-elements/conversation"
-import { MessageResponse } from "@/components/ai-elements/message"
 import { signedInName } from "@/hooks/use-auth"
 import { attachmentURL } from "@/lib/api"
 import { fold, summarizeRoutine } from "@/lib/routine"
 import type { Item, PlanEntry, RunView } from "@/lib/run-view"
-import { linkifyMarkdown } from "@/lib/refs"
 import { cn } from "@/lib/utils"
 
 import { Empty, Meter, Reveal } from "./bits"
-import { markdownLinks, MessageText, useLinks } from "./code-links"
+import { AgentText, LinkedText, MessageText } from "./code-links"
 import { clock, money, timeSpan, tokens, took } from "./format"
 import { StateGlyph } from "./glyph"
 import { ReachRequest } from "./reach-request"
@@ -125,7 +123,7 @@ function Line({ children, strong }: { children: React.ReactNode; strong?: boolea
 type Notice = Extract<Item, { kind: "notice" }>
 
 function NoticeLine({ item }: { item: Notice }) {
-  return <Line strong={item.tone !== "info"}>{item.text} · {clock(item.time)}</Line>
+  return <Line strong={item.tone !== "info"}><LinkedText text={item.text} /> · {clock(item.time)}</Line>
 }
 
 // Routine is a row of housekeeping notices as one line that opens: a
@@ -221,12 +219,6 @@ function blocks(items: Item[], open?: string): Block[] {
 
 // AgentText is what the agent said, with the files, lines, commits, pull
 // requests and ports it names as links.
-function AgentText({ text, animating }: { text: string; animating: boolean }) {
-  const { known } = useLinks()
-  const linked = useMemo(() => linkifyMarkdown(text, known), [text, known])
-  return <MessageResponse isAnimating={animating} components={markdownLinks}>{linked}</MessageResponse>
-}
-
 function ChatItem({ item, run, animating }: { item: Item; run: string; animating: boolean }) {
   switch (item.kind) {
     case "user":

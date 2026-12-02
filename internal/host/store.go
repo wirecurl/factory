@@ -98,6 +98,10 @@ type Run struct {
 	// current session was sent, for agents that do not report their context.
 	AdvisorSaid   []string `json:"advisorSaid,omitempty"`
 	AdvisorTokens int      `json:"advisorTokens,omitempty"`
+
+	// Briefing, after the worker's context was handed over, goes ahead of
+	// the next message to the worker's fresh session.
+	Briefing string `json:"briefing,omitempty"`
 }
 
 // copy returns the record with its own Config, so a caller can read it while

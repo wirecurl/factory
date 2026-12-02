@@ -133,6 +133,16 @@ func (c *Client) Delete(ctx context.Context, id string) (host.Run, error) {
 	return run, c.do(ctx, "DELETE", runPath(id, ""), nil, &run)
 }
 
+func (c *Client) HandOver(ctx context.Context, id, by string) (host.Run, error) {
+	var run host.Run
+	return run, c.do(ctx, "POST", runPath(id, "/handover?by="+url.QueryEscape(by)), nil, &run)
+}
+
+func (c *Client) Ask(ctx context.Context, id string, req AskRequest) (event.Aside, error) {
+	var q event.Aside
+	return q, c.do(ctx, "POST", runPath(id, "/asides"), req, &q)
+}
+
 func (c *Client) Wake(ctx context.Context, id string, req WakeRequest) (host.Run, error) {
 	var run host.Run
 	return run, c.do(ctx, "POST", runPath(id, "/sandbox"), req, &run)

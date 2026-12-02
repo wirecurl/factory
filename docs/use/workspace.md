@@ -20,6 +20,12 @@ Type `@` in the message field to name something of the run: a file (the changed 
 
 Select lines of code with the mouse, or click a line number (shift-click for more). A small bar appears under the selection: **Comment** lets you write what the agent should do there, **Add to message** takes the lines as they are. Your notes wait as pills in the message field and go with your next message, which you may then send without text: the agent gets each place as its path and lines, the lines themselves, and what you wrote. A pill leads back to its lines, shows the comment when you hold the pointer over it, and its × removes the note. In the code, the lines of a note are underlined; hold the pointer over them to read the note, or click them to keep it open and edit or remove it. It says so if the file changed since.
 
+### Questions on the side
+
+**Ask** in the same bar puts a question about the selected lines to a second session of the agent that only reads (it may read and search files, nothing else) and answers beside the work: the agent goes on undisturbed, and nothing of the question reaches it. The session knows the run's task, the lines and your question. The lines get a dashed underline, and the answer waits there: hold the pointer over them, or click them to keep the thread open and ask more; each thread keeps its own session while the sandbox is awake, and a new one reads the thread so far. **Give to the agent** turns the questions and answers into a note on the lines, which goes with your next message like any other.
+
+A question wakes a sleeping sandbox, and the sandbox goes to sleep again once the answer is there and nothing else keeps it awake. The conversation says who asked about which lines, with a link to them, so everyone on the run finds the thread. The session runs the run's agent and model with the run's credential.
+
 ### Links
 
 - In the conversation, the files, lines, commits, pull requests and ports the agent names are links: a file opens here, at its lines; a port opens the preview.

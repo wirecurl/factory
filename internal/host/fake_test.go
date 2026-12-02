@@ -36,6 +36,7 @@ func fakeRunner() {
 	var hanging []int
 	asked := map[string]int{} // open request to its turn
 	advisorSessions := 0
+	freshSessions := 0
 	in := bufio.NewScanner(os.Stdin)
 	for in.Scan() {
 		var c event.Command
@@ -55,6 +56,9 @@ func fakeRunner() {
 			}
 			emit(event.ConfigUpdated, event.Config{Options: []event.ConfigOption{{ID: "model", Type: "select", Value: model}, {ID: "mode", Type: "select", Value: "default"}}})
 			emit(event.Commands, map[string]any{"commands": []event.AgentCommand{{Name: "review"}, {Name: "compact"}}})
+		case "session":
+			freshSessions++
+			emit(event.SessionStarted, map[string]any{"sessionId": fmt.Sprintf("fresh-%d", freshSessions), "resumed": false, "fresh": true, "agent": map[string]string{"name": "fake"}})
 		case "config":
 			emit(event.ConfigUpdated, event.Config{Options: []event.ConfigOption{{ID: "model", Type: "select", Value: c.Config["model"]}, {ID: "mode", Type: "select", Value: "plan"}}})
 		case "prompt":
@@ -72,6 +76,15 @@ func fakeRunner() {
 				if c.Text == "fill the context near the limit" {
 					emit(event.Limits, map[string]any{"status": "allowed_warning"})
 				}
+				emit(event.TurnCompleted, map[string]any{"turn": c.Turn, "stopReason": "end_turn"})
+			case "fill the context a lot":
+				emit(event.Plan, map[string]any{"entries": []map[string]string{{"content": "write the parser", "status": "in_progress"}}})
+				emit(event.Usage, map[string]any{"used": 500000, "size": 1000000})
+				emit(event.TurnCompleted, map[string]any{"turn": c.Turn, "stopReason": "end_turn"})
+			case handoverPrompt:
+				emit(event.MessageDelta, event.Text{Text: "## Goal\nShip the parser.\n"})
+				emit(event.MessageDelta, event.Text{Text: "## Next steps\nRun the tests."})
+				emit(event.Usage, map[string]any{"used": 510000, "size": 1000000})
 				emit(event.TurnCompleted, map[string]any{"turn": c.Turn, "stopReason": "end_turn"})
 			case "/compact":
 				emit(event.Usage, map[string]any{"used": 20000, "size": 1000000})
@@ -131,6 +144,9 @@ func fakeRunner() {
 			}
 			emit(event.AdvisorStarted, map[string]any{"turn": c.Turn})
 			emit(event.AdvisorNotes, event.Notes{Turn: c.Turn, Notes: notes, Advisor: c.Advisor.Name, SessionID: session, Usage: usage, Text: c.Text})
+		case "aside":
+			// The answer repeats what the session read.
+			emit(event.AsideAnswered, event.AsideAnswer{ID: c.Aside.ID, Thread: c.Aside.Thread, Text: "preface: " + c.Preface + "\ntext: " + c.Text})
 		case "service":
 			emit(event.ServiceStarted, event.Service{Port: c.Port, Command: c.Text, Dir: c.Cwd})
 		case "compose":

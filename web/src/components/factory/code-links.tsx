@@ -1,10 +1,13 @@
-import { createContext, useCallback, useContext, useState, type MouseEvent, type ReactNode } from "react"
+import { createContext, useCallback, useContext, useMemo, useState, type MouseEvent, type ReactNode } from "react"
 import { MessageSquareIcon, TextQuoteIcon, XIcon } from "lucide-react"
 import { Link } from "wouter"
 
+import { MessageResponse } from "@/components/ai-elements/message"
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card"
 
-import { findRefs, lineLabel, parseRefHref, refHref, resolvePath, splitLinks, type Known, type Note, type Ref, type Touch } from "@/lib/refs"
+import type { AsideQuestion } from "@/lib/api"
+import { findRefs, lineLabel, linkifyMarkdown, parseRefHref, refHref, resolvePath, splitLinks, type Known, type Note, type Ref, type Touch } from "@/lib/refs"
+import type { AsideThread } from "@/lib/run-view"
 import { cn } from "@/lib/utils"
 
 import { splitPath } from "./format"
@@ -32,6 +35,9 @@ export interface Links {
   updateNote: (id: string, text: string) => void
   removeNote: (id: string) => void
   clearNotes: () => void
+  // questions about lines, answered on the side, and how to ask one
+  asides: AsideThread[]
+  ask: (q: AsideQuestion) => Promise<void>
 }
 
 const empty: Links = {
@@ -44,6 +50,8 @@ const empty: Links = {
   updateNote: () => {},
   removeNote: () => {},
   clearNotes: () => {},
+  asides: [],
+  ask: async () => {},
 }
 
 const LinksContext = createContext<Links>(empty)
@@ -111,6 +119,14 @@ export function MarkdownLink({ href, children }: { href?: string; children?: Rea
   return <a href={href} target="_blank" rel="noreferrer" className={linkClass}>{children}</a>
 }
 export const markdownLinks = { a: MarkdownLink }
+
+// AgentText is what an agent wrote, as markdown, with the paths, lines and
+// other references it names as links.
+export function AgentText({ text, animating = false }: { text: string; animating?: boolean }) {
+  const { known } = useLinks()
+  const linked = useMemo(() => linkifyMarkdown(text, known), [text, known])
+  return <MessageResponse isAnimating={animating} components={markdownLinks}>{linked}</MessageResponse>
+}
 
 // sameApp makes a full address of this app a path, as links to other runs
 // are kept.

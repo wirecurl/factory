@@ -15,7 +15,7 @@ Every run has an event log: one JSON object per event, in order, never changed a
 | `run.created` | The run was made. | `owner`, `image` |
 | `sandbox.started` | A sandbox started for the run. | `container`, `runtime`, `resumed`, `kit` (what the profile gave the agent: `instructions`, `rules`, `skills`, `helpers`) |
 | `sandbox.stopped` | The sandbox ended. | `reason`, the run's `state` afterwards, `expiresAt` |
-| `session.started` | The agent's session is ready. | `sessionId`, `resumed`, `steering` (whether messages can join a turn), `agent` (`name`, `version`) |
+| `session.started` | The agent's session is ready. | `sessionId`, `resumed`, `fresh` (a new session after a handover, in the same sandbox), `steering` (whether messages can join a turn), `agent` (`name`, `version`) |
 | `session.info` | The agent named the session. | `title` |
 | `session.config` | The agent's options and their current values. | `options` |
 | `config.failed` | An option could not be set. | `id`, `value`, `message` |
@@ -41,7 +41,7 @@ Every run has an event log: one JSON object per event, in order, never changed a
 | Type | When | Data |
 |---|---|---|
 | `turn.started` | A turn began. | `turn`, `joins` (true if it joined a turn in progress) |
-| `user.message` | A person's message. | `text`, `owner`, `turn`, `images` (attachments: `id`, `mimeType`, `name`, `size`) |
+| `user.message` | A person's message. | `text`, `owner`, `turn`, `images` (attachments: `id`, `mimeType`, `name`, `size`), `briefed` when a fresh session's briefing went ahead of it |
 | `agent.message.delta` | A piece of the agent's answer. | `text` |
 | `agent.thought.delta` | A piece of the agent's thinking. | `text` |
 | `agent.plan` | The agent's plan, whole, each time it changes. | `entries`: `content`, `priority`, `status` |
@@ -69,6 +69,9 @@ Every run has an event log: one JSON object per event, in order, never changed a
 |---|---|---|
 | `usage` | The agent reported tokens, context and cost. | as reported by the agent |
 | `limits` | The agent reported its subscription limits. | status, windows with utilization and reset time |
+| `aside.asked` | A person asked about lines of the code on the side. | `id`, `thread` (the id of the thread's first question), `path`, `from`, `to`, `side` (`new` or `old`), `lang`, `snippet`, `text`, `by` |
+| `aside.answered` | The session that only reads answered. | `id`, `thread`, `text`, `usage` |
+| `aside.failed` | The question could not be answered. | `id`, `thread`, `message` |
 | `context.compacted` | The host had the agent compact its context before the sandbox slept. The turn's `user.message` has `compact: true` and owner `Factory`. | `role`, `before`, `after`, `size` (tokens), `reason`, `failed` when it did not work |
-| `context.handed_over` | A session's context filled up; the next round starts a fresh session with a briefing of the run so far. So far for the advisor, at half its context window, or at about 150,000 tokens sent when its agent reports no window. | `role`, `session` (the one that ended), `reason` |
+| `context.handed_over` | A session's context filled up, or a person asked; the next round starts a fresh session with a briefing of the run so far. The advisor hands over at half its context window, or at about 150,000 tokens sent when its agent reports no window. The worker hands over after a turn that leaves **Fresh session from** tokens or more; it first writes a handover in a turn whose `user.message` has `handover: true` and owner `Factory`. | `role`, `session` (the one that ended), `reason`, `by` when a person asked, `before` (tokens), `briefing` (worker: what the next message starts from), `noNote` when the old session wrote no handover, `failed` when the handover did not happen |
 | `agent.unknown` | Something the agent sent that Factory does not know yet. | the original message |

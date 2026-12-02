@@ -135,6 +135,8 @@ func (h *Host) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/runs/{id}/cancel", h.cancel)
 	mux.HandleFunc("POST /v1/runs/{id}/requests/{req}", h.answer)
 	mux.HandleFunc("PUT /v1/runs/{id}/config", h.config)
+	mux.HandleFunc("POST /v1/runs/{id}/handover", h.handOver)
+	mux.HandleFunc("POST /v1/runs/{id}/asides", h.ask)
 	mux.HandleFunc("PATCH /v1/runs/{id}", h.update)
 	mux.HandleFunc("DELETE /v1/runs/{id}", h.remove)
 	mux.HandleFunc("POST /v1/runs/{id}/sandbox", h.wake)
@@ -408,6 +410,34 @@ type WakeRequest struct {
 	Services   bool              `json:"services,omitempty"`
 }
 
+// AskRequest puts a question about lines of the code to a session that
+// only reads. Like a wake, it may start the sandbox, so the server brings
+// the run's credential and kit.
+type AskRequest struct {
+	WakeRequest
+	Aside event.Aside `json:"aside"`
+}
+
+func (h *Host) ask(w http.ResponseWriter, r *http.Request) {
+	id, ok := runID(w, r)
+	if !ok {
+		return
+	}
+	var req AskRequest
+	if !decode(w, r, &req, 1<<20) {
+		return
+	}
+	o := h.Defaults
+	o.RunID = id
+	o.Credential, o.Env, o.Kit = req.Credential, req.Env, req.Kit
+	q, err := h.Manager.Ask(h.Ctx, o, req.Aside)
+	if err != nil {
+		fail(w, http.StatusConflict, CodeConflict, err)
+		return
+	}
+	reply(w, http.StatusAccepted, q)
+}
+
 func (h *Host) wake(w http.ResponseWriter, r *http.Request) {
 	id, ok := runID(w, r)
 	if !ok {
@@ -435,6 +465,21 @@ func (h *Host) wake(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	reply(w, http.StatusOK, run)
+}
+
+// handOver has the run's worker go on in a fresh session; ?by= names who
+// asked.
+func (h *Host) handOver(w http.ResponseWriter, r *http.Request) {
+	id, ok := runID(w, r)
+	if !ok {
+		return
+	}
+	run, err := h.Manager.HandOver(id, r.URL.Query().Get("by"))
+	if err != nil {
+		fail(w, http.StatusConflict, CodeConflict, err)
+		return
+	}
+	reply(w, http.StatusAccepted, run)
 }
 
 func (h *Host) sleep(w http.ResponseWriter, r *http.Request) {

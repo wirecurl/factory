@@ -98,3 +98,22 @@ test("refused destinations asked one after another are one request", () => {
     ],
   )
 })
+
+test("questions about lines form threads, and one still open fails when the sandbox sleeps", () => {
+  seq = 0
+  const v = apply(emptyView, [
+    ev("sandbox.started", {}),
+    ev("aside.asked", { id: "a1", thread: "a1", path: "src/a.ts", from: 3, to: 5, side: "new", text: "why?", by: "Ada" }),
+    ev("aside.answered", { id: "a1", thread: "a1", text: "because" }),
+    ev("aside.asked", { id: "a2", thread: "a1", path: "src/a.ts", from: 3, to: 5, text: "and then?", by: "Ada" }),
+    ev("sandbox.stopped", { reason: "idle for 15m" }),
+  ])
+  assert.equal(v.asides.length, 1)
+  const [t] = v.asides
+  assert.deepEqual([t.path, t.from, t.to, t.side], ["src/a.ts", 3, 5, "new"])
+  assert.deepEqual(t.turns.map((x) => [x.text, x.answer, x.failed]), [
+    ["why?", "because", undefined],
+    ["and then?", undefined, "The sandbox went to sleep before it answered."],
+  ])
+  assert.equal(v.items.filter((it) => it.kind === "notice" && it.text.startsWith("Ada asked about src/a.ts:3-5")).length, 1)
+})

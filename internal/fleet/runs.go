@@ -221,6 +221,30 @@ func (f *Fleet) SetConfig(ctx context.Context, runID string, cfg map[string]stri
 	return c.SetConfig(ctx, runID, cfg)
 }
 
+// Ask puts a question about lines of the run's code to a session that only
+// reads, waking the sandbox when it sleeps.
+func (f *Fleet) Ask(ctx context.Context, runID string, q event.Aside) (event.Aside, error) {
+	c, run, err := f.hostOf(runID)
+	if err != nil {
+		return event.Aside{}, err
+	}
+	req := hostapi.AskRequest{Aside: q}
+	if req.Credential, req.Env, err = f.lend("", run.Credential); err != nil {
+		return event.Aside{}, err
+	}
+	req.Kit = f.kit(run.Profile, run.Repo)
+	return c.Ask(ctx, runID, req)
+}
+
+// HandOver has the run's worker go on in a fresh session with a briefing.
+func (f *Fleet) HandOver(ctx context.Context, runID, by string) (host.Run, error) {
+	c, _, err := f.hostOf(runID)
+	if err != nil {
+		return host.Run{}, err
+	}
+	return c.HandOver(ctx, runID, by)
+}
+
 func (f *Fleet) Update(ctx context.Context, runID string, req hostapi.UpdateRequest) (host.Run, error) {
 	c, _, err := f.hostOf(runID)
 	if err != nil {

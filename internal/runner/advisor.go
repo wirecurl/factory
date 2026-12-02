@@ -34,8 +34,8 @@ type advisor struct {
 	usage   json.RawMessage
 }
 
-// The advisor's tools: reading, nothing else. The runner turns down any
-// permission it asks for besides.
+// The tools of the advisor and the asides: reading, nothing else. The
+// runner turns down any permission they ask for besides.
 var advisorTools = []string{"Read", "Glob", "Grep"}
 
 func (a *advisor) close() {
@@ -46,16 +46,32 @@ func (a *advisor) close() {
 }
 
 func (a *advisor) start(spec *event.Advisor) error {
-	agent := spec.Agent
-	if len(agent) == 0 {
-		agent = []string{"claude-agent-acp"}
-	}
-	client, err := acp.Start(a.ctx, agent, a.errw)
+	client, err := readerClient(a.ctx, spec.Agent, a.errw, a.agents, &a.text, &a.usage)
 	if err != nil {
 		return err
 	}
-	if a.agents != nil {
-		a.agents.add(client.Pid())
+	id, err := readerSession(a.ctx, client, a.cwd, spec.Instructions, spec.Config, spec.SessionID)
+	if err != nil {
+		client.Close()
+		return err
+	}
+	a.client, a.id, a.profile = client, id, spec.Profile
+	return nil
+}
+
+// readerClient starts an agent for a session that may only read, as the
+// advisor's and the asides' are: what it says goes into text, its report
+// of its context into usage, and it is refused any permission it asks for.
+func readerClient(ctx context.Context, agent []string, errw io.Writer, agents *pidSet, text *strings.Builder, usage *json.RawMessage) (*acp.Client, error) {
+	if len(agent) == 0 {
+		agent = []string{"claude-agent-acp"}
+	}
+	client, err := acp.Start(ctx, agent, errw)
+	if err != nil {
+		return nil, err
+	}
+	if agents != nil {
+		agents.add(client.Pid())
 	}
 	client.OnNotify = func(method string, params json.RawMessage) {
 		if method != "session/update" {
@@ -66,9 +82,9 @@ func (a *advisor) start(spec *event.Advisor) error {
 			case event.MessageDelta:
 				var t event.Text
 				_ = json.Unmarshal(ev.Data, &t)
-				a.text.WriteString(t.Text)
+				text.WriteString(t.Text)
 			case event.Usage:
-				a.usage = ev.Data
+				*usage = ev.Data
 			}
 		}
 	}
@@ -91,44 +107,51 @@ func (a *advisor) start(spec *event.Advisor) error {
 		if method == "elicitation/create" {
 			return map[string]any{"action": "decline"}, nil
 		}
-		return nil, &acp.RPCError{Code: -32601, Message: "not supported for the advisor"}
+		return nil, &acp.RPCError{Code: -32601, Message: "not supported for a session that only reads"}
 	}
-	if err := client.Call(a.ctx, "initialize", map[string]any{
+	if err := client.Call(ctx, "initialize", map[string]any{
 		"protocolVersion":    1,
 		"clientCapabilities": map[string]any{"fs": map[string]bool{"readTextFile": false, "writeTextFile": false}, "terminal": false},
 	}, nil); err != nil {
 		client.Close()
-		return fmt.Errorf("initialize: %w", err)
+		return nil, fmt.Errorf("initialize: %w", err)
 	}
+	return client, nil
+}
+
+// readerSession opens a session that may only read, or continues
+// sessionID: instructions become its system prompt, and config its options
+// but the mode, as its tools decide what it may do.
+func readerSession(ctx context.Context, client *acp.Client, cwd, instructions string, config map[string]string, sessionID string) (string, error) {
 	meta := map[string]any{
-		"systemPrompt": map[string]any{"type": "preset", "preset": "claude_code", "append": spec.Instructions},
+		"systemPrompt": map[string]any{"type": "preset", "preset": "claude_code", "append": instructions},
 		"claudeCode":   map[string]any{"options": map[string]any{"tools": advisorTools, "allowDangerouslySkipPermissions": false}},
 	}
-	params := map[string]any{"cwd": a.cwd, "mcpServers": []any{}, "_meta": meta}
+	params := map[string]any{"cwd": cwd, "mcpServers": []any{}, "_meta": meta}
 	var opened struct {
 		SessionID string `json:"sessionId"`
 	}
-	if spec.SessionID != "" {
-		params["sessionId"] = spec.SessionID
-		// Its replayed history is of no use here; the text is reset below.
-		err = client.Call(a.ctx, "session/load", params, &opened)
-		opened.SessionID = spec.SessionID
+	var err error
+	if sessionID != "" {
+		params["sessionId"] = sessionID
+		// Its replayed history is of no use here; the text is reset before
+		// each prompt.
+		err = client.Call(ctx, "session/load", params, &opened)
+		opened.SessionID = sessionID
 	}
-	if spec.SessionID == "" || err != nil {
+	if sessionID == "" || err != nil {
 		delete(params, "sessionId")
-		if err = client.Call(a.ctx, "session/new", params, &opened); err != nil {
-			client.Close()
-			return fmt.Errorf("session/new: %w", err)
+		if err = client.Call(ctx, "session/new", params, &opened); err != nil {
+			return "", fmt.Errorf("session/new: %w", err)
 		}
 	}
-	for _, id := range configOrder(spec.Config) {
+	for _, id := range configOrder(config) {
 		if id == "mode" {
-			continue // the advisor's tools decide what it may do
+			continue
 		}
-		_ = client.Call(a.ctx, "session/set_config_option", map[string]any{"sessionId": opened.SessionID, "configId": id, "value": spec.Config[id]}, nil)
+		_ = client.Call(ctx, "session/set_config_option", map[string]any{"sessionId": opened.SessionID, "configId": id, "value": config[id]}, nil)
 	}
-	a.client, a.id, a.profile = client, opened.SessionID, spec.Profile
-	return nil
+	return opened.SessionID, nil
 }
 
 // review gives the advisor what happened and reports its notes.

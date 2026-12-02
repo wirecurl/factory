@@ -88,7 +88,7 @@ func (c *contextState) skip(at int64) string {
 // first when it is large. The compaction is a turn of its own; the sandbox
 // sleeps when it has ended.
 func (sb *sandbox) sleepLocked(reason string) {
-	if sb.stopping || sb.busy() || sb.adv.busy {
+	if sb.stopping || sb.busy() || sb.adv.busy || sb.hand.turn != 0 || sb.asides > 0 {
 		return
 	}
 	if sb.ctx.skip(int64(sb.m.settings().CompactAt)) != "" {

@@ -27,7 +27,7 @@ export function BackToSettings({ to, label }: { to?: string; label?: string }) {
   )
 }
 
-const lifetimes: { key: Exclude<keyof Settings, "wakeOnVisit" | "compactAt">; label: string; help: string }[] = [
+const lifetimes: { key: Exclude<keyof Settings, "wakeOnVisit" | "compactAt" | "handOverAt">; label: string; help: string }[] = [
   { key: "idleTimeout", label: "Idle timeout", help: "How long a sandbox waits for the next message before it sleeps. 0s sleeps right away, never stays awake." },
   { key: "maxLifetime", label: "Longest sandbox life", help: "A sandbox is replaced after this long, even while it works." },
   { key: "maxTurnRuntime", label: "Longest turn", help: "A turn that runs longer is stopped. Time spent waiting for an answer does not count." },
@@ -67,7 +67,7 @@ export function LifetimesPage() {
       )}
       {settings && (
         <section className="flex flex-col gap-2.5">
-          <SectionLabel className="px-1">Context before sleep</SectionLabel>
+          <SectionLabel className="px-1">The agent's context</SectionLabel>
           <ListCard>
             <Row className="flex-wrap">
               <RowText
@@ -81,6 +81,21 @@ export function LifetimesPage() {
                 className="mono w-32"
                 value={draft.compactAt ?? settings.compactAt}
                 onChange={(e) => setDraft((d) => ({ ...d, compactAt: Number(e.target.value.replace(/\D/g, "")) }))}
+                onKeyDown={(e) => e.key === "Enter" && changed && save()}
+              />
+            </Row>
+            <Row className="flex-wrap">
+              <RowText
+                className="basis-64"
+                title={<label htmlFor="handOverAt">Fresh session from</label>}
+                sub={<span className="whitespace-normal">Tokens in the agent's context after a turn. With more, the agent writes a handover and the run goes on in a fresh session that starts from it and from what Factory knows of the run, so later steps no longer read the whole conversation. 0 never. Works for every agent.</span>}
+              />
+              <Input
+                id="handOverAt"
+                inputMode="numeric"
+                className="mono w-32"
+                value={draft.handOverAt ?? settings.handOverAt}
+                onChange={(e) => setDraft((d) => ({ ...d, handOverAt: Number(e.target.value.replace(/\D/g, "")) }))}
                 onKeyDown={(e) => e.key === "Enter" && changed && save()}
               />
             </Row>

@@ -75,9 +75,14 @@ The button at the top right of a run ("Sandbox on factory-test · sleeps in 12:3
 
 ## When the context fills up
 
-Every step of the agent reads its whole context, so a full context makes each step dearer, from the cache too. Once the agent's context is 60% full and the agent can compact it (Claude Code can), a box above the composer says so and offers **Compact now**: it sends `/compact`, and the agent replaces the conversation so far with a summary. Later turns cost less and have room again, but details of earlier work are gone. **Not now** hides the box until the context has grown by another tenth of the window.
+Every step of the agent reads its whole context, so a full context makes each step dearer, from the cache too. Once the agent's context is 60% full, a box above the composer says so and offers:
 
-Factory also compacts a large context by itself before a sandbox goes to sleep, see [Lifetimes](../operate/lifetimes.md#sleeping-and-waking). An advisor starts a fresh session with a briefing once its own fills up.
+- **Compact now**, when the agent can compact (Claude Code can): it sends `/compact`, and the agent replaces the conversation so far with a summary. Later turns cost less and have room again, but details of earlier work are gone.
+- **Fresh session**, for every agent: the agent writes a handover with the headings Goal, State, Decisions, Next steps and Open questions, and the run goes on in a new session of the agent. Factory puts the handover, the task as first written, the agent's latest plan and the branch ahead of the next message, so the new session starts from a page instead of the whole conversation. The conversation shows the handover as the agent's answer. For a sleeping run Factory does not wake the agent to write one; its own part is the briefing.
+
+**Not now** hides the box until the context has grown by another tenth of the window.
+
+Factory also does both by itself. After a turn that leaves the agent's context with **Fresh session from** tokens or more (400,000 by default, see [Lifetimes](../operate/lifetimes.md)), it hands over to a fresh session, after the advisor's review when the run has one; messages sent while the agent writes the handover are turned away with a note to send them again. Before a sandbox goes to sleep, it compacts a large context, see [Lifetimes](../operate/lifetimes.md#sleeping-and-waking). An advisor starts a fresh session with a briefing once its own fills up.
 
 ## Switching the credential
 

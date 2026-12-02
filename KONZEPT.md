@@ -249,6 +249,11 @@ und Zugangsdaten. Die erste zusätzliche Rolle ist der **Advisor**, nach dem Vor
   Agenten nicht wieder auf, wenn ein Mensch ihn gestoppt hat
 - jeder Hinweis erscheint als eigene Karte im Chat, mit Modell und Kosten
 
+**Fragen an der Zeile** (steht seit 2026-12-02): Neben Worker und Advisor kann ein Mensch zu markierten Codezeilen
+eine Frage stellen. Eine dritte, nur lesende Sitzung (Agent und Modell des Workers, Werkzeuge wie beim Advisor)
+antwortet nebenher, eine Sitzung je Strang, solange die Sandbox wach ist; der Worker wird nicht unterbrochen und
+erfährt nichts davon, bis der Mensch den Strang als Notiz an die nächste Nachricht hängt.
+
 Ob der Advisor bei neuen Läufen dabei ist, ist einstellbar; jeder Lauf kann ihn beim Start und später an- oder
 abschalten und das Profil wählen. Eingestellt wird alles in **Agentenprofilen** in der Oberfläche: je Rolle Agent, Modell, Denkaufwand, Freigabemodus,
 Zugangsdaten; beim Advisor zusätzlich Takt und Strenge.
@@ -340,8 +345,10 @@ Komprimierungen und Übergaben, und was abgelaufene Caches gekostet haben. Pro Z
 Fenstern des Anbieters. Daran zeigt sich, ob die Schwellen gut gewählt sind.
 
 **Reihenfolge.** (1) Tokens und Kosten aus dem Egress erfassen (erledigt). (2) Den Advisor begrenzen (erledigt).
-(3) Komprimieren vor dem Schlafen und von Hand (erledigt); Richtlinie pro Rolle im Profil und Übergabe des Workers
-an eine frische Sitzung (offen). (4) Budget für das, was eine Sitzung mitbekommt (offen, erst messen).
+(3) Komprimieren vor dem Schlafen und von Hand (erledigt); Übergabe des Workers an eine frische Sitzung (erledigt
+2026-12-02: nach einem Zug ab einer Schwelle in Tokens, Standard 400.000, oder von Hand; die alte Sitzung schreibt
+die Übergabe, Factory ergänzt Aufgabe, Plan und Branch; ein schlafender Lauf übergibt nur Factorys Teil);
+Richtlinie pro Rolle im Profil (offen). (4) Budget für das, was eine Sitzung mitbekommt (offen, erst messen).
 
 ## 6. Zugangsdaten
 
@@ -532,8 +539,9 @@ Arbeitsstand, Zugangsdaten, Events, Vorschau und MCP-Anbindung in einem Stück.
    PAT (kurzlebige Tokens je Repo).
 9. **Mehrere Personen, Härten.** Einladungen mit Passkey stehen seit 2026-11-21.
 10. **Kontext-Management** (Abschnitt 5.2, steht in Teilen seit 2026-11-21): Tokens und Kosten aus dem Egress je
-    Lauf und Zugang, Advisor mit frischer Sitzung und Briefing, Komprimieren vor dem Schlafen und von Hand. Offen:
-    Richtlinie pro Rolle, Übergabe des Workers, Budget für den Start einer Sitzung.
+    Lauf und Zugang, Advisor mit frischer Sitzung und Briefing, Komprimieren vor dem Schlafen und von Hand, Übergabe
+    des Workers an eine frische Sitzung (seit 2026-12-02). Offen: Richtlinie pro Rolle, Budget für den Start einer
+    Sitzung.
 
 ## 12. Offene Fragen
 
