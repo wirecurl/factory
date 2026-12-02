@@ -9,8 +9,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useAuth } from "@/hooks/use-auth"
 import { useHosts } from "@/hooks/use-hosts"
 import { useLayout } from "@/hooks/use-layout"
-import { useRuns } from "@/hooks/use-run"
-import type { Run } from "@/lib/api"
+import { usePolled, useRuns } from "@/hooks/use-run"
+import { api, type Run } from "@/lib/api"
 import { crumbs, type Crumb } from "@/lib/nav"
 import { settingsNav } from "@/lib/settings-nav"
 import { since } from "@/lib/since"
@@ -28,7 +28,7 @@ export function newRun(navigate: (to: string) => void) {
   requestAnimationFrame(() => window.dispatchEvent(new Event("factory:new-run")))
 }
 
-function Search({ open, onOpenChange, runs }: { open: boolean; onOpenChange: (o: boolean) => void; runs: Run[] }) {
+export function Search({ open, onOpenChange, runs }: { open: boolean; onOpenChange: (o: boolean) => void; runs: Run[] }) {
   const [, navigate] = useLocation()
   const { user } = useAuth()
   const go = (to: string) => {
@@ -137,9 +137,12 @@ function Breadcrumb({ path, runs }: { path: Crumb[]; runs: Run[] }) {
 // one filled button, a new run.
 export function Toolbar() {
   const { data: runs } = useRuns()
-  const { snapshot } = useHosts()
-  const { layout, set } = useLayout()
   const [location, navigate] = useLocation()
+  const { snapshot } = useHosts()
+  // only asked for while a profile is open, to name it in the path
+  const onProfile = /^\/settings\/profiles\/[^/]+$/.test(location)
+  const { data: profiles } = usePolled(() => (onProfile ? api.profiles() : Promise.resolve(undefined)), 30000, [onProfile])
+  const { layout, set } = useLayout()
   const [searching, setSearching] = useState(false)
   const all = runs ?? []
 
@@ -162,7 +165,7 @@ export function Toolbar() {
   // The object that is open is named by what it is called, not by its id.
   const names = (id: string) => {
     const run = all.find((r) => r.id === id)
-    return run ? runTitle(run) : snapshot?.hosts.find((h) => h.id === id)?.name
+    return run ? runTitle(run) : (snapshot?.hosts.find((h) => h.id === id)?.name ?? profiles?.profiles.find((p) => p.id === id)?.name)
   }
   const path = crumbs(location, names)
   return (

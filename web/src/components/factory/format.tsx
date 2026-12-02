@@ -106,8 +106,21 @@ export function parseDuration(s?: string): number | undefined {
   return matched ? total : undefined
 }
 
+// tokens says a token count the short way: 840, 8.2k, 412k, 18.2M.
 export function tokens(n: number): string {
-  return n < 1000 ? `${n}` : n < 1e6 ? `${(n / 1000).toFixed(1)}k` : `${(n / 1e6).toFixed(2)}M`
+  if (n < 1000) return `${Math.round(n)}`
+  if (n < 10000) return `${(n / 1000).toFixed(1)}k`
+  if (n < 1e6) return `${Math.round(n / 1000)}k`
+  return `${(n / 1e6).toFixed(1)}M`
+}
+
+// inMinutes says a time still to come in whole minutes: "24 min",
+// "1 h 52 min".
+export function inMinutes(ms: number): string {
+  const m = Math.max(0, Math.ceil(ms / 60000))
+  if (m < 1) return "under a minute"
+  if (m < 60) return `${m} min`
+  return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`
 }
 
 export function money(amount: number, currency = "USD"): string {

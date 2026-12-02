@@ -7,6 +7,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useHosts } from "@/hooks/use-hosts"
 import { useLayout } from "@/hooks/use-layout"
+import { useMedia } from "@/hooks/use-media"
 import { useAuth } from "@/hooks/use-auth"
 import { usePolled, useRuns } from "@/hooks/use-run"
 import { api } from "@/lib/api"
@@ -74,7 +75,7 @@ function UserMenu({ rail }: { rail: boolean }) {
 // useCounts is how many objects each area holds, for the plain figure
 // beside its name. Runs and machines are followed live anyway; the rest is
 // asked once a minute. An area whose count is not known shows none.
-function useCounts(admin: boolean): Partial<Record<AreaId, number>> {
+export function useCounts(admin: boolean): Partial<Record<AreaId, number>> {
   const { data: runs } = useRuns()
   const { snapshot } = useHosts()
   const { data: profiles } = usePolled(api.profiles, 60000)
@@ -112,7 +113,7 @@ function AreaLink({ href, title, Icon, on, count, rail }: {
         on && "bg-sidebar-accent font-semibold",
       )}
     >
-      <Icon className={cn("shrink-0", rail ? "size-[18px]" : "size-4")} />
+      <Icon className={cn("shrink-0", rail ? "size-[17px]" : "size-4")} />
       {!rail && <span className="min-w-0 flex-1 truncate">{title}</span>}
       {!rail && count !== undefined && <span className="font-normal text-[12.5px] text-dim tnum">{count}</span>}
     </Link>
@@ -133,21 +134,30 @@ function AreaLink({ href, title, Icon, on, count, rail }: {
 // its icon and how many objects it holds, and the person signed in. The
 // area that is open is filled and semibold, never inverted. Collapsed, it is
 // a rail of icons; the groups are then told apart by space alone.
+// useRail tells whether the primary navigation is a rail: as someone chose,
+// and always on a tablet, where the content needs the room.
+export function useRail(): boolean {
+  const { layout } = useLayout()
+  const wide = useMedia("(min-width: 1024px)")
+  return layout.rail || !wide
+}
+
 export function PrimaryNav() {
   const { user } = useAuth()
-  const { layout, set } = useLayout()
+  const { set } = useLayout()
   const [location] = useLocation()
   const admin = user?.role === "admin"
   const counts = useCounts(admin)
   const open = areaOf(location)
-  const rail = layout.rail
+  const rail = useRail()
+  const wide = useMedia("(min-width: 1024px)")
   const toggle = (
     <IconButton
       label={rail ? "Expand navigation" : "Collapse to icons"}
       className="size-9 shrink-0 rounded-full text-muted-foreground hover:bg-sidebar-accent"
       onClick={() => set({ rail: !rail })}
     >
-      {rail ? <PanelLeftOpenIcon className="size-[18px]" /> : <PanelLeftCloseIcon />}
+      {rail ? <PanelLeftOpenIcon className="size-[17px]" /> : <PanelLeftCloseIcon />}
     </IconButton>
   )
   return (
@@ -156,11 +166,11 @@ export function PrimaryNav() {
       className={cn("flex shrink-0 flex-col bg-sidebar text-sidebar-foreground", rail ? "w-(--w-rail) items-center" : "w-(--w-nav)")}
     >
       <Link href="/" aria-label="Overview" className={cn("flex h-14 shrink-0 items-center gap-2.5", rail ? "justify-center" : "px-4")}>
-        <Mark className="size-5.5" />
+        <Mark className={rail ? "size-6.5" : "size-5.5"} />
         {!rail && <span className="truncate font-semibold text-[15px]">Factory</span>}
       </Link>
 
-      <nav aria-label="Areas" className={cn("flex min-h-0 flex-1 flex-col overflow-y-auto py-1", rail ? "items-center gap-3 px-1.5" : "gap-4.5 px-2")}>
+      <nav aria-label="Areas" className={cn("flex min-h-0 flex-1 flex-col overflow-y-auto", rail ? "items-center gap-3 px-1.5 pt-2.5 pb-1" : "gap-4.5 px-2 py-1")}>
         {primaryNav(admin).map((g) => (
           <div key={g.label} role="group" aria-label={g.label} className="flex flex-col gap-px">
             {!rail && <h2 className="label px-3.5 py-1.5">{g.label}</h2>}
@@ -172,7 +182,7 @@ export function PrimaryNav() {
       </nav>
 
       <div className={cn("flex shrink-0 gap-1 py-3", rail ? "flex-col items-center px-1.5" : "items-center px-2.5")}>
-        {rail && toggle}
+        {rail && wide && toggle}
         <UserMenu rail={rail} />
         {!rail && toggle}
       </div>

@@ -147,3 +147,75 @@ export function crumbs(location: string, name: (id: string) => string | undefine
   }
   return path
 }
+
+// The phone layout has no navigation columns. A tab bar at the bottom holds
+// the areas used on the go, and More everything else; a bar at the top
+// leads back up from an object to its list.
+export type Tab = "overview" | "runs" | "machines" | "profiles" | "more"
+
+export const tabs: { id: Tab; title: string; href: string }[] = [
+  { id: "overview", title: "Overview", href: "/" },
+  { id: "runs", title: "Runs", href: "/runs" },
+  { id: "machines", title: "Machines", href: "/settings/hosts" },
+  { id: "profiles", title: "Profiles", href: "/settings/profiles" },
+  { id: "more", title: "More", href: "/more" },
+]
+
+// The page that lists every area and setting on a phone.
+export const moreHref = "/more"
+
+// tabOf is the tab a location is shown under. Only the runs, the machines
+// and the profiles, with their objects, have a tab of their own; every
+// other page is reached through More.
+export function tabOf(location: string): Tab {
+  if (beneath(location, moreHref)) return "more"
+  if (location === "/" || beneath(location, "/wake")) return "overview"
+  switch (areaOf(location)) {
+    case "runs":
+      return "runs"
+    case "machines":
+      return "machines"
+    case "profiles":
+      return "profiles"
+    default:
+      return "more"
+  }
+}
+
+// parentOf is where the back button of the phone layout leads: from an
+// object to its list, from a page under More back to More. A tab's own page
+// has no parent.
+export function parentOf(location: string): string | undefined {
+  const root = tabs.find((t) => t.href === location)
+  if (root) return undefined
+  const tab = tabOf(location)
+  if (tab === "overview") return "/"
+  return tabs.find((t) => t.id === tab)!.href
+}
+
+// pageTitle names a location in the bar at the top of the phone layout: the
+// last step of its way, or the tab it is.
+export function pageTitle(location: string, name: (id: string) => string | undefined = () => undefined): string {
+  const tab = tabs.find((t) => t.href === location)
+  if (tab) return tab.title
+  if (beneath(location, "/wake")) return "Waking up"
+  return crumbs(location, name).at(-1)!.title
+}
+
+// depth is how far a location lies beneath its tab: 0 for the tab's own
+// page, 1 for an object of its list.
+function depth(location: string): number {
+  let n = 0
+  for (let at = parentOf(location); at; at = parentOf(at)) n++
+  return n
+}
+
+// A step from one page to the next on a phone: deeper into the same tab,
+// back up in it, or over to another tab.
+export type Step = "push" | "pop" | "switch"
+
+export function stepBetween(from: string, to: string): Step {
+  if (tabOf(from) !== tabOf(to)) return "switch"
+  const d = depth(to) - depth(from)
+  return d > 0 ? "push" : d < 0 ? "pop" : "switch"
+}

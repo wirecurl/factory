@@ -110,13 +110,13 @@ export function RunsPage() {
         <h1 className="min-w-50 flex-1 font-semibold text-xl tracking-[-.01em]">Runs</h1>
         <label htmlFor="run-search" className="sr-only">Search runs</label>
         <div className="relative w-65 max-w-full">
-          <MagnifyingGlassIcon weight="bold" className="absolute top-2.25 left-3 size-3.5 text-muted-foreground" />
+          <MagnifyingGlassIcon weight="bold" className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
           <input
             id="run-search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search"
-            className="h-8 w-full rounded-md bg-muted pr-3 pl-8.5 outline-none placeholder:text-muted-foreground"
+            className="h-10 w-full rounded-full bg-muted pr-4 pl-9.5 outline-none placeholder:text-muted-foreground"
           />
         </div>
       </div>

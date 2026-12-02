@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { areaOf, crumbs, primaryNav, secondNavOf, settingsHome, settingsPages } from "./nav.ts"
+import { areaOf, crumbs, moreHref, pageTitle, parentOf, primaryNav, secondNavOf, settingsHome, settingsPages, stepBetween, tabOf, tabs } from "./nav.ts"
 import { settingsNav } from "./settings-nav.ts"
 
 test("the primary navigation has four groups, and members do not see Members", () => {
@@ -65,4 +65,51 @@ test("crumbs lead from the area to the object", () => {
     { title: "Runs", href: "/runs", area: "runs" },
     { title: "Fix the build", id: "abc" },
   ])
+})
+
+test("on a phone, a location belongs to one tab", () => {
+  assert.equal(tabOf("/"), "overview")
+  assert.equal(tabOf("/wake/abc/3000"), "overview")
+  assert.equal(tabOf("/runs"), "runs")
+  assert.equal(tabOf("/runs/abc"), "runs")
+  assert.equal(tabOf("/settings/hosts"), "machines")
+  assert.equal(tabOf("/settings/hosts/abc"), "machines")
+  assert.equal(tabOf("/settings/profiles/new/worker"), "profiles")
+  assert.equal(tabOf("/more"), "more")
+  // areas without a tab of their own are reached through More
+  assert.equal(tabOf("/settings/git"), "more")
+  assert.equal(tabOf("/settings/image"), "more")
+  assert.equal(tabOf("/settings/lifetimes"), "more")
+  assert.equal(tabOf("/settings/hosts-and-more"), "more")
+})
+
+test("on a phone, back leads from an object to its list and from a page to More", () => {
+  for (const t of tabs) assert.equal(parentOf(t.href), undefined, t.href)
+  assert.equal(parentOf("/runs/abc"), "/runs")
+  assert.equal(parentOf("/settings/hosts/abc"), "/settings/hosts")
+  assert.equal(parentOf("/settings/profiles/abc"), "/settings/profiles")
+  assert.equal(parentOf("/settings/profiles/new/advisor"), "/settings/profiles")
+  assert.equal(parentOf("/settings/credentials"), moreHref)
+  assert.equal(parentOf("/settings"), moreHref)
+  assert.equal(parentOf("/wake/abc/3000"), "/")
+})
+
+test("on a phone, the bar at the top names the page", () => {
+  assert.equal(pageTitle("/"), "Overview")
+  assert.equal(pageTitle("/more"), "More")
+  assert.equal(pageTitle("/settings/hosts"), "Machines")
+  assert.equal(pageTitle("/runs/abc", (id) => (id === "abc" ? "Fix the login" : undefined)), "Fix the login")
+  // a run whose name is not known yet is named by its area, not its id
+  assert.equal(pageTitle("/runs/abc"), "Runs")
+  assert.equal(pageTitle("/settings/credentials"), "Credentials")
+  assert.equal(pageTitle("/settings/lifetimes"), settingsNav(true).flatMap((g) => g.links).find((l) => l.href === "/settings/lifetimes")!.title)
+})
+
+test("on a phone, a page deeper in a tab is pushed, one higher popped, another tab switched to", () => {
+  assert.equal(stepBetween("/runs", "/runs/abc"), "push")
+  assert.equal(stepBetween("/runs/abc", "/runs"), "pop")
+  assert.equal(stepBetween("/more", "/settings/credentials"), "push")
+  assert.equal(stepBetween("/settings/credentials", "/settings/network"), "switch")
+  assert.equal(stepBetween("/runs/abc", "/settings/hosts/h1"), "switch")
+  assert.equal(stepBetween("/", "/runs"), "switch")
 })

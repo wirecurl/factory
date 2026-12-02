@@ -1,28 +1,32 @@
-import { useEffect, useMemo, useState } from "react"
+import { useMemo, useState, type ReactNode } from "react"
 import { toast } from "sonner"
 import { Link } from "wouter"
-import { CheckIcon, CopyIcon, DotsThreeIcon } from "@phosphor-icons/react"
+import { CableIcon, CpuIcon, FingerprintIcon, GaugeIcon, PlusIcon, ScrollTextIcon, SlidersHorizontalIcon, UnplugIcon } from "lucide-react"
 
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { Input } from "@/components/ui/input"
 import { useHosts, type Sample } from "@/hooks/use-hosts"
-import { usePolled } from "@/hooks/use-run"
-import { api, type ConnKind, type ConnStatus, type HostView, type JoinToken, type LinkEvent } from "@/lib/api"
+import { useNow, usePolled, useRuns } from "@/hooks/use-run"
+import { api, type ConnKind, type ConnStatus, type HostView, type LinkEvent } from "@/lib/api"
+import { plural } from "@/lib/hosts"
+import { ago, fleetLine, problem, specLine, specs, standing } from "@/lib/machines"
 import { isolationLabel } from "@/lib/states"
 import { cn } from "@/lib/utils"
 
-import { Empty, Facts, LabeledMeter, ListCard, Page, PageHeader, Row, RowText, SectionLabel } from "./bits"
-import { bytes, countdown } from "./format"
-import { BackToSettings } from "./settings-page"
+import { Box, BoxHead, Empty, Facts, IconButton, Page, PageHeader } from "./bits"
+import { bytes } from "./format"
+import { AgentLine, MachineCard, MachineFigures, StandingPill } from "./machines-card"
+import { AddMachineBox, AddMachineDialog } from "./machines-join"
+import { LimitsBox } from "./machines-limits"
+
+// The Machines area: every machine with its load and the sandboxes on it,
+// the defaults they all follow, and how to add one. One machine has its own
+// page with its connections, its report and its log.
 
 // span says how long ago an instant was, relative to now, to the second.
-export function span(iso: string | undefined, now: number): string {
+function span(iso: string | undefined, now: number): string {
   if (!iso || iso.startsWith("0001")) return "–"
   let s = Math.max(0, Math.round((now - Date.parse(iso)) / 1000))
   if (s < 60) return `${s}s`
@@ -46,6 +50,10 @@ function time(iso?: string) {
   return new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })
 }
 
+// Every page of the area runs in the full width of the content, with the
+// padding of the design.
+const pageClass = "gap-7 pt-7 pb-10"
+
 function Sparkline({ values, className }: { values: number[]; className?: string }) {
   if (values.length < 2) return <span className={cn("inline-block h-5 w-24", className)} />
   const max = Math.max(...values, 0.001)
@@ -57,24 +65,14 @@ function Sparkline({ values, className }: { values: number[]; className?: string
   )
 }
 
-// state says in words how a host is connected.
-export function hostState(h: HostView): string {
+// hostState says in words how a host is connected.
+function hostState(h: HostView): string {
   if (h.removed) return "Removed"
   if (!h.connected) return "Not connected"
   if (h.conns.length < 2) return "Connected, one channel missing"
   if (h.sync.state !== "live") return "Connected, mirroring not live"
   if (h.info && !h.info.imageReady) return "Connected, sandbox image missing"
   return "Connected"
-}
-
-function load(h: HostView) {
-  const i = h.info
-  if (!i) return undefined
-  return {
-    cpu: i.cpus > 0 ? (i.load1 / i.cpus) * 100 : 0,
-    memory: i.memTotal > 0 ? ((i.memTotal - i.memFree) / i.memTotal) * 100 : 0,
-    disk: i.diskTotal > 0 ? ((i.diskTotal - i.diskFree) / i.diskTotal) * 100 : 0,
-  }
 }
 
 function RemoveHost({ host, onClose }: { host?: HostView; onClose: () => void }) {
@@ -102,157 +100,73 @@ function RemoveHost({ host, onClose }: { host?: HostView; onClose: () => void })
   )
 }
 
-function AddHost({ open, onOpenChange, hosts, now }: { open: boolean; onOpenChange: (o: boolean) => void; hosts: HostView[]; now: number }) {
-  const [name, setName] = useState("")
-  const [made, setMade] = useState<{ token: JoinToken; command: string; server: string }>()
-  const [copied, setCopied] = useState(false)
-  useEffect(() => {
-    if (!open) {
-      setMade(undefined)
-      setName("")
-      setCopied(false)
-    }
-  }, [open])
-  const joined = made && hosts.find((h) => Date.parse(h.created) >= Date.parse(made.token.created) && h.name === (made.token.name || h.name))
-  const left = made ? Date.parse(made.token.expires) - now : 0
-  const create = () => api.newToken(name.trim()).then(setMade, (e) => toast.error(e.message))
+// Revoked lists the machines that may not connect any more, and why.
+function Revoked({ hosts }: { hosts: HostView[] }) {
+  if (hosts.length === 0) return null
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>Add a host</DialogTitle>
-          <DialogDescription>
-            Any Linux machine with Docker can become a host. It connects out to this server and needs no open port.
-          </DialogDescription>
-        </DialogHeader>
-        {!made ? (
-          <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); create() }}>
-            <label htmlFor="host-name" className="font-medium text-muted-foreground text-sm">Name</label>
-            <Input id="host-name" autoFocus value={name} placeholder="For example fab-02" onChange={(e) => setName(e.target.value)} />
-            <Button type="submit" size="lg" className="self-start">Create join command</Button>
-          </form>
-        ) : (
-          <div className="flex flex-col gap-3">
-            <p>Run this on the new machine as root or with sudo:</p>
-            <div className="relative">
-              <pre className="mono max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-sm bg-code p-3 pr-11">{made.command}</pre>
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                className="absolute top-1.5 right-1.5"
-                aria-label="Copy the command"
-                onClick={() => navigator.clipboard.writeText(made.command).then(() => { setCopied(true); toast.success("Command copied") }, () => toast.error("Could not copy"))}
-              >
-                {copied ? <CheckIcon weight="bold" /> : <CopyIcon weight="bold" />}
-              </Button>
-            </div>
-            <p className="text-muted-foreground text-sm tnum">
-              {left > 0 ? <>Works once, for the next <span className="text-foreground">{countdown(left)}</span>.</> : "The command has expired. Create a new one."}
-              {" "}The machine must reach {made.server}. It checks what it downloads, makes its own key and trusts this server only by
-              the fingerprint in the command.
-            </p>
-            <div className="flex items-center gap-2 rounded-lg border p-3">
-              {joined ? (
-                <><CheckIcon weight="bold" className="size-4" /> {joined.name} joined{joined.connected ? " and is connected." : ". Waiting for its connection."}</>
-              ) : (
-                <><span className="size-2 animate-state-pulse rounded-full bg-foreground" /> Waiting for the host to join</>
-              )}
-            </div>
+    <Box className="gap-2 p-4.5">
+      <BoxHead icon={<UnplugIcon />} title="Revoked" note={plural(hosts.length, "machine")} />
+      <div className="flex flex-col">
+        {hosts.map((h) => (
+          <div key={h.id} className="flex min-h-8 min-w-0 items-center gap-3">
+            <span className="w-40 shrink-0 truncate">{h.name}</span>
+            <span className="min-w-0 truncate text-[12.5px] text-dim">{[time(h.removed), h.removedWhy].filter(Boolean).join(" · ")}</span>
           </div>
-        )}
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function OpenJoins({ now }: { now: number }) {
-  const { data: tokens, refresh } = usePolled(api.tokens, 10000)
-  const open = (tokens ?? []).filter((t) => !t.used && Date.parse(t.expires) > now)
-  if (open.length === 0) return null
-  return (
-    <section className="flex flex-col gap-2.5">
-      <SectionLabel className="px-1">Open join commands</SectionLabel>
-      <ListCard>
-        {open.map((t) => (
-          <Row key={t.hash}>
-            <RowText title={t.name || "Unnamed host"} sub={`Created ${time(t.created)}`} />
-            <span className="text-muted-foreground text-sm tnum">expires in {countdown(Date.parse(t.expires) - now)}</span>
-            <Button variant="outline" onClick={() => api.revokeToken(t.hash).then(refresh, (e) => toast.error(e.message))}>Revoke</Button>
-          </Row>
         ))}
-      </ListCard>
-    </section>
+      </div>
+    </Box>
   )
 }
 
 export function HostsPage() {
   const { snapshot } = useHosts()
+  const { data: runs } = useRuns()
+  const { data: version } = usePolled(api.version, 0)
+  const { data: settings } = usePolled(api.settings, 60000)
+  const { data: images } = usePolled(api.images, 60000)
+  const { data: tokens, refresh: refreshTokens } = usePolled(api.tokens, 10000)
   const [adding, setAdding] = useState(false)
   const [removing, setRemoving] = useState<HostView>()
-  const now = snapshot ? Date.parse(snapshot.time) : Date.now()
+  // The server's clock says how old things are; without its stream the
+  // countdowns still tick.
+  const tick = useNow()
+  const now = snapshot ? Date.parse(snapshot.time) : tick
   const hosts = snapshot?.hosts ?? []
   const active = hosts.filter((h) => !h.removed)
-  const removed = hosts.filter((h) => h.removed)
 
   return (
-    <Page>
+    <Page width="max-w-none" className={pageClass}>
       <PageHeader
-        title="Hosts"
-        sub="The machines that run sandboxes. Each connects out to this server."
-        action={<Button size="lg" onClick={() => setAdding(true)}>Add host</Button>}
+        title="Machines"
+        sub={`Servers that run sandboxes. Each run gets its own sandbox on one machine.${snapshot ? ` ${fleetLine(hosts)}` : ""}`}
+        action={
+          <div className="flex items-center gap-4">
+            <IconButton label="Lifetime defaults" variant="secondary" asChild>
+              <Link href="/settings/lifetimes"><SlidersHorizontalIcon /></Link>
+            </IconButton>
+            <IconButton label="Add a machine" variant="default" className="rounded-full" onClick={() => setAdding(true)}>
+              <PlusIcon />
+            </IconButton>
+          </div>
+        }
       />
       {!snapshot && <Empty title="Loading" />}
       {active.length > 0 && (
-        <ListCard>
-          {active.map((h) => {
-            const l = load(h)
-            const iso = isolationLabel(h.info?.runtime)
-            return (
-              <div key={h.id} className="flex min-h-(--row-h) items-center gap-3 pr-2 hover:bg-muted">
-                <Link href={`/settings/hosts/${h.id}`} className="flex min-w-0 flex-1 flex-wrap items-center gap-3 py-2.5 pl-4">
-                  <RowText
-                    className="basis-40"
-                    title={<>{h.name}{h.local && <span className="font-normal text-muted-foreground"> · this server</span>}</>}
-                    sub={[hostState(h), h.info && `${h.info.sandboxes} ${h.info.sandboxes === 1 ? "sandbox" : "sandboxes"}`, h.info && iso.name].filter(Boolean).join(" · ")}
-                  />
-                  {l && h.connected && (
-                    <>
-                      <LabeledMeter label="CPU" value={l.cpu} className="w-24" />
-                      <LabeledMeter label="Memory" value={l.memory} className="w-24" />
-                      <LabeledMeter label="Disk" value={l.disk} className="w-24" />
-                    </>
-                  )}
-                </Link>
-                {!h.local && (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button variant="ghost" size="icon" aria-label={`Actions for ${h.name}`}><DotsThreeIcon weight="bold" /></Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="w-48">
-                      <DropdownMenuItem asChild><Link href={`/settings/hosts/${h.id}`}>Details</Link></DropdownMenuItem>
-                      <DropdownMenuItem onSelect={() => setRemoving(h)}>Revoke</DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                )}
-              </div>
-            )
-          })}
-        </ListCard>
+        // As many machines across as fit at 260px, at least three at the
+        // narrowest window; fewer machines share the width between them.
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,260px),1fr))] gap-4">
+          {active.map((h) => (
+            <MachineCard key={h.id} host={h} runs={runs ?? []} now={now} server={version?.version} onRevoke={setRemoving} />
+          ))}
+        </div>
       )}
-      <OpenJoins now={now} />
-      {removed.length > 0 && (
-        <section className="flex flex-col gap-2.5">
-          <SectionLabel className="px-1">Revoked</SectionLabel>
-          <ListCard>
-            {removed.map((h) => (
-              <Row key={h.id}>
-                <RowText strong={false} title={h.name} sub={`${time(h.removed)} · ${h.removedWhy}`} />
-              </Row>
-            ))}
-          </ListCard>
-        </section>
-      )}
-      <AddHost open={adding} onOpenChange={setAdding} hosts={hosts} now={now} />
+      {snapshot && active.length === 0 && <Empty title="No machine has joined yet">Add one with the command below.</Empty>}
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,400px),1fr))] items-start gap-4">
+        <LimitsBox settings={settings} images={images} />
+        <AddMachineBox hosts={hosts} tokens={tokens ?? []} now={now} refreshTokens={refreshTokens} />
+      </div>
+      <Revoked hosts={hosts.filter((h) => h.removed)} />
+      <AddMachineDialog open={adding} onOpenChange={setAdding} hosts={hosts} now={now} onMade={refreshTokens} />
       <RemoveHost host={removing} onClose={() => setRemoving(undefined)} />
     </Page>
   )
@@ -264,6 +178,15 @@ const channels: Record<ConnKind, { name: string; what: string }> = {
   egress: { name: "Egress", what: "model APIs and internet for sandboxes, asked by the host" },
 }
 
+function Figure({ value, sub, className }: { value: string; sub: ReactNode; className?: string }) {
+  return (
+    <span className={cn("flex w-28 shrink-0 flex-col", className)}>
+      <span className="tnum">{value}</span>
+      <span className="text-[12.5px] text-dim tnum">{sub}</span>
+    </span>
+  )
+}
+
 function Channel({ host, kind, now, history }: { host: HostView; kind: ConnKind; now: number; history: Map<string, Sample[]> }) {
   const c: ConnStatus | undefined = host.conns.find((x) => x.kind === kind)
   const samples = history.get(`${host.id}/${kind}`) ?? []
@@ -273,148 +196,179 @@ function Channel({ host, kind, now, history }: { host: HostView; kind: ConnKind;
   const rtt = kind === "egress" ? own?.rttMillis : c?.rttMillis
   if (!c) {
     return (
-      <Row>
-        <RowText title={name} sub={own ? `Not connected · the host says ${own.state}, attempt ${own.attempts}${own.lastError ? `: ${own.lastError}` : ""}` : `Not connected · ${what}`} />
-      </Row>
+      <div className="flex min-h-11 flex-col justify-center py-1">
+        <span className="font-semibold">{name} is not connected</span>
+        <span className="text-[12.5px] text-dim">
+          {own ? `The host says ${own.state}, attempt ${own.attempts}${own.lastError ? `: ${own.lastError}` : ""}` : what}
+        </span>
+      </div>
     )
   }
   return (
-    <Row className="flex-wrap">
-      <RowText className="basis-40" title={name} sub={`Open for ${span(c.since, now)} · ${what}`} />
-      <span className="flex w-28 flex-col text-sm">
-        <span className="tnum">{rtt ? `${rtt.toFixed(1)} ms` : "–"}</span>
-        <Sparkline values={samples.map((s) => s.rtt).filter((v) => v > 0)} />
+    <div className="flex min-h-11 flex-wrap items-center gap-x-6 gap-y-2 py-1">
+      <span className="flex min-w-48 flex-1 flex-col">
+        <span className="font-medium">{name}</span>
+        <span className="text-[12.5px] text-dim">Open for {span(c.since, now)} · {what}</span>
       </span>
-      <span className="flex w-24 flex-col text-sm tnum">
-        <span>{rate(samples.at(-1)?.inRate ?? 0)}</span>
-        <span className="text-muted-foreground text-xs">in, {bytes(c.bytesIn)}</span>
-      </span>
-      <span className="flex w-24 flex-col text-sm tnum">
-        <span>{rate(samples.at(-1)?.outRate ?? 0)}</span>
-        <span className="text-muted-foreground text-xs">out, {bytes(c.bytesOut)}</span>
-      </span>
-      <span className="w-20 text-right text-muted-foreground text-sm tnum">{c.streamsActive} of {c.maxStreams}</span>
-    </Row>
+      <Figure value={rtt ? `${rtt.toFixed(1)} ms` : "–"} sub={<Sparkline className="h-4.5" values={samples.map((s) => s.rtt).filter((v) => v > 0)} />} />
+      <Figure value={rate(samples.at(-1)?.inRate ?? 0)} sub={`in, ${bytes(c.bytesIn)}`} />
+      <Figure value={rate(samples.at(-1)?.outRate ?? 0)} sub={`out, ${bytes(c.bytesOut)}`} />
+      <Figure value={`${c.streamsActive} of ${c.maxStreams}`} sub="streams" className="w-20 text-right" />
+    </div>
   )
 }
 
+// Log is the connection log of one machine, newest first. Rows are parted
+// by space only.
 function Log({ events, now }: { events: LinkEvent[]; now: number }) {
   if (events.length === 0) return null
   return (
-    <section className="flex flex-col gap-2.5">
-      <SectionLabel className="px-1">Connection log</SectionLabel>
-      <ListCard className="max-h-96 overflow-y-auto">
+    <Box className="gap-2 p-4.5">
+      <BoxHead icon={<ScrollTextIcon />} title="Connection log" note={`last ${plural(events.length, "event")}`} />
+      <div className="-mx-1 flex max-h-96 flex-col overflow-y-auto px-1">
         {events.map((e, i) => (
-          <div key={i} className="flex items-baseline gap-3 px-4 py-2 text-sm">
-            <span className="w-14 shrink-0 text-muted-foreground tnum">{span(e.time, now)}</span>
-            <span className={cn("shrink-0", /refused|interrupted|removed/.test(e.what) && "font-medium")}>{e.kind ? `${e.kind} ${e.what}` : e.what}</span>
-            <span className="min-w-0 truncate text-muted-foreground">{e.detail}</span>
+          <div key={i} className="flex min-h-7.5 min-w-0 items-baseline gap-3 py-1 text-sm">
+            <span className="w-16 shrink-0 text-dim tnum">{span(e.time, now)}</span>
+            <span className={cn("shrink-0", /refused|interrupted|removed|closed/.test(e.what) && "font-semibold")}>{e.kind ? `${e.kind} ${e.what}` : e.what}</span>
+            <span className="min-w-0 truncate text-muted-foreground" title={e.detail}>{e.detail}</span>
           </div>
         ))}
-      </ListCard>
-    </section>
+      </div>
+    </Box>
+  )
+}
+
+// headline is the sentence under a machine's name: how it is, and since
+// when.
+function headline(host: HostView, now: number): string {
+  switch (standing(host)) {
+    case "revoked":
+      return `Revoked ${time(host.removed)}${host.removedWhy ? `: ${host.removedWhy}` : ""}.`
+    case "offline": {
+      const last = ago(host.lastSeen, now)
+      return `Not connected${last ? `, last seen ${last}` : ""}.`
+    }
+    case "attention":
+      return `${problem(host) ?? hostState(host)}.`
+    case "online": {
+      const control = host.conns.find((c) => c.kind === "control")
+      return `Connected for ${span(control?.since, now)}. All three connections are up and mirroring is live.`
+    }
+  }
+}
+
+// About is what the machine reports of itself: size, isolation, image and
+// the way out for its sandboxes.
+function About({ host, now }: { host: HostView; now: number }) {
+  const info = host.info
+  const rows: [string, ReactNode][] = []
+  if (!info) rows.push(["Report", host.infoError ?? "No report yet"])
+  else {
+    const iso = isolationLabel(info.runtime)
+    rows.push(
+      ["Size", specs(info)],
+      ["Load", `${info.load1.toFixed(2)}, measured ${ago(host.infoAt, now) ?? "–"}`],
+      ["Isolation", `${iso.name}, ${iso.detail}`],
+      ["Docker", <span key="docker" className="mono">{info.docker || "–"} · runtime {info.runtime || "–"}</span>],
+      ["Sandbox image", <span key="image" title={info.image}><span className="mono">{info.image}</span>{info.imageReady ? " · ready" : " · missing"}</span>],
+    )
+    const out = info.egress
+    if (out?.problem) rows.push(["Way out", `None: ${out.problem}`])
+    else if (out) {
+      rows.push(
+        ["Way out", `Through ${out.gateway} · network ${out.network} · firewall ${out.firewall}`],
+        ["Requests out", (
+          <Link key="requests" href="/settings/network" className="tnum underline-offset-3 hover:underline">
+            {out.requests.toLocaleString()} · {out.denied} refused · {out.active} open
+          </Link>
+        )],
+      )
+    }
+    const errors = info.errors ?? []
+    errors.forEach((e, i) => rows.push([errors.length > 1 ? `Error ${i + 1}` : "Error", <span key={e} title={e}>{e}</span>]))
+  }
+  return (
+    <Box className="gap-3 p-4.5">
+      <BoxHead icon={<CpuIcon />} title="Machine" note={info ? `${info.os}/${info.arch}` : undefined} />
+      <Facts className="grid-cols-[120px_minmax(0,1fr)] gap-x-3 gap-y-2.5" items={rows} />
+    </Box>
+  )
+}
+
+// Identity is how the machine mirrors its runs to the server and how it
+// proves who it is.
+function Identity({ host, now }: { host: HostView; now: number }) {
+  const conn = host.conns[0]
+  const sync = host.sync
+  const rows: [string, ReactNode][] = [
+    ["Events", `${sync.events.toLocaleString()} this session${sync.lastEvent ? `, the last ${span(sync.lastEvent, now)} ago` : ""}`],
+    ["Runs here", String(host.runs)],
+  ]
+  if (sync.lastError) rows.push(["Last error", <span key="error" title={sync.lastError}>{sync.lastError}</span>])
+  rows.push(
+    ["Joined", time(host.created)],
+    ["Certificate", <span key="serial" className="mono">{host.certSerial || "–"}</span>],
+    ["Fingerprint", <span key="fingerprint" className="mono" title={host.certFingerprint}>{host.certFingerprint || "–"}</span>],
+    ["Valid until", time(host.certExpires)],
+    ["Encryption", conn ? [conn.tlsVersion && `TLS ${conn.tlsVersion}`, conn.cipher].filter(Boolean).join(" · ") || "–" : "–"],
+    ["Connects from", <span key="remote" className="mono">{conn?.remote || "–"}</span>],
+  )
+  return (
+    <Box className="gap-3 p-4.5">
+      <BoxHead icon={<FingerprintIcon />} title="Mirroring and identity" note={`${sync.state} for ${span(sync.since, now)}`} />
+      <Facts className="grid-cols-[120px_minmax(0,1fr)] gap-x-3 gap-y-2.5" items={rows} />
+    </Box>
   )
 }
 
 export function HostPage({ id }: { id: string }) {
   const { snapshot, history } = useHosts()
+  const { data: runs } = useRuns()
+  const { data: version } = usePolled(api.version, 0)
   const [removing, setRemoving] = useState<HostView>()
-  const now = snapshot ? Date.parse(snapshot.time) : Date.now()
+  const now = snapshot ? Date.parse(snapshot.time) : 0
   const host = snapshot?.hosts.find((h) => h.id === id)
   const events = useMemo(() => (snapshot?.log ?? []).filter((e) => e.host === id).slice(-50).reverse(), [snapshot, id])
-  if (!snapshot) return <Page><Empty title="Loading" /></Page>
-  if (!host) return <Page><PageHeader back={<BackToSettings to="/settings/hosts" label="Hosts" />} title="No such host" /></Page>
-  const info = host.info
-  const l = load(host)
-  const iso = isolationLabel(info?.runtime)
+  if (!snapshot) return <Page width="max-w-none" className={pageClass}><Empty title="Loading" /></Page>
+  if (!host) {
+    return (
+      <Page width="max-w-none" className={pageClass}>
+        <PageHeader title="No such machine" sub="It is not in this fleet. The machines that are have their own pages under Machines." />
+      </Page>
+    )
+  }
   return (
-    <Page>
+    <Page width="max-w-none" className={pageClass}>
       <PageHeader
-        back={<BackToSettings to="/settings/hosts" label="Hosts" />}
         title={host.name}
-        sub={`${hostState(host)}${!host.connected && host.lastSeen ? `, last seen ${span(host.lastSeen, now)} ago` : ""}`}
-        action={!host.local && !host.removed && <Button variant="outline" size="lg" onClick={() => setRemoving(host)}>Revoke</Button>}
+        badge={<StandingPill host={host} />}
+        sub={headline(host, now)}
+        action={!host.local && !host.removed && (
+          <IconButton label="Revoke this machine" variant="secondary" onClick={() => setRemoving(host)}><UnplugIcon /></IconButton>
+        )}
       />
-
-      {!host.removed && (
-        <section className="flex flex-col gap-2.5">
-          <SectionLabel className="px-1">Connections</SectionLabel>
-          <ListCard>
-            <Channel host={host} kind="control" now={now} history={history} />
-            <Channel host={host} kind="data" now={now} history={history} />
-            <Channel host={host} kind="egress" now={now} history={history} />
-          </ListCard>
-        </section>
-      )}
-
-      <section className="flex flex-col gap-2.5">
-        <SectionLabel className="px-1">Machine</SectionLabel>
-        <ListCard>
-          {info ? (
-            <>
-              <Row className="flex-wrap">
-                <RowText className="basis-40" title={`${info.cpus} CPUs · ${info.os}/${info.arch}`} sub={`Load ${info.load1.toFixed(2)} · measured ${span(host.infoAt, now)} ago`} />
-                {l && (
-                  <>
-                    <LabeledMeter label="CPU" value={l.cpu} className="w-24" />
-                    <LabeledMeter label="Memory" value={l.memory} note={`${bytes(info.memTotal - info.memFree)} of ${bytes(info.memTotal)}`} className="w-32" />
-                    <LabeledMeter label="Disk" value={l.disk} note={`${bytes(info.diskTotal - info.diskFree)} of ${bytes(info.diskTotal)}`} className="w-32" />
-                  </>
-                )}
-              </Row>
-              <Row>
-                <RowText title={`${iso.name}, ${iso.detail}`} sub={`Docker ${info.docker || "–"} · runtime ${info.runtime}`} />
-                <span className="text-muted-foreground text-sm">{info.sandboxes} {info.sandboxes === 1 ? "sandbox" : "sandboxes"} awake</span>
-              </Row>
-              <Row>
-                <RowText title={info.image} sub={info.imageReady ? "Sandbox image is ready" : "Sandbox image is missing. Build it on the host."} />
-              </Row>
-              {info.egress && (
-                <Row className="flex-wrap">
-                  <RowText
-                    className="basis-60"
-                    title={info.egress.problem ? "Sandboxes have no way out" : `Sandboxes reach out through ${info.egress.gateway}`}
-                    sub={info.egress.problem ?? `Network ${info.egress.network} · firewall ${info.egress.firewall}`}
-                  />
-                  {!info.egress.problem && (
-                    <Link href="/settings/network" className="text-muted-foreground text-sm tnum hover:text-foreground">
-                      {info.egress.requests.toLocaleString()} requests · {info.egress.denied} refused · {info.egress.active} open
-                    </Link>
-                  )}
-                </Row>
-              )}
-              {info.errors?.map((e) => <Row key={e}><RowText strong={false} title={e} /></Row>)}
-            </>
-          ) : (
-            <Row><RowText strong={false} title={host.infoError ?? "No report yet"} /></Row>
-          )}
-        </ListCard>
-      </section>
-
-      <section className="flex flex-col gap-2.5">
-        <SectionLabel className="px-1">Mirroring and identity</SectionLabel>
-        <div className="rounded-box bg-card p-4">
-          <Facts
-            className="grid-cols-[160px_minmax(0,1fr)]"
-            items={[
-              ["Mirroring", `${host.sync.state} for ${span(host.sync.since, now)}`],
-              ["Events this session", host.sync.events.toLocaleString()],
-              ["Last event", host.sync.lastEvent ? `${span(host.sync.lastEvent, now)} ago` : "–"],
-              ["Runs on this host", String(host.runs)],
-              ...(host.sync.lastError ? [["Last error", host.sync.lastError] as [string, string]] : []),
-              ["Host version", <span className="mono">{info?.version ?? host.conns[0]?.hostVersion ?? "–"}</span>],
-              ["Joined", time(host.created)],
-              ["Certificate", <span className="mono">{host.certSerial}</span>],
-              ["Fingerprint", <span className="mono" title={host.certFingerprint}>{host.certFingerprint}</span>],
-              ["Valid until", time(host.certExpires)],
-              ["Encryption", host.conns[0] ? `${host.conns[0].tlsVersion} · ${host.conns[0].cipher}` : "–"],
-              ["Connects from", <span className="mono">{host.conns[0]?.remote ?? "–"}</span>],
-            ]}
-          />
+      <div className="flex flex-col gap-4">
+        <Box className="@container gap-4 p-4.5">
+          <BoxHead icon={<GaugeIcon />} title="Load and sandboxes" note={specLine(host)} />
+          <MachineFigures host={host} runs={runs ?? []} />
+          <AgentLine host={host} now={now} server={version?.version} />
+        </Box>
+        {!host.removed && (
+          <Box className="gap-2 p-4.5">
+            <BoxHead icon={<CableIcon />} title="Connections" note={`${host.conns.length} of 3 open`} />
+            <div className="flex flex-col gap-1">
+              <Channel host={host} kind="control" now={now} history={history} />
+              <Channel host={host} kind="data" now={now} history={history} />
+              <Channel host={host} kind="egress" now={now} history={history} />
+            </div>
+          </Box>
+        )}
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,400px),1fr))] gap-4">
+          <About host={host} now={now} />
+          <Identity host={host} now={now} />
         </div>
-      </section>
-
-      <Log events={events} now={now} />
+        <Log events={events} now={now} />
+      </div>
       <RemoveHost host={removing} onClose={() => setRemoving(undefined)} />
     </Page>
   )

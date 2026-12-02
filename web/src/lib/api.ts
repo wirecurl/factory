@@ -67,6 +67,50 @@ export interface PullRequest {
   by?: string
 }
 
+// A run's links: what its conversation names, the issue it came from, its
+// pull request, the runs that name it and other runs of the same issues.
+export interface LinkRef {
+  kind: "run" | "issue"
+  run?: string
+  repo?: string
+  number?: number
+}
+
+export interface RunBrief {
+  id: string
+  title?: string
+  state: RunState
+  container?: string
+  owner: string
+  repo?: string
+  branch?: string
+  pullRequest?: PullRequest
+  updated: string
+}
+
+export interface Issue {
+  number: number
+  title: string
+  state: "open" | "closed" | "merged"
+  pull?: boolean
+  url: string
+  updated: string
+}
+
+export interface RunLink {
+  ref: LinkRef
+  how: "mentions" | "mentioned" | "source" | "pull" | "shares"
+  via?: LinkRef
+  time?: string
+  run?: RunBrief
+  issue?: Issue
+}
+
+export interface RunLinks {
+  source?: RunSource
+  links: RunLink[]
+}
+
 export interface GitCommit {
   sha: string
   subject: string
@@ -154,6 +198,8 @@ export interface AgentCommand {
   name: string
   description?: string
   hint?: string
+  // set by the interface: a skill of the run's profile
+  skill?: boolean
 }
 
 // Limits are the subscription limits the agent reports, such as the
@@ -569,6 +615,26 @@ export interface ImagesView {
   hosts: { id: string; name: string; connected: boolean; sync?: ImageSync }[]
 }
 
+// RepoSetup is what a repository's image adds to the sandbox image, and
+// that image: Debian packages, a script run as root, and the language
+// versions the repository's version files pin.
+export interface RepoSetup {
+  repo: string
+  setup: { packages?: string[]; script?: string }
+  state?: {
+    name: string
+    present: boolean
+    image: ImageInfo
+    // current: built from this setup and the version files as they are.
+    current: boolean
+    tools?: string[]
+    build: { running: boolean; log?: string[]; error?: string; started?: string; finished?: string }
+  }
+  // tools: the version files the repository has now.
+  tools?: string[]
+  toolsError?: string
+}
+
 export interface Webhook {
   id: string
   name: string
@@ -974,6 +1040,11 @@ export const api = {
   testWebhook: (id: string) => call<Delivery>("POST", `/api/webhooks/${id}/test`),
   images: () => call<ImagesView>("GET", "/api/images"),
   buildImage: () => call<ImagesView>("POST", "/api/images/build"),
+  repoSetups: () => call<RepoSetup[]>("GET", "/api/images/repos"),
+  repoSetup: (repo: string) => call<RepoSetup>("GET", `/api/images/repos/${repo}`),
+  putRepoSetup: (repo: string, setup: RepoSetup["setup"]) => call<RepoSetup>("PUT", `/api/images/repos/${repo}`, setup),
+  buildRepoImage: (repo: string) => call<RepoSetup>("POST", `/api/images/repos/${repo}/build`),
+  removeRepoSetup: (repo: string) => call<void>("DELETE", `/api/images/repos/${repo}`),
   syncHostImage: (id: string) => call<void>("POST", `/api/hosts/${encodeURIComponent(id)}/image`),
   domains: () => call<DomainsView>("GET", "/api/domains"),
   saveDomains: (d: DomainsRequest) => call<DomainsView>("PUT", "/api/domains", d),
@@ -1003,6 +1074,8 @@ export const api = {
     call<GitView>("PUT", "/api/git", b),
   repos: (fresh = false) => call<GitHubRepo[]>("GET", `/api/git/repos${fresh ? "?fresh=1" : ""}`),
   runGit: (id: string) => call<RunGit>("GET", `${run(id)}/git`),
+  runLinks: (id: string) => call<RunLinks>("GET", `${run(id)}/links`),
+  issues: (repo: string, q: string) => call<Issue[]>("GET", `/api/git/repos/${repo.split("/").map(encodeURIComponent).join("/")}/issues?q=${encodeURIComponent(q)}`),
   gitCommit: (id: string, message: string) => call<GitResult>("POST", `${run(id)}/git/commit`, { message }),
   gitPush: (id: string) => call<GitResult>("POST", `${run(id)}/git/push`),
   openPull: (id: string, b: { title?: string; body?: string; draft?: boolean }) => call<PullRequest>("POST", `${run(id)}/pull-request`, b),

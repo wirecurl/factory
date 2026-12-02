@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils"
 
 import { ListCard, Page, PageHeader, Row, RowText, SectionLabel } from "./bits"
 import { ago, bytes } from "./format"
+import { RepoImages } from "./repo-images"
 
 const short = (id?: string) => (id ? id.replace(/^sha256:/, "").slice(0, 12) : "none")
 
@@ -95,6 +96,8 @@ export function ImagePage() {
               ))}
             </ListCard>
           </section>
+
+          <RepoImages />
 
           <section className="flex flex-col gap-2.5">
             <button type="button" className="self-start px-1 text-muted-foreground text-sm underline-offset-2 hover:underline" onClick={() => setShowFile(!showFile)}>

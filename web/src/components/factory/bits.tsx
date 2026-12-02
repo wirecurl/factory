@@ -1,10 +1,12 @@
 // Small building blocks every screen shares. They carry the rules of
 // the design so that screens stay plain layout: boxes are borderless fills on
-// the content ground, list rows are 46px, meters are grey and turn ink from
-// 90%, section labels are 13px medium and muted.
+// the content ground with 18px corners, what you click is a pill, list rows
+// are 46px, meters are an ink fill on a quiet track, section labels are 13px
+// medium and muted. See design/factory-ui-e/SPEC.md.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react"
 import { Link } from "wouter"
+import { ChevronRightIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -63,12 +65,12 @@ export function Avatar({ name, className }: { name?: string; className?: string 
   )
 }
 
-// Meter is a usage or load bar. Grey, full ink from 90%.
+// Meter is a usage or load bar: an ink fill on a quiet track.
 export function Meter({ value, className }: { value: number; className?: string }) {
   const p = Math.max(0, Math.min(100, value))
   return (
-    <span className={cn("block h-1.5 min-w-0 overflow-hidden rounded-[3px] bg-accent", className)}>
-      <i className={cn("block h-full rounded-[3px] transition-[width,background-color] duration-500 ease-(--ease-out-soft)", p >= 90 ? "bg-foreground" : "bg-muted-foreground")} style={{ width: `${p}%` }} />
+    <span className={cn("block h-1.5 min-w-0 overflow-hidden rounded-full bg-track", className)}>
+      <i className={cn("block h-full rounded-full transition-[width,background-color] duration-500 ease-(--ease-out-soft)", "bg-foreground")} style={{ width: `${p}%` }} />
     </span>
   )
 }
@@ -174,13 +176,13 @@ export function Segmented<T extends string>({
     if (mark && !moved) requestAnimationFrame(() => setMoved(true))
   }, [mark, moved])
   return (
-    <div ref={track} role="tablist" aria-label={label} className={cn("relative inline-flex flex-wrap gap-0.5 rounded-md bg-muted", size === "sm" ? "p-0.5" : "p-[3px]", className)}>
+    <div ref={track} role="tablist" aria-label={label} className={cn("relative inline-flex flex-wrap rounded-full bg-muted", size === "sm" ? "gap-0.5 p-[3px]" : "gap-1 p-1", className)}>
       {mark && (
         <span
           aria-hidden
           style={{ left: mark.left, top: mark.top, width: mark.width, height: mark.height }}
           className={cn(
-            "absolute rounded-[5px] bg-card shadow-[0_1px_2px_oklch(0_0_0/.12)] dark:bg-accent dark:shadow-[inset_0_1px_0_oklch(1_0_0/.06)]",
+            "absolute rounded-full bg-background shadow-[0_1px_2px_oklch(0_0_0/.12)] dark:bg-accent dark:shadow-[inset_0_1px_0_oklch(1_0_0/.06)]",
             moved && "transition-[left,top,width,height] duration-(--duration-base) ease-(--ease-out-soft)",
           )}
         />
@@ -197,8 +199,8 @@ export function Segmented<T extends string>({
           aria-selected={o.value === value}
           onClick={() => onChange(o.value)}
           className={cn(
-            "relative inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[5px] font-medium text-muted-foreground transition-colors duration-(--duration-quick) hover:text-foreground",
-            size === "sm" ? "h-5.5 px-2 text-xs" : "h-7 px-3 text-sm",
+            "relative inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full font-medium text-muted-foreground transition-colors duration-(--duration-quick) hover:text-foreground",
+            size === "sm" ? "h-6 px-3 text-xs" : "h-8 px-4 text-sm",
             o.value === value && "text-foreground",
           )}
         >
@@ -236,11 +238,12 @@ export function Reveal({ open, children, className }: { open: boolean; children:
 // settings. The area that scrolls spans the whole space, so the scroll bar
 // sits at the edge.
 // Page is the scrolling content of a page. bar, such as a SaveBar, stays at
-// the bottom of the view: below short content, over long content.
+// the bottom of the view: below short content, over long content. On a
+// phone the document scrolls instead, so the browser can hide its bars.
 export function Page({ width = columns.page, className, bar, children }: { width?: string; className?: string; bar?: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex h-full min-w-0 flex-1 flex-col overflow-y-auto">
-      <div className={cn("mx-auto flex w-full shrink-0 grow flex-col gap-6 px-8 pt-8 pb-16", width, className)}>{children}</div>
+    <div className="flex h-full min-w-0 flex-1 flex-col overflow-y-auto overscroll-contain max-md:h-auto max-md:overflow-visible">
+      <div className={cn("mx-auto flex w-full shrink-0 grow flex-col gap-6 px-8 pt-8 pb-16 max-md:gap-5 max-md:px-4 max-md:pt-1 max-md:pb-10", width, className)}>{children}</div>
       {bar}
     </div>
   )
@@ -279,35 +282,78 @@ export function SaveBar({ changed, saving, disabled, onSave, onDiscard, label = 
   }, [changed, blocked, onSave])
   if (!changed) return null
   return (
-    <div className="pointer-events-none sticky bottom-0 z-20 flex shrink-0 justify-center px-8 pb-5">
+    <div className="pointer-events-none sticky bottom-0 z-20 flex shrink-0 justify-center px-8 pb-5 max-md:bottom-(--dock,0px) max-md:px-3 max-md:pb-3">
       <div
         role="region"
         aria-label="Unsaved changes"
-        className="pointer-events-auto flex animate-in items-center gap-1 rounded-[14px] bg-secondary py-1.5 pr-1.5 pl-4 shadow-[0_10px_30px_-6px_rgb(0_0_0/.45)] duration-(--duration-quick) fade-in-0 slide-in-from-bottom-3"
+        className="pointer-events-auto flex animate-in items-center gap-1 rounded-full bg-secondary py-1.5 pr-1.5 pl-5 max-md:w-full max-md:pl-4 shadow-[0_10px_30px_-6px_rgb(0_0_0/.45)] duration-(--duration-quick) fade-in-0 slide-in-from-bottom-3"
       >
-        <span className="mr-2 text-muted-foreground text-sm">{note}</span>
+        <span className="mr-2 truncate text-muted-foreground text-sm">{note}</span>
         <Button variant="ghost" className="hover:bg-accent" onClick={onDiscard} disabled={saving}>Discard</Button>
         <Button onClick={onSave} disabled={blocked}>
           {saving ? "Saving…" : label}
-          <Kbd className="ml-0.5">⌘S</Kbd>
+          <Kbd className="ml-0.5 max-md:hidden">⌘S</Kbd>
         </Button>
       </div>
     </div>
   )
 }
 
-// PageHeader is a page title with one muted sentence and at most one
-// primary action on the right.
-export function PageHeader({ title, sub, action, back }: { title: ReactNode; sub?: ReactNode; action?: ReactNode; back?: ReactNode }) {
+// PageHeader is a page title (22px) with one muted sentence, and on the
+// right the page's icon actions and at most one primary action.
+export function PageHeader({ title, sub, action, back, badge }: { title: ReactNode; sub?: ReactNode; action?: ReactNode; back?: ReactNode; badge?: ReactNode }) {
   return (
-    <header className="flex flex-wrap items-center gap-3">
+    <header className="flex flex-wrap items-start gap-3">
       <div className="flex min-w-50 flex-1 flex-col gap-1">
         {back}
-        <h1 className="font-semibold text-xl tracking-[-.01em]">{title}</h1>
-        {sub && <p className="text-muted-foreground text-sm">{sub}</p>}
+        <div className="flex min-w-0 items-center gap-3 max-md:flex-wrap max-md:gap-y-1.5">
+          <h1 className="min-w-0 truncate font-semibold text-[22px] leading-8 tracking-[-.01em] max-md:whitespace-normal max-md:text-[28px] max-md:leading-9 max-md:[overflow-wrap:anywhere]">{title}</h1>
+          {badge}
+        </div>
+        {sub && <p className="text-muted-foreground text-sm text-pretty">{sub}</p>}
       </div>
-      {action}
+      {action && <div className="flex shrink-0 items-center gap-1.5 pt-0.5">{action}</div>}
     </header>
+  )
+}
+
+// Box is a borderless box on the content ground: the one way content is
+// grouped. Nothing inside it is parted by lines, only by space.
+export function Box({ className, ...props }: ComponentProps<"section">) {
+  return <section className={cn("flex min-w-0 flex-col gap-3 rounded-box bg-card p-4", className)} {...props} />
+}
+
+// BoxHead names a box: its icon and title, a quiet note on the right, and
+// a chevron when the whole head leads to the page behind it.
+export function BoxHead({ icon, title, note, href }: { icon?: ReactNode; title: ReactNode; note?: ReactNode; href?: string }) {
+  const inner = (
+    <>
+      {icon && <span aria-hidden className="flex shrink-0 text-muted-foreground [&_svg]:size-4">{icon}</span>}
+      <h2 className={cn("min-w-0 flex-1 truncate font-semibold text-[15px]", note && "max-md:flex-none")}>{title}</h2>
+      {note && <span className="shrink-0 truncate text-dim text-[12.5px] max-md:min-w-0 max-md:flex-1 max-md:shrink max-md:text-right">{note}</span>}
+      {href && <ChevronRightIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
+    </>
+  )
+  return href ? (
+    <Link href={href} className="-mx-2 -my-1 flex min-w-0 items-center gap-2.5 rounded-[12px] px-2 py-1 transition-colors duration-(--duration-quick) hover:bg-accent">{inner}</Link>
+  ) : (
+    <div className="flex min-w-0 items-center gap-2.5">{inner}</div>
+  )
+}
+
+// SettingRow is one setting in a box: its name and a one-line explanation
+// on the left, the control on the right.
+export function SettingRow({ label, note, children, className }: { label: ReactNode; note?: ReactNode; children?: ReactNode; className?: string }) {
+  return (
+    // On a phone a control that leaves its name less than half the row
+    // moves under it.
+    <div className={cn("flex min-h-11 items-center gap-4 max-md:flex-wrap max-md:gap-y-2", className)}>
+      <div className="flex min-w-0 flex-1 flex-col max-md:min-w-[55%]">
+        <span className="font-medium">{label}</span>
+        {note && <span className="text-[12.5px] text-dim leading-4.5">{note}</span>}
+      </div>
+      {children !== undefined && <div className="flex shrink-0 items-center max-md:ml-auto max-md:max-w-full">{children}</div>}
+    </div>
   )
 }
 
@@ -326,7 +372,7 @@ export function Tag({ selected, className, ...props }: ComponentProps<"button"> 
     <button
       type="button"
       className={cn(
-        "inline-flex h-6 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-sm px-2.5 font-medium text-xs leading-none transition-colors duration-(--duration-quick)",
+        "inline-flex h-6 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 font-medium text-xs leading-none transition-colors duration-(--duration-quick)",
         selected ? "bg-foreground text-background" : "bg-muted text-muted-foreground hover:text-foreground",
         className,
       )}
@@ -351,7 +397,7 @@ export function Facts({ items, className }: { items: [string, ReactNode][]; clas
 
 export function DiffCount({ add, del, className }: { add: number; del: number; className?: string }) {
   return (
-    <span className={cn("mono whitespace-nowrap tnum", className)}>
+    <span className={cn("whitespace-nowrap tnum", className)}>
       <span className="text-diff-add">+{add}</span> <span className="text-diff-del">−{del}</span>
     </span>
   )
@@ -367,8 +413,8 @@ export function Chip({ className, ...props }: ComponentProps<"span">) {
 export function MiniMeter({ value, className }: { value: number; className?: string }) {
   const p = Math.max(0, Math.min(100, value))
   return (
-    <span className={cn("block h-1 overflow-hidden rounded-[2px] bg-accent", className)}>
-      <i className={cn("block h-full rounded-[2px] transition-[width,background-color] duration-500 ease-(--ease-out-soft)", p >= 90 ? "bg-foreground" : "bg-muted-foreground")} style={{ width: `${p}%` }} />
+    <span className={cn("block h-1 overflow-hidden rounded-full bg-track", className)}>
+      <i className={cn("block h-full rounded-full transition-[width,background-color] duration-500 ease-(--ease-out-soft)", "bg-foreground")} style={{ width: `${p}%` }} />
     </span>
   )
 }

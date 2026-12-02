@@ -18,14 +18,14 @@
   --diff-del: #2b1517; --diff-del-text: #eba9a9;
 }
 .light {
-  --surface-content: #e1e1e6;
-  --surface-nav2:    #ececf0;
-  --surface-nav:     #f6f6f8;
-  --surface-box:     #ffffff;
-  --surface-raised:  #d4d4da;
-  --surface-hover:   #cacad1;
-  --outline:         #bcbcc5;
-  --track:           #d6d6dc;
+  --surface-content: #ffffff;
+  --surface-nav2:    #f7f7f8;
+  --surface-nav:     #f0f0f2;
+  --surface-box:     #f4f4f6;
+  --surface-raised:  #e9e9ec;
+  --surface-hover:   #dfdfe4;
+  --outline:         #c4c4cc;
+  --track:           #e2e2e6;
   --text:            #0a0a0b;
   --text-secondary:  #4b4b55;
   --text-muted:      #55555e;

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { Link } from "wouter"
-import { CaretDownIcon, GitBranchIcon, GithubLogoIcon, LockSimpleIcon, XIcon } from "@phosphor-icons/react"
+import { ChevronDownIcon, FolderGit2Icon, GitBranchIcon, LockIcon, XIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
@@ -62,10 +62,10 @@ export function RepoPicker({ value, onChange, disabled }: { value: RepoChoice; o
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button type="button" variant="secondary" size="lg" disabled={disabled} className="min-w-0 shrink" aria-label="Repository">
-          <GithubLogoIcon weight={value.repo ? "fill" : "bold"} className="size-4 shrink-0" />
+          <FolderGit2Icon className="size-4 shrink-0" />
           <span className="truncate">{value.repo ? value.repo.split("/")[1] : "No repository"}</span>
           {value.repo && value.base && <span className="hidden truncate font-normal text-muted-foreground sm:inline">{value.base}</span>}
-          <CaretDownIcon weight="bold" className="size-3.5 shrink-0 text-muted-foreground" />
+          <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
         </Button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-96 p-0">
@@ -83,20 +83,20 @@ export function RepoPicker({ value, onChange, disabled }: { value: RepoChoice; o
             {offerTyped && (
               <CommandGroup forceMount>
                 <CommandItem forceMount value="__typed" onSelect={() => { pick(typed); setOpen(false) }}>
-                  <GithubLogoIcon weight="bold" />
+                  <FolderGit2Icon />
                   <span className="mono flex-1 truncate">{typed}</span>
                 </CommandItem>
               </CommandGroup>
             )}
             <CommandGroup>
               <CommandItem value="__none" onSelect={() => { pick(""); setOpen(false) }}>
-                <XIcon weight="bold" className="text-muted-foreground" />
+                <XIcon strokeWidth={2.5} className="text-muted-foreground" />
                 <span className="flex-1">No repository</span>
                 <span className="text-muted-foreground text-xs">an empty directory</span>
               </CommandItem>
               {(list ?? []).map((r) => (
                 <CommandItem key={r.name} value={r.name} onSelect={() => { pick(r.name); setOpen(false) }} className={cn(r.name === value.repo && "bg-accent/60")}>
-                  {r.private ? <LockSimpleIcon weight="bold" className="text-muted-foreground" /> : <GithubLogoIcon weight="bold" className="text-muted-foreground" />}
+                  {r.private ? <LockIcon className="text-muted-foreground" /> : <FolderGit2Icon className="text-muted-foreground" />}
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="truncate">{r.name}</span>
                     {r.description && <span className="truncate text-muted-foreground text-xs">{r.description}</span>}
@@ -109,7 +109,7 @@ export function RepoPicker({ value, onChange, disabled }: { value: RepoChoice; o
         </Command>
         {value.repo && (
           <label className="flex items-center gap-2 border-t px-4.5 py-2.5">
-            <GitBranchIcon weight="bold" className="size-4 shrink-0 text-muted-foreground" />
+            <GitBranchIcon className="size-4 shrink-0 text-muted-foreground" />
             <span className="shrink-0 text-sm">Start from</span>
             <Input
               className="mono h-8 flex-1"

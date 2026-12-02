@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from "react"
 import { Redirect, Route, Switch, useLocation } from "wouter"
+import { useTheme } from "next-themes"
 
 import iconDark from "@design/logo/app-icon-dark.svg?url"
 import iconLight from "@design/logo/app-icon-light.svg?url"
@@ -20,14 +21,16 @@ import { ImagePage } from "@/components/factory/image-page"
 import { IntegrationsPage } from "@/components/factory/integrations-page"
 import { AuthProvider, useAuth } from "@/hooks/use-auth"
 import { CleanupPage, LifetimesPage, ServerPage } from "@/components/factory/settings-page"
-import { SecondNav } from "@/components/factory/second-nav"
+import { MorePage, PhoneShell } from "@/components/factory/phone-shell"
+import { RunList, SecondNav } from "@/components/factory/second-nav"
 import { NavHandle } from "@/components/factory/resize-handle"
-import { PrimaryNav } from "@/components/factory/sidebar"
+import { PrimaryNav, useRail } from "@/components/factory/sidebar"
 import { StatusBar } from "@/components/factory/status-bar"
 import { Toolbar } from "@/components/factory/toolbar"
-import { areaOf, settingsHome } from "@/lib/nav"
+import { areaOf, moreHref, settingsHome } from "@/lib/nav"
 import { HostsProvider } from "@/hooks/use-hosts"
 import { LayoutProvider, useLayout, type NavPane } from "@/hooks/use-layout"
+import { usePhone } from "@/hooks/use-media"
 import { RunsProvider, usePolled, useRuns } from "@/hooks/use-run"
 import type { Catalog } from "@/lib/api"
 import { api } from "@/lib/api"
@@ -50,10 +53,11 @@ function Favicon() {
 }
 
 // The pages under /settings: the areas that live there, and the settings.
-function SettingsRoutes() {
+// A phone lists the settings under More, so /settings leads there.
+function SettingsRoutes({ phone }: { phone: boolean }) {
   return (
     <Switch>
-      <Route path="/settings"><Redirect to={settingsHome} replace /></Route>
+      <Route path="/settings"><Redirect to={phone ? moreHref : settingsHome} replace /></Route>
       <Route path="/settings/hosts"><HostsPage /></Route>
       <Route path="/settings/hosts/:id">{(p) => <HostPage id={p.id} />}</Route>
       <Route path="/settings/cleanup"><CleanupPage /></Route>
@@ -72,18 +76,57 @@ function SettingsRoutes() {
       <Route path="/settings/profiles/new/:role">{(p) => <ProfilePage key={`new-${p.role}`} role={p.role === "advisor" ? "advisor" : "worker"} />}</Route>
       <Route path="/settings/profiles/:id">{(p) => <ProfilePage key={p.id} id={p.id} />}</Route>
       <Route path="/settings/library"><LibraryPage /></Route>
-      <Route><Redirect to={settingsHome} replace /></Route>
+      <Route><Redirect to={phone ? moreHref : settingsHome} replace /></Route>
     </Switch>
   )
+}
+
+// Pages is the content of the page that is open. On a phone the list of
+// runs and the list of settings are pages of their own; on a wider screen
+// they are the second navigation.
+function Pages({ catalog, phone }: { catalog?: Catalog; phone: boolean }) {
+  return (
+    <Switch>
+      <Route path="/runs/:id">{(p) => <RunPage key={p.id} id={p.id} catalog={catalog} />}</Route>
+      <Route path="/runs">{phone ? <RunList /> : <RunsPage />}</Route>
+      <Route path={moreHref}>{phone ? <MorePage /> : <Redirect to="/" replace />}</Route>
+      <Route path="/wake/:key/:port">{(p) => <WakePage previewKey={p.key} port={p.port} />}</Route>
+      <Route path="/setup"><Redirect to="/" /></Route>
+      <Route path="/invite"><Redirect to="/" /></Route>
+      <Route path="/hosts"><Redirect to="/settings/hosts" /></Route>
+      <Route path="/new"><Redirect to="/" /></Route>
+      <Route path="/settings"><SettingsRoutes phone={phone} /></Route>
+      <Route path="/settings/*"><SettingsRoutes phone={phone} /></Route>
+      <Route><Home catalog={catalog} /></Route>
+    </Switch>
+  )
+}
+
+// ThemeColor tints the browser's own bars, and the phone's status bar of
+// the installed app, with the ground of the page.
+function ThemeColor() {
+  const { resolvedTheme } = useTheme()
+  useEffect(() => {
+    let meta = document.querySelector<HTMLMetaElement>("meta[name=theme-color]")
+    if (!meta) {
+      meta = document.createElement("meta")
+      meta.name = "theme-color"
+      document.head.appendChild(meta)
+    }
+    meta.content = getComputedStyle(document.documentElement).getPropertyValue("--background").trim()
+  }, [resolvedTheme])
+  return null
 }
 
 // Shell: the primary navigation picks an area, the second navigation lists
 // its objects, the content shows the one that is open between a toolbar and
 // a status bar. The three columns are flush and told apart by their
-// surfaces, not by lines.
+// surfaces, not by lines. A phone gets a layout of its own.
 function Shell({ catalog }: { catalog?: Catalog }) {
   const [location] = useLocation()
   const { layout } = useLayout()
+  const phone = usePhone()
+  const rail = useRail()
   // A page fades in; within the run view only a new run counts as a new page.
   const page = location.startsWith("/runs/") ? location.split("/").slice(0, 3).join("/") : location
   // A navigation someone sized overrides the design's width; while it is
@@ -96,30 +139,26 @@ function Shell({ catalog }: { catalog?: Catalog }) {
   const sizer = (pane: NavPane, label: string) => (
     <NavHandle pane={pane} label={label} live={live[pane]} onLive={(w) => setLive((l) => ({ ...l, [pane]: w }))} />
   )
+  if (phone) {
+    return (
+      <PhoneShell page={page}>
+        <Pages catalog={catalog} phone />
+      </PhoneShell>
+    )
+  }
   return (
     <div
       style={{ "--w-nav": width("nav"), "--w-nav2": width("nav2") } as CSSProperties}
       className="flex h-dvh overflow-hidden bg-background text-foreground"
     >
       {layout.navOpen && <PrimaryNav />}
-      {layout.navOpen && !layout.rail && sizer("nav", "Width of the navigation")}
+      {layout.navOpen && !rail && sizer("nav", "Width of the navigation")}
       {layout.navOpen && <SecondNav area={areaOf(location)} />}
       {layout.navOpen && sizer("nav2", "Width of the list")}
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
         <Toolbar />
         <div key={page} className="min-h-0 flex-1 animate-fade">
-          <Switch>
-            <Route path="/runs/:id">{(p) => <RunPage key={p.id} id={p.id} catalog={catalog} />}</Route>
-            <Route path="/runs"><RunsPage /></Route>
-            <Route path="/wake/:key/:port">{(p) => <WakePage previewKey={p.key} port={p.port} />}</Route>
-            <Route path="/setup"><Redirect to="/" /></Route>
-            <Route path="/invite"><Redirect to="/" /></Route>
-            <Route path="/hosts"><Redirect to="/settings/hosts" /></Route>
-            <Route path="/new"><Redirect to="/" /></Route>
-            <Route path="/settings"><SettingsRoutes /></Route>
-            <Route path="/settings/*"><SettingsRoutes /></Route>
-            <Route><Home catalog={catalog} /></Route>
-          </Switch>
+          <Pages catalog={catalog} phone={false} />
         </div>
         <StatusBar catalog={catalog} />
       </main>
@@ -151,6 +190,7 @@ function SignedIn() {
       <RunsProvider>
         <LayoutProvider>
           <Favicon />
+          <ThemeColor />
           <Shell catalog={catalog} />
         </LayoutProvider>
       </RunsProvider>

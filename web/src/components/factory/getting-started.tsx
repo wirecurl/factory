@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react"
 import { Link } from "wouter"
-import { CheckCircleIcon, CircleIcon, CircleNotchIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react"
+import { CircleAlertIcon, CircleCheckIcon, CircleIcon, LoaderCircleIcon, XIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/use-auth"
@@ -19,11 +19,11 @@ interface Step {
   optional?: boolean
 }
 
-const icons: Record<StepState, typeof CheckCircleIcon> = {
-  done: CheckCircleIcon,
+const icons: Record<StepState, typeof CircleCheckIcon> = {
+  done: CircleCheckIcon,
   todo: CircleIcon,
-  busy: CircleNotchIcon,
-  problem: WarningCircleIcon,
+  busy: LoaderCircleIcon,
+  problem: CircleAlertIcon,
 }
 
 const dismissed = "factory.getting-started.hidden"
@@ -81,6 +81,18 @@ export function GettingStarted({ hasRuns }: { hasRuns: boolean }) {
       optional: true,
     },
   ]
+  // An interface on HTTPS cannot show previews on plain HTTP in its frame,
+  // so they need a domain of their own with a wildcard certificate.
+  if (domains.web.https && domains.web.domain && domains.previews.startsWith("http:")) {
+    steps.push({
+      title: "Previews with HTTPS",
+      sub: "Previews are on plain HTTP now, so they open only in a new tab. A domain of their own and a DNS token give them HTTPS.",
+      state: "todo",
+      href: "/settings/domains",
+      action: "Set up",
+      optional: true,
+    })
+  }
   const needed = steps.filter((s) => !s.optional)
   const ready = needed.every((s) => s.state === "done")
   // Once everything is set up, or the server is in use and ready, there is
@@ -98,7 +110,7 @@ export function GettingStarted({ hasRuns }: { hasRuns: boolean }) {
         </div>
         {ready && (
           <Button variant="ghost" size="icon" aria-label="Hide" onClick={() => { localStorage.setItem(dismissed, "1"); setHidden(true) }}>
-            <XIcon weight="bold" />
+            <XIcon />
           </Button>
         )}
       </div>
@@ -106,9 +118,8 @@ export function GettingStarted({ hasRuns }: { hasRuns: boolean }) {
         {steps.map((s) => {
           const Icon = icons[s.state]
           return (
-            <li key={s.title} className="flex items-center gap-3 border-t py-2.5 first:border-t-0">
+            <li key={s.title} className="flex items-center gap-3 py-2.5">
               <Icon
-                weight={s.state === "done" ? "fill" : "bold"}
                 className={cn(
                   "size-5 shrink-0",
                   s.state === "done" ? "text-state-running" : s.state === "problem" ? "text-state-failed" : "text-muted-foreground",

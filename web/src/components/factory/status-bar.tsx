@@ -3,6 +3,7 @@ import { Link } from "wouter"
 import { useHosts } from "@/hooks/use-hosts"
 import type { Catalog } from "@/lib/api"
 import { plural } from "@/lib/hosts"
+import { awakeOn } from "@/lib/machines"
 import { cn } from "@/lib/utils"
 
 import { useUsage } from "./credentials-page"
@@ -15,13 +16,13 @@ export function StatusBar({ catalog }: { catalog?: Catalog }) {
   const { snapshot, connected } = useHosts()
   const { five, week } = useUsage(catalog)
   const hosts = (snapshot?.hosts ?? []).filter((h) => !h.removed)
-  const awake = hosts.reduce((n, h) => n + (h.info?.sandboxes ?? 0), 0)
+  const awake = awakeOn(hosts).sandboxes
   const window = (label: string, w?: { utilization?: number; full?: boolean }) =>
     w && `${label} ${Math.round((w.utilization ?? 0) * 100)}%${w.full ? " used up" : ""}`
   const use = [window("5 h", five), window("week", week)].filter(Boolean).join(" · ")
   const item = "truncate transition-colors duration-(--duration-quick) hover:text-foreground"
   return (
-    <footer className="flex h-7 shrink-0 items-center gap-5 bg-nav2 px-4 font-mono text-[11.5px] text-dim">
+    <footer className="flex h-7 shrink-0 items-center gap-5 bg-nav2 px-4 text-xs text-dim tnum">
       <span className={cn("flex min-w-0 items-center gap-2", !connected && "font-semibold text-foreground")}>
         <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", connected ? "bg-dim" : "shadow-[inset_0_0_0_1px_currentColor]")} />
         <span className="truncate">{connected ? `Connected to ${location.host}` : `Not connected to ${location.host}`}</span>

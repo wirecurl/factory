@@ -59,6 +59,13 @@ test("by status: the rest is cut after forty, and each group says how many it ha
   ])
 })
 
+test("a list that is the only one of the runs, as on a phone, cuts nothing", () => {
+  const asleep = Array.from({ length: 38 }, () => run({}))
+  const expired = Array.from({ length: 5 }, () => run({ state: "expired" }))
+  const groups = sidebarGroups([...asleep, ...expired], "status", Infinity)
+  assert.deepEqual(groups.map((g) => [g.id, g.runs.length, g.more]), [["asleep", 38, 0], ["expired", 5, 0]])
+})
+
 test("by status: groups without runs are left out", () => {
   assert.deepEqual(sidebarGroups([], "status"), [])
 })

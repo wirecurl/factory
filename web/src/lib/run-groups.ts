@@ -72,9 +72,9 @@ const stateGroups: { id: string; label: string; states: ViewState[]; hint?: stri
 // status: one group per state of rest or work, what needs the user first,
 // the newest run first in each. By repository: one group per repository,
 // the one touched last first, with what needs the user on top of each.
-export function sidebarGroups(runs: Run[], groupBy: GroupBy): RunGroup[] {
+// A page that is the only list of runs, as on a phone, lists them all.
+export function sidebarGroups(runs: Run[], groupBy: GroupBy, limit = recentLimit[groupBy]): RunGroup[] {
   const sorted = runs.slice().sort(newestFirst)
-  const limit = recentLimit[groupBy]
   if (groupBy === "status") {
     // What needs the user or works is always listed; of the rest only so
     // many, counted across the groups in their order.

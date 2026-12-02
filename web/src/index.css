@@ -28,7 +28,15 @@
   }
   body {
     @apply bg-sidebar text-base text-foreground;
+    /* On a wide screen the app scrolls inside its columns, on a phone as the
+       document. Either way it never bounces, pulls to refresh or zooms on a
+       double tap. */
+    overscroll-behavior: none;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
   }
+
   :focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
@@ -66,6 +74,28 @@
   pre,
   samp {
     font-family: var(--font-mono);
+  }
+}
+
+/* Room for the notch, the status bar and the home indicator of a phone,
+   where the page reaches under them (viewport-fit=cover). */
+@utility pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+@utility pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+@utility pb-safe-3 {
+  padding-bottom: max(env(safe-area-inset-bottom), 0.75rem);
+}
+
+/* On a touch screen a field under 16px makes the phone zoom in when it is
+   focused. Outside the layers, so it wins over the size a field was given. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"], [type="range"]),
+  textarea,
+  select {
+    font-size: 16px;
   }
 }
 

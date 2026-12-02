@@ -5,12 +5,14 @@ import { ArrowUpDownIcon, ExternalLinkIcon, ListFilterIcon } from "lucide-react"
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover"
 import { useAuth } from "@/hooks/use-auth"
 import { useHosts } from "@/hooks/use-hosts"
 import { useLayout } from "@/hooks/use-layout"
 import { usePolled, useRuns } from "@/hooks/use-run"
 import { api, type HostView, type Profile, type Run } from "@/lib/api"
 import { healthy, hostLoad, plural } from "@/lib/hosts"
+import { awakeOn, duration, sleepAfter } from "@/lib/machines"
 import { secondNavOf, settingsPages, type AreaId } from "@/lib/nav"
 import { inScope, runNote, sidebarGroups, type GroupBy, type RunGroup, type Scope } from "@/lib/run-groups"
 import { activeSetting } from "@/lib/settings-nav"
@@ -27,37 +29,79 @@ import { StateMark } from "./glyph"
 // with what runs on them. It has no lines; groups are told apart by their
 // labels, and the object that is open is filled and semibold.
 
-function Column({ label, title, actions, live, footer, children }: {
+function Column({ label, title, actions, live, footer, page, children }: {
   label: string
   title: string
   actions?: ReactNode
-  // the line under the title: whether the list is live, and one figure
+  // whether the list is live, and one figure: a dot beside the title
   live?: { on: boolean; text: string }
   footer?: ReactNode
+  // On a phone the list is the page: it has the whole width and the title
+  // of a page, and scrolls as one with its head.
+  page?: boolean
   children: ReactNode
 }) {
+  const head = (
+    <div className={cn("flex shrink-0 items-center gap-0.5", page ? "h-14 pr-2 pl-4" : "h-15 pt-2 pr-3 pl-5")}>
+      <h2 className={cn("min-w-0 truncate font-semibold tracking-[-.01em]", page ? "text-[28px] leading-9" : "text-[17px]")}>{title}</h2>
+      {live && <LiveDot {...live} />}
+      <span className="flex-1" />
+      {actions}
+    </div>
+  )
+  if (page) {
+    return (
+      <div className="flex min-w-0 flex-1 flex-col">
+        {head}
+        <nav aria-label={label} className="flex flex-col gap-3 px-1 pt-1 pb-6">{children}</nav>
+      </div>
+    )
+  }
   return (
     <aside aria-label={label} className="flex w-(--w-nav2) shrink-0 flex-col bg-nav2">
-      <div className="flex h-13 shrink-0 items-center gap-0.5 pr-2.5 pl-4.5">
-        <h2 className="min-w-0 flex-1 truncate font-semibold text-[15px]">{title}</h2>
-        {actions}
-      </div>
-      {live && (
-        <div className="flex shrink-0 items-center gap-1.75 px-4.5 pb-2.5 text-[12.5px] text-muted-foreground leading-4.5">
-          <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", live.on ? "bg-foreground" : "shadow-[inset_0_0_0_1px_var(--stroke)]")} />
-          <span className="truncate">{live.on ? `Live · ${live.text}` : live.text}</span>
-        </div>
-      )}
-      <nav aria-label={label} className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-2 pb-3">{children}</nav>
+      {head}
+      <nav aria-label={label} className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-2.5 pt-2 pb-4">{children}</nav>
       {footer}
     </aside>
+  )
+}
+
+// LiveDot says whether the list follows the server: a small quiet dot while
+// it does, a ring while it does not. What it stands for is in its popover.
+function LiveDot({ on, text }: { on: boolean; text: string }) {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label={on ? `Live, ${text}` : text}
+          className="group/live flex size-3.5 shrink-0 -translate-y-1 cursor-pointer items-center justify-center rounded-full outline-none focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          <span
+            aria-hidden
+            className={cn(
+              "size-1.5 rounded-full transition-colors duration-(--duration-quick)",
+              on ? "bg-dim group-hover/live:bg-muted-foreground group-aria-expanded/live:bg-foreground" : "shadow-[inset_0_0_0_1px_var(--dim)] group-hover/live:shadow-[inset_0_0_0_1px_var(--muted-foreground)]",
+            )}
+          />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-64">
+        <PopoverHeader>
+          <PopoverTitle>{on ? "Live" : "Not connected"}</PopoverTitle>
+          <PopoverDescription>
+            {on ? `${text[0].toUpperCase()}${text.slice(1)}. The list follows the server as things change.` : "The list shows what was known last, until the server answers again."}
+          </PopoverDescription>
+        </PopoverHeader>
+      </PopoverContent>
+    </Popover>
   )
 }
 
 function Group({ label, count, hint, children }: { label: string; count?: number; hint?: string; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-px">
-      <h3 className="flex items-baseline gap-2 px-2.5 py-1.5">
+      <h3 className="flex items-baseline gap-2 px-2.5 py-1.5 max-md:px-3">
         <span className="label truncate">{label}</span>
         {count !== undefined && <span className="text-dim text-xs tnum">{count}</span>}
         {hint && <span className="ml-auto truncate text-dim text-xs">{hint}</span>}
@@ -81,9 +125,11 @@ function Item({ href, on, mark, title, note, meta, weight = "medium", tip, exter
   tip?: string
   external?: boolean
 }) {
+  // On the near-white of the light theme the selection takes the soft
+  // grey of inputs; --accent there reads as a block.
   const className = cn(
-    "flex items-start gap-2.5 rounded-[14px] px-2.5 py-1.75 transition-colors duration-(--duration-quick) hover:bg-accent/60",
-    on && "bg-accent hover:bg-accent",
+    "flex items-start gap-2.5 rounded-[14px] px-2.5 py-1.75 transition-colors duration-(--duration-quick) hover:bg-secondary/60 active:bg-secondary dark:hover:bg-accent/60 dark:active:bg-accent max-md:px-3 max-md:py-2.5",
+    on && "bg-secondary hover:bg-secondary dark:bg-accent dark:hover:bg-accent",
   )
   const body = (
     <>
@@ -132,8 +178,10 @@ function liveHosts(hosts?: HostView[]): HostView[] {
   return (hosts ?? []).filter((h) => !h.removed)
 }
 
+// awake counts the sandboxes on the machines that are connected; what an
+// offline machine said last is not counted.
 function awake(hosts: HostView[]): number {
-  return hosts.reduce((n, h) => n + (h.info?.sandboxes ?? 0), 0)
+  return awakeOn(hosts).sandboxes
 }
 
 // Fleet is the foot of the run list: every machine with one square per
@@ -144,13 +192,13 @@ function Fleet() {
   const shown = hosts.slice(0, 6)
   if (hosts.length === 0) return null
   return (
-    <div className="flex shrink-0 flex-col gap-1 px-4 py-3">
+    <div className="flex shrink-0 flex-col gap-1 px-5 py-3.5">
       {shown.map((h) => {
-        const n = h.info?.sandboxes ?? 0
+        const n = h.connected ? (h.info?.sandboxes ?? 0) : 0
         const well = h.connected && healthy(h)
         return (
           <Link key={h.id} href={`/settings/hosts/${h.id}`} title={`${h.name} · ${plural(n, "sandbox", "sandboxes")} awake`} className="flex h-6.5 items-center gap-2.5 rounded-md">
-            <span className="mono max-w-28 shrink-0 truncate">{h.name}</span>
+            <span className="max-w-28 shrink-0 truncate">{h.name}</span>
             <span aria-hidden className="flex shrink-0 gap-0.75">
               {Array.from({ length: Math.min(n, 8) }, (_, i) => <span key={i} className="size-2.5 rounded-[2px] bg-foreground" />)}
             </span>
@@ -179,7 +227,7 @@ function RunGroups({ groups, current }: { groups: RunGroup[]; current?: string }
 
 // Runs lists every run by state, or by repository. Above the list: whose
 // runs, and how they are grouped. Both choices are kept per person.
-function Runs() {
+function Runs({ page }: { page?: boolean }) {
   const { data: runs, error } = useRuns()
   const { user } = useAuth()
   const { layout, set } = useLayout()
@@ -191,12 +239,13 @@ function Runs() {
   const others = all.some((r) => r.owner.trim().toLowerCase() !== me.trim().toLowerCase())
   const scope: Scope = others ? layout.scope : "everyone"
   const shown = inScope(all, scope, me)
-  const groups = sidebarGroups(shown, layout.groupBy)
+  const groups = sidebarGroups(shown, layout.groupBy, page ? Infinity : undefined)
   const active = shown.filter((r) => bucket(r) === "working").length
   return (
     <Column
       label="Runs"
       title="Runs"
+      page={page}
       live={{ on: !error, text: error ? "Not connected" : active > 0 ? `${active} active` : "nothing running" }}
       actions={
         <>
@@ -226,7 +275,7 @@ function Runs() {
           </DropdownMenu>
         </>
       }
-      footer={<Fleet />}
+      footer={page ? undefined : <Fleet />}
     >
       <RunGroups groups={groups} current={params?.id} />
       {runs && shown.length === 0 && (
@@ -240,20 +289,27 @@ function Runs() {
 // the sandboxes awake on it.
 function Machines() {
   const { snapshot, connected } = useHosts()
+  const { data: settings } = usePolled(api.settings, 60000)
   const [location] = useLocation()
   const [, params] = useRoute("/settings/hosts/:id")
   const hosts = liveHosts(snapshot?.hosts)
   const sandboxes = plural(awake(hosts), "sandbox", "sandboxes")
   const image = hosts.find((h) => h.info?.image)?.info?.image
+  const limits = settings && [
+    `sleep ${sleepAfter(settings.idleTimeout).toLowerCase()}`,
+    settings.keep && `keep ${duration(settings.keep)}`,
+  ].filter(Boolean).join(" · ")
   return (
     <Column label="Machines" title="Machines" live={{ on: connected, text: connected ? `${sandboxes} awake` : "Not connected" }}>
       <Group label="Fleet" count={snapshot ? hosts.length : undefined}>
         <Item href="/settings/hosts" on={location === "/settings/hosts"} title="All machines" note={`${plural(hosts.length, "machine")} · ${sandboxes} awake`} />
         {hosts.map((h) => (
-          <Item key={h.id} href={`/settings/hosts/${h.id}`} on={params?.id === h.id} title={h.name} note={hostLine(h)} meta={h.info ? h.info.sandboxes : undefined} tip={h.info ? `${plural(h.info.sandboxes, "sandbox", "sandboxes")} awake` : undefined} />
+          <Item key={h.id} href={`/settings/hosts/${h.id}`} on={params?.id === h.id} title={h.name} note={hostLine(h)}
+            meta={h.connected && h.info ? h.info.sandboxes : undefined} tip={h.connected && h.info ? `${plural(h.info.sandboxes, "sandbox", "sandboxes")} awake` : undefined} />
         ))}
       </Group>
-      <Group label="Sandboxes">
+      <Group label="Scheduling">
+        <Item href="/settings/lifetimes" on={location === "/settings/lifetimes"} title="Placement and limits" note={limits || "Sleep, keep and the longest turn"} />
         <Item href="/settings/image" on={location === "/settings/image"} title="Sandbox image" note={image ?? "What every sandbox starts from"} />
       </Group>
     </Column>
@@ -319,6 +375,11 @@ function SettingsPages() {
       </Group>
     </Column>
   )
+}
+
+// RunList is the list of runs as a page of its own, for phones.
+export function RunList() {
+  return <Runs page />
 }
 
 export function SecondNav({ area }: { area: AreaId }) {

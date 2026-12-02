@@ -37,6 +37,20 @@ export const stateLabel: Record<ViewState, string> = {
   expired: "Expired",
 }
 
+// stateWord is the word of a state beside its glyph, as the run page and
+// the overview name it (design/factory-ui-e/SPEC.md, "States").
+export const stateWord: Record<ViewState, string> = {
+  queued: "Queued",
+  starting: "Starting",
+  running: "Working",
+  waiting: "Needs you",
+  idle: "Ready",
+  sleeping: "Asleep",
+  failed: "Failed",
+  interrupted: "Interrupted",
+  expired: "Expired",
+}
+
 export const bucketOf: Record<ViewState, Bucket> = {
   waiting: "needs-you",
   running: "working",
