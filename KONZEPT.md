@@ -151,7 +151,7 @@ beides ab und erklärt jede Aktion mit einem Grund. Es fasst nur an, was Factory
 | Container (Sandbox) | beliebig viele Züge eines Laufs, bis zur Leerlaufzeit (Standard 15 Minuten nach der letzten Antwort) | die Leerlaufzeit abläuft; jemand sie stoppt; ein Zug seine Höchstlaufzeit überschreitet; die Höchstlebensdauer (Standard 12 Stunden) erreicht ist; es keine Lauf-Akte dazu gibt; sie nicht die aktuelle Sandbox ihres Laufs ist |
 | Volumes (Arbeitsstand) | der Lauf plus Aufbewahrungsfrist (Standard 7 Tage nach dem letzten Zug) | die Frist abgelaufen ist; es keine Lauf-Akte dazu gibt; der Plattenplatz knapp wird (älteste ruhende Läufe zuerst) |
 | Event-Log und Lauf-Akte | länger als der Arbeitsstand | eigene, längere Frist (noch nicht umgesetzt) |
-| Images der Umgebungen | bis sie ersetzt sind | ältere Fassungen einer Umgebung, die kein Lauf mehr nutzt (noch nicht umgesetzt) |
+| Images der Umgebungen | bis sie ersetzt sind | ältere Fassungen einer Umgebung, die kein Lauf auf dem Host mehr nutzt |
 | Zugangsdaten in der Sandbox | so lange wie die Sandbox | mit dem Container |
 
 Regeln:
@@ -204,8 +204,19 @@ Noch offen: Vor dem Löschen eines Arbeitsstands prüfen, ob es Commits gibt, di
 entweder sichern (Patch oder Bundle als Ergebnis des Laufs) oder die Frist verlängern. Das kommt mit der
 Git-Anbindung.
 
-**Umgebungen pro Repo** werden über `devcontainer.json` beschrieben und vorab zu einem Image gebaut, damit ein Lauf
-in Sekunden startet. Offen ist, wie Dienste wie eine Datenbank laufen (siehe Abschnitt 12).
+**Umgebungen pro Repo** (steht seit 2026-12-02): Ein Admin legt für ein Repo Debian-Pakete und ein Setup-Skript
+fest. Der Server baut daraus ein eigenes Image auf dem Sandbox-Image, mit den Versionen, die `mise.toml`, `.nvmrc`
+oder `.python-version` des Repos festlegen, systemweit installiert. Neue Läufe des Repos starten davon, sobald ein
+Host es hat; Hosts laden es über ihre Verbindung wie das Sandbox-Image. `devcontainer.json` wird nicht gelesen.
+
+**Dienste wie eine Datenbank** (steht seit 2026-11-30): Auf Hosts mit der Laufzeit `runsc-docker` (gVisor mit
+Raw-Sockets) hat jede Sandbox ein eigenes Docker. Der Runner startet bei jedem Start der Sandbox die Dienste aus der
+Compose-Datei des Repos, die aus Images laufen; was aus dem Repo gebaut wird, ist die Anwendung und bleibt dem
+Agenten. Die Ports liegen auf dem localhost der Sandbox, die Einstellungen des Projekts passen also unverändert.
+Images und Daten liegen auf einem dritten Volume des Laufs und überstehen den Schlaf. Root und alle Capabilities
+gelten nur gegenüber dem Kernel von gVisor; damit eine Sandbox mit Raw-Sockets nicht im Namen einer anderen senden
+kann, bindet der Host ihren Port an der Bridge per nftables an ihre eigene MAC- und IPv4-Adresse. Pulls gehen über
+den Egress; Ziele außerhalb der Allowlist erfragt der Lauf im Gespräch.
 
 ## 5. Agent-Anbindung
 
@@ -528,8 +539,6 @@ Arbeitsstand, Zugangsdaten, Events, Vorschau und MCP-Anbindung in einem Stück.
 - Abo über den Proxy: so gebaut und in Betrieb. Dokumentiert ist für Abo-Tokens nur der direkte Weg; geht der
   Proxy-Weg einmal nicht mehr, ist der direkte Weg die Rückfalllösung (Abschnitt 6).
 - Allowlist: Standard sind Git-Hoster und Paket-Registries. MCP-Ziele eines Laufs kommen dazu, sobald es sie gibt.
-- Wie laufen Dienste einer Umgebung (Datenbank und Ähnliches): im selben Container, als Nachbar-Container im Netz
-  der Sandbox, oder Docker in der Sandbox (nur mit Kata sinnvoll)?
 - Domains: welche für die Oberfläche, welche getrennte für die Vorschau, bei welchem DNS-Anbieter (für das
   Wildcard-Zertifikat).
 - Erstes Repo als Testfall und erster Aufrufer.
