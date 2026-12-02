@@ -33,6 +33,8 @@ Requests and answers are JSON. Errors are `{"error": "message"}` with a status: 
 | `POST /api/runs/{id}/git/push` | Pushes the run's branch to GitHub. |
 | `GET /api/runs/{id}/saved/{name}` | What was kept of a removed run's work: `work.bundle` or `uncommitted.patch`. |
 | `POST /api/runs/{id}/pull-request` | Pushes, then opens a pull request from the branch, or takes up the open one. Optional `title`, `body`, `draft`. |
+| `GET /api/runs/{id}/links` | What the run is linked with: `{"source", "links"}`. Each link has a `ref` (`{"kind": "run", "run"}` or `{"kind": "issue", "repo", "number"}`, an issue or a pull request), and `how`: `source` (the run came from it), `pull` (the run's pull request), `mentions` (a message of a person in the run names it), `mentioned` (a message in that run names this one), `shares` (another run linked with the same issue, named in `via`). Runs come with `run` (title, state, owner, repository, branch, pull request), issues with `issue` (title, state, address) as far as GitHub answers within a moment. |
+| `GET /api/links?ref=…` | The runs linked with one thing, for other systems: `ref` is `run:<id>` or `issue:owner/name#12`. Each run with `how`: `mentions`, `source` or `pull`. |
 
 ### Starting a run
 
@@ -121,6 +123,7 @@ All fields are optional. `idleTimeout: "default"` goes back to the host setting.
 | `GET /api/git` | The Git settings and the connected GitHub token, without its secret. |
 | `PUT /api/git` | Changes them; `token` connects a new token, `removeToken` disconnects it. Admins only. |
 | `GET /api/git/repos` | The repositories the token may push to. |
+| `GET /api/git/repos/{owner}/{name}/issues?q=…` | A repository's issues and pull requests, the recently updated first: all without `q`, the one numbered `q`, or what GitHub's search finds. `max` up to 50 (20). |
 | `GET /api/webhooks` | Webhooks without secrets, the events they can want, recent deliveries. |
 | `POST /api/webhooks` | `{"name", "url", "events"}`; the answer has the signing secret, this once. |
 | `PATCH /api/webhooks/{id}` | `{"name", "url", "events", "active"}`, each optional. |

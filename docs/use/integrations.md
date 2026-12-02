@@ -20,6 +20,7 @@ claude mcp add --transport http factory https://factory.example.com/mcp \
 | `send_message` | Sends a follow-up; it joins the work if the agent is busy. |
 | `get_changes` | The changed files and a unified diff. |
 | `open_pull_request` | Pushes the run's branch and opens a pull request from it, or returns the open one. Optional: `title`, `body`, `draft`. |
+| `get_links` | For a `run`: the issue or ticket it came from, its pull request, the runs and issues its conversation names, the runs that name it, and other runs of the same issues. For an `issue` (`owner/name#12` or its address): the runs that came from it, opened it or name it. |
 | `list_runs`, `list_profiles`, `cancel_run` | As named. |
 
 A key acts as the person who made it: runs started through it carry their name.

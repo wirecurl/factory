@@ -294,3 +294,79 @@ func (c *Client) GetPull(ctx context.Context, repo string, number int) (Pull, er
 	return out.pull(), nil
 }
 
+// Issue is an issue or a pull request: GitHub numbers both in one series.
+type Issue struct {
+	Number  int       `json:"number"`
+	Title   string    `json:"title"`
+	State   string    `json:"state"` // open, closed, or merged for a pull request
+	Pull    bool      `json:"pull,omitempty"`
+	URL     string    `json:"url"`
+	Updated time.Time `json:"updated"`
+}
+
+type apiIssue struct {
+	Number      int       `json:"number"`
+	Title       string    `json:"title"`
+	State       string    `json:"state"`
+	HTMLURL     string    `json:"html_url"`
+	UpdatedAt   time.Time `json:"updated_at"`
+	PullRequest *struct {
+		MergedAt *time.Time `json:"merged_at"`
+	} `json:"pull_request"`
+}
+
+func (i apiIssue) issue() Issue {
+	out := Issue{Number: i.Number, Title: i.Title, State: i.State, URL: i.HTMLURL, Updated: i.UpdatedAt, Pull: i.PullRequest != nil}
+	if i.PullRequest != nil && i.PullRequest.MergedAt != nil {
+		out.State = "merged"
+	}
+	return out
+}
+
+// GetIssue reads an issue or a pull request by its number.
+func (c *Client) GetIssue(ctx context.Context, repo string, number int) (Issue, error) {
+	var out apiIssue
+	if _, err := c.do(ctx, "GET", "/repos/"+repo+"/issues/"+strconv.Itoa(number), nil, &out); err != nil {
+		return Issue{}, err
+	}
+	return out.issue(), nil
+}
+
+// Issues lists a repository's issues and pull requests, the recently
+// updated first, up to max: all of them without a query, the one with
+// the number a query of digits names, or those GitHub's search finds.
+func (c *Client) Issues(ctx context.Context, repo, query string, max int) ([]Issue, error) {
+	query = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(query), "#"))
+	out := []Issue{}
+	if n, err := strconv.Atoi(query); err == nil && n > 0 {
+		i, err := c.GetIssue(ctx, repo, n)
+		var ge *Error
+		if errors.As(err, &ge) && ge.Status == http.StatusNotFound {
+			return out, nil
+		}
+		if err != nil {
+			return out, err
+		}
+		return append(out, i), nil
+	}
+	var list []apiIssue
+	if query == "" {
+		q := url.Values{"state": {"all"}, "sort": {"updated"}, "per_page": {strconv.Itoa(max)}}
+		if _, err := c.do(ctx, "GET", "/repos/"+repo+"/issues?"+q.Encode(), nil, &list); err != nil {
+			return out, err
+		}
+	} else {
+		var found struct {
+			Items []apiIssue `json:"items"`
+		}
+		q := url.Values{"q": {query + " repo:" + repo}, "sort": {"updated"}, "per_page": {strconv.Itoa(max)}}
+		if _, err := c.do(ctx, "GET", "/search/issues?"+q.Encode(), nil, &found); err != nil {
+			return out, err
+		}
+		list = found.Items
+	}
+	for _, i := range list {
+		out = append(out, i.issue())
+	}
+	return out, nil
+}

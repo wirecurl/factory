@@ -99,8 +99,9 @@ type Server struct {
 	// GitHubAPI overrides GitHub's API address, for tests.
 	GitHubAPI string
 
-	mux *http.ServeMux
-	git gitState
+	mux   *http.ServeMux
+	git   gitState
+	links linkState
 }
 
 // ServerInfo is what the settings page shows about the server's setup that
@@ -137,6 +138,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PATCH /api/runs/{id}", s.updateRun)
 	mux.HandleFunc("POST /api/runs/{id}/reach", s.decideReach)
 	mux.HandleFunc("GET /api/runs/{id}/logs", s.runLogs)
+	mux.HandleFunc("GET /api/runs/{id}/links", s.runLinks)
+	mux.HandleFunc("GET /api/links", s.getLinks)
 	mux.HandleFunc("GET /api/images/repos", s.listSetups)
 	mux.HandleFunc("GET /api/images/repos/{owner}/{name}", s.getSetup)
 	mux.HandleFunc("PUT /api/images/repos/{owner}/{name}", s.putSetup)
@@ -191,6 +194,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/git", s.getGit)
 	mux.HandleFunc("PUT /api/git", s.putGit)
 	mux.HandleFunc("GET /api/git/repos", s.listRepos)
+	mux.HandleFunc("GET /api/git/repos/{owner}/{name}/issues", s.listIssues)
 	mux.HandleFunc("GET /api/runs/{id}/git", s.runGit)
 	mux.HandleFunc("POST /api/runs/{id}/git/commit", s.gitOp("commit"))
 	mux.HandleFunc("POST /api/runs/{id}/git/push", s.gitOp("push"))

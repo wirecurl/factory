@@ -49,6 +49,10 @@ func fakeGitHub(t *testing.T) *httptest.Server {
 			pulls <- p
 			w.WriteHeader(201)
 			io.WriteString(w, `{"number":7,"html_url":"https://github.com/octo/shop/pull/7","title":"`+p["title"].(string)+`","state":"open","draft":true}`)
+		case "/repos/octo/shop/issues/12":
+			io.WriteString(w, `{"number":12,"title":"Cart total is wrong","state":"open","html_url":"https://github.com/octo/shop/issues/12"}`)
+		case "/repos/octo/shop/issues":
+			io.WriteString(w, `[{"number":12,"title":"Cart total is wrong","state":"open"},{"number":7,"title":"Fix the cart","state":"open","pull_request":{}}]`)
 		default:
 			w.WriteHeader(404)
 			io.WriteString(w, `{"message":"Not Found"}`)

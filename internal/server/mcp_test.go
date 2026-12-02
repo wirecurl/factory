@@ -57,6 +57,15 @@ func TestMCPStartsAndFollowsARun(t *testing.T) {
 	if r := rpc(6, "tools/call", map[string]any{"name": "get_run", "arguments": map[string]any{"run": "../etc"}}); r["result"].(map[string]any)["isError"] != true {
 		t.Fatalf("bad id: %v", r)
 	}
+	if got := text(rpc(61, "tools/call", map[string]any{"name": "get_links", "arguments": map[string]any{"run": id}})); !strings.Contains(got, `"links":[]`) || !strings.Contains(got, "OP-1") {
+		t.Fatalf("get_links of a run = %s", got)
+	}
+	if got := text(rpc(62, "tools/call", map[string]any{"name": "get_links", "arguments": map[string]any{"issue": "https://github.com/octo/shop/issues/12"}})); !strings.Contains(got, `"ref":{"kind":"issue","repo":"octo/shop","number":12}`) {
+		t.Fatalf("get_links of an issue = %s", got)
+	}
+	if r := rpc(63, "tools/call", map[string]any{"name": "get_links", "arguments": map[string]any{"issue": "twelve"}}); r["result"].(map[string]any)["isError"] != true {
+		t.Fatalf("get_links of nothing: %v", r)
+	}
 	if r := rpc(7, "nope", nil); r["error"] == nil {
 		t.Fatalf("unknown method: %v", r)
 	}

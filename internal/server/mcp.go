@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
 
 	"factory/internal/event"
 	"factory/internal/host"
+	"factory/internal/mention"
 )
 
 // Factory as an MCP server: other agents, such as Claude Code on someone's
@@ -100,6 +102,12 @@ var mcpTools = []mcpTool{
 			"run": str("Run id"), "title": str("Title of the pull request"), "body": str("Its description, in Markdown"),
 			"draft": map[string]any{"type": "boolean", "description": "Open it as a draft. Left out: the server's setting."},
 		}, "run")},
+	{Name: "get_links", Title: "Get what runs are linked with", Annotations: readOnly,
+		Description: "For a run: the issue or ticket it came from, its pull request, the runs and issues its conversation names, the runs that name it, and other runs of the same issues. For an issue or pull request: the runs that came from it, opened it or name it.",
+		InputSchema: obj(map[string]any{
+			"run":   str("Run id"),
+			"issue": str("An issue or pull request, as owner/name#12 or its GitHub address"),
+		})},
 	{Name: "list_profiles", Title: "List agent profiles", Annotations: readOnly,
 		Description: "The agent profiles start_run can use: builder, designer, reviewer and others, with what each is for.",
 		InputSchema: obj(map[string]any{})},
@@ -250,6 +258,7 @@ func (s *Server) mcpTool(r *http.Request, name string, args json.RawMessage) (st
 		Title   string            `json:"title"`
 		Body    string            `json:"body"`
 		Draft   *bool             `json:"draft"`
+		Issue   string            `json:"issue"`
 	}
 	if len(args) > 0 && json.Unmarshal(args, &a) != nil {
 		return "", fmt.Errorf("the arguments are not an object")
@@ -369,6 +378,23 @@ func (s *Server) mcpTool(r *http.Request, name string, args json.RawMessage) (st
 			text = text[:40000] + "\n[cut]"
 		}
 		return text, nil
+	case "get_links":
+		if a.Run != "" {
+			b, err := s.inner(r, "GET", "/api/runs/"+url.PathEscape(a.Run)+"/links", nil)
+			if err != nil {
+				return "", err
+			}
+			return string(b), nil
+		}
+		refs := mention.Find(" "+strings.TrimSpace(a.Issue), "", "")
+		if len(refs) != 1 || refs[0].Kind != "issue" {
+			return "", fmt.Errorf("give a run id, or an issue as owner/name#12 or its GitHub address")
+		}
+		b, err := s.inner(r, "GET", "/api/links?ref="+url.QueryEscape(refs[0].Key()), nil)
+		if err != nil {
+			return "", err
+		}
+		return string(b), nil
 	case "list_profiles":
 		b, err := s.inner(r, "GET", "/api/profiles", nil)
 		if err != nil {
