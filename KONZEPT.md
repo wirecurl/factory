@@ -200,9 +200,9 @@ standardmäßig aus). Weil jeder mit der Adresse das auslösen kann, höchstens 
 sehen eine Seite, die sich neu lädt, bis der Server antwortet. Ohne diese Einstellung führt die Seite „schläft“
 angemeldete Menschen über die Domain der Oberfläche zum Wecken.
 
-Noch offen: Vor dem Löschen eines Arbeitsstands prüfen, ob es Commits gibt, die nicht gepusht sind, und sie dann
-entweder sichern (Patch oder Bundle als Ergebnis des Laufs) oder die Frist verlängern. Das kommt mit der
-Git-Anbindung.
+Vor dem Löschen eines Arbeitsstands sichert der Host, was davon nicht auf GitHub ist (nicht gepushte Commits und
+nicht committete Änderungen), im Verzeichnis des Laufs und vermerkt es im Event-Log. Gelingt das nicht, bleibt der
+Arbeitsstand bis zu einem Tag länger und das Sichern wird erneut versucht (steht seit 2026-11-21).
 
 **Umgebungen pro Repo** (steht seit 2026-12-02): Ein Admin legt für ein Repo Debian-Pakete und ein Setup-Skript
 fest. Der Server baut daraus ein eigenes Image auf dem Sandbox-Image, mit den Versionen, die `mise.toml`, `.nvmrc`
@@ -527,9 +527,10 @@ Arbeitsstand, Zugangsdaten, Events, Vorschau und MCP-Anbindung in einem Stück.
    öffentliche Repos lassen sich ohne Token holen, wenn die Allowlist `github.com` erlaubt. In der Oberfläche:
    Repo-Auswahl beim Start, Tab „Branch“ mit Commits, Uncommittetem, Commit, Push und PR; der PR bekommt die letzte
    Zusammenfassung des Agenten und einen Verweis auf Lauf und Ticket. Auch über API, MCP (`open_pull_request`) und
-   Webhooks (`git.pushed`, `pull_request.opened`). Offen: GitHub App statt PAT (kurzlebige Tokens je Repo), ein
-   Push des Agenten selbst als Event, und vor dem Löschen eines Arbeitsstands nicht gepushte Commits sichern.
-9. **Mehrere Personen, Sicherung des Arbeitsstands, Härten.**
+   Webhooks (`git.pushed`, `pull_request.opened`). Ein Push des Agenten selbst ist ebenfalls ein
+   `git.pushed`, und vor dem Löschen eines Arbeitsstands wird nicht Gepushtes gesichert. Offen: GitHub App statt
+   PAT (kurzlebige Tokens je Repo).
+9. **Mehrere Personen, Härten.** Einladungen mit Passkey stehen seit 2026-11-21.
 10. **Kontext-Management** (Abschnitt 5.2, steht in Teilen seit 2026-11-21): Tokens und Kosten aus dem Egress je
     Lauf und Zugang, Advisor mit frischer Sitzung und Briefing, Komprimieren vor dem Schlafen und von Hand. Offen:
     Richtlinie pro Rolle, Übergabe des Workers, Budget für den Start einer Sitzung.
