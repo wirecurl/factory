@@ -22,3 +22,15 @@ export function matchCommands(commands: AgentCommand[], query: string): AgentCom
     .sort((a, b) => a.t - b.t || a.i - b.i)
     .map((m) => m.c)
 }
+
+// withSkills adds the skills of the run's profile to the agent's commands:
+// Claude Code takes a skill as "/" and its name. Those the agent lists
+// itself are marked as skills; the others follow its commands.
+export function withSkills(commands: AgentCommand[], skills: { name: string; description: string }[]): AgentCommand[] {
+  const names = new Set(skills.map((k) => k.name))
+  const listed = new Set(commands.map((c) => c.name))
+  return [
+    ...commands.map((c) => (names.has(c.name) ? { ...c, skill: true } : c)),
+    ...skills.filter((k) => !listed.has(k.name)).map((k) => ({ name: k.name, description: k.description, skill: true })),
+  ]
+}

@@ -303,10 +303,10 @@ export function RequestDock({ run, owner, item }: { run: string; owner: string; 
   const d = describe(item)
   return (
     <div role="alert" data-request-dock className="animate-rise rounded-box bg-card">
-      <div className="flex items-center gap-2 px-4 pt-3.5 text-sm">
-        <StateGlyph state="waiting" size={14} label={false} />
-        <span className="flex-1 font-medium">{item.kind === "permission" ? "Waiting for your OK" : "Waiting for your answer"}</span>
-        <span className="text-muted-foreground tnum">{age(item.time)}</span>
+      <div className="flex min-w-0 items-center gap-2.5 px-4 pt-3.5 text-sm">
+        <span className="inline-flex h-6 shrink-0 items-center rounded-full bg-foreground px-2.5 font-medium text-[12px] text-background">Needs you</span>
+        <span className="min-w-0 flex-1 truncate font-semibold">{item.kind === "permission" ? (d.command ? "Permission to run a command" : "Permission") : "Question"}</span>
+        <span className="shrink-0 text-dim text-xs tnum">waiting {age(item.time)}</span>
       </div>
       <div className="flex flex-col gap-3 px-4 pt-2 pb-4">
         <div className="flex flex-col gap-1">

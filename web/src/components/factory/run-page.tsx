@@ -1,211 +1,30 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react"
+import { createPortal } from "react-dom"
 import { toast } from "sonner"
-import { Link } from "wouter"
-import { CaretDownIcon, SidebarSimpleIcon, TicketIcon } from "@phosphor-icons/react"
+import { useLocation } from "wouter"
 
-import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
-  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
-} from "@/components/ui/alert-dialog"
-import { Button } from "@/components/ui/button"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useHosts } from "@/hooks/use-hosts"
-import { columns, useLayout, workspaceBounds } from "@/hooks/use-layout"
-import { useNow, useOwner, usePolled, useRun, useRunView } from "@/hooks/use-run"
-import { api, type Catalog, type ConfigOption, type CredentialKind, type HostView, type Run, type RunSource, type RunUsage } from "@/lib/api"
-import { agentShortName, isolationLabel, viewState, type ViewState } from "@/lib/states"
+import { useLayout, workspaceBounds } from "@/hooks/use-layout"
+import { usePhone } from "@/hooks/use-media"
+import { useOwner, usePolled, useRun, useRunView, useRuns } from "@/hooks/use-run"
+import { api, type Catalog, type ConfigOption, type Issue, type Run, type Skill } from "@/lib/api"
+import { withSkills } from "@/lib/commands"
+import { type OtherRun, runMentions } from "@/lib/mentions"
+import { formatMessage, touchesOf, turnsOf, type Known, type Ref } from "@/lib/refs"
+import { agentShortName, stateWord, viewState } from "@/lib/states"
 import { cn } from "@/lib/utils"
 
-import { CredentialSelect, LimitDock } from "./credential-switch"
-import { Facts } from "./bits"
-import { PullRequestChip, RepoLine } from "./branch"
+import { LimitDock, useRunCredential } from "./credential-switch"
+import { OpenPullDialog, useBranch } from "./branch"
 import { Chat } from "./chat"
+import { type CodeTarget, type Links, LinksProvider, NotePills, useNotes } from "./code-links"
 import { Composer } from "./composer"
-import { age, countdown, parseDuration, runTitle, tokens, until, spendLine } from "./format"
-import { StateGlyph } from "./glyph"
+import { relPath, runTitle } from "./format"
 import { ResizeHandle } from "./resize-handle"
 import { openRequest, RequestDock } from "./requests"
 import { ContextDock } from "./context-dock"
-import { useTabs, Workspace, WorkspaceProvider } from "./workspace"
-
-const idleChoices: [string, string][] = [
-  ["default", "As set for all hosts"],
-  ["0s", "Sleep right away"],
-  ["5m", "5 minutes"],
-  ["15m", "15 minutes"],
-  ["1h", "1 hour"],
-  ["never", "Until put to sleep"],
-]
-const keepChoices: [string, string][] = [
-  ["1d", "1 day"],
-  ["7d", "7 days"],
-  ["30d", "30 days"],
-]
-
-// The header names the state in words; the glyph carries the shape.
-const statePill: Record<ViewState, string> = {
-  waiting: "Waiting for you",
-  running: "Working",
-  starting: "Starting",
-  queued: "Queued",
-  idle: "Idle",
-  sleeping: "Sleeping",
-  failed: "Failed",
-  interrupted: "Interrupted",
-  expired: "Expired",
-}
-
-// Source names the system and item a run came from, e.g. a ticket.
-function Source({ source }: { source: RunSource }) {
-  const text = [source.name, source.ref].filter(Boolean).join(" ")
-  const inner = <><TicketIcon weight="bold" className="size-3.5 shrink-0" /><span className="truncate">{text}</span></>
-  const cls = "inline-flex min-w-0 items-center gap-1.5"
-  return source.url ? (
-    <a href={source.url} target="_blank" rel="noreferrer" className={cn(cls, "transition-colors duration-(--duration-quick) hover:text-foreground")} title={`Started from ${text}`}>{inner}</a>
-  ) : (
-    <span className={cls} title={`Started from ${text}`}>{inner}</span>
-  )
-}
-
-// Dot parts the facts of the header's second line.
-function Dot() {
-  return <span aria-hidden className="shrink-0 opacity-50">·</span>
-}
-
-// spendTitle breaks a run's use down by model and kind of token.
-function spendTitle(use: RunUsage, kind?: CredentialKind): string {
-  const lines = Object.entries(use.models)
-    .sort(([, a], [, b]) => b.cost - a.cost)
-    .map(([model, u]) => `${model}: ${spendLine(u)}, ${u.requests} requests`)
-  const t = use.tokens
-  lines.push(`Read ${tokens(t.input)} new, ${tokens(t.cacheRead)} from cache, ${tokens(t.cacheWrite + (t.cacheHour ?? 0))} into cache; wrote ${tokens(t.output)}`)
-  lines.push(kind === "claude-subscription"
-    ? "Cost is what the tokens would cost with an API key; the subscription is paid flat."
-    : "Cost is at the provider's list prices.")
-  return lines.join("\n")
-}
-
-// sleepsAt is when an idle sandbox goes to sleep, if it will.
-function sleepsAt(run: Run, defaultIdle?: string): number | undefined {
-  if (!run.container || run.state !== "idle") return undefined
-  const ms = parseDuration(run.idleTimeout ?? defaultIdle)
-  if (ms === undefined || ms === Infinity) return undefined
-  return Date.parse(run.updated) + ms
-}
-
-function SandboxButton({ run, host, onChange }: { run: Run; host?: HostView; onChange: () => void }) {
-  const now = useNow()
-  const { data: settings } = usePolled(api.settings, 60000)
-  const { data: creds } = usePolled(api.credentials, 60000)
-  const { data: profiles } = usePolled(api.profiles, 60000)
-  const { data: use } = usePolled(() => api.runUsage(run.id), 15000, [run.id])
-  const prof = profiles?.profiles.find((p) => p.id === run.profile)
-  const cred = creds?.credentials.find((c) => c.id === run.credential) ?? creds?.credentials.find((c) => c.default)
-  const [confirm, setConfirm] = useState(false)
-  const state = viewState(run)
-  const expired = state === "expired"
-  const awake = !!run.container
-  const at = sleepsAt(run, settings?.idleTimeout)
-  const idle = run.idleTimeout ?? settings?.idleTimeout
-  const iso = isolationLabel(run.runtime)
-  const act = (p: Promise<unknown>, ok?: string) =>
-    p.then(() => { if (ok) toast.success(ok); onChange() }, (e) => toast.error(e.message))
-
-  const where = host ? `on ${host.name}` : ""
-  return (
-    <>
-      <Popover>
-        <PopoverTrigger asChild>
-          <Button variant="ghost" title="The sandbox: machine, profile, lifetime, sleep and delete">
-            <StateGlyph state={awake ? "running" : expired ? "expired" : "sleeping"} size={14} label={false} still />
-            <span className="text-foreground">{expired ? "Work state removed" : awake ? (host?.name ?? "Sandbox") : `Asleep${where ? ` ${where}` : ""}`}</span>
-            {at && <span className="font-normal tnum max-md:hidden">sleeps in {countdown(at - now)}</span>}
-            <CaretDownIcon weight="bold" className="size-3" />
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent align="end" className="w-82">
-          <div className="flex flex-col gap-0.5">
-            <span className="font-semibold">{expired ? "The work state is gone" : awake ? "Running in a sandbox" : "The sandbox is asleep"}</span>
-            <span className="text-muted-foreground text-sm">
-              {expired
-                ? (run.expiredWhy ?? "Only the conversation is kept.")
-                : awake
-                  ? idle === "never"
-                    ? "Stays awake until you put it to sleep. Your work is kept."
-                    : `Sleeps after ${idle ?? "a while"} without activity. Your work is kept.`
-                  : "Your work is kept. It wakes up when you reply."}
-            </span>
-          </div>
-          <Facts
-            items={[
-              ["Machine", host ? <>{host.name}{!host.connected && <span className="text-muted-foreground"> · offline</span>}</> : "–"],
-              ["Isolation", <>{iso.name} <span className="text-muted-foreground">· {iso.detail}</span></>],
-              ["Profile", prof ? <Link href={`/settings/profiles/${prof.id}`} className="underline-offset-2 hover:underline">{prof.name}</Link> : run.profile ? "a deleted profile" : "–"],
-              ["Credential", cred ? <>{cred.name}{cred.id !== run.credential && <span className="text-muted-foreground"> · default</span>}</> : "none connected"],
-              ["Model use", use && use.requests > 0
-                ? <span className="tnum" title={spendTitle(use, cred?.kind)}>{spendLine(use)}</span>
-                : <span className="text-muted-foreground">nothing yet</span>],
-              ["Started", <span className="tnum">{new Date(run.created).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span>],
-              ...(at ? [["Sleeps in", <span className="tnum">{countdown(at - now)}</span>] as [string, React.ReactNode]] : []),
-              ["Work kept", expired ? "–" : run.expiresAt ? `until removed ${until(run.expiresAt)}` : `${run.keep} after the last turn`],
-            ]}
-          />
-          {!expired && (
-            <div className="grid grid-cols-[96px_minmax(0,1fr)] items-center gap-y-2 text-sm">
-              <span className="text-muted-foreground">Stay awake</span>
-              <Select value={run.idleTimeout ?? "default"} onValueChange={(v) => act(api.update(run.id, { idleTimeout: v }))}>
-                <SelectTrigger size="sm" className="w-full"><SelectValue /></SelectTrigger>
-                <SelectContent>{idleChoices.map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}</SelectContent>
-              </Select>
-              {(profiles?.profiles ?? []).some((p) => p.role === "advisor") && (
-                <>
-                  <span className="text-muted-foreground">Advisor</span>
-                  <Select value={run.roles?.advisor ?? "off"} onValueChange={(v) => act(api.update(run.id, { roles: { advisor: v === "off" ? "" : v } }))}>
-                    <SelectTrigger size="sm" className="w-full"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="off">None</SelectItem>
-                      {profiles!.profiles.filter((p) => p.role === "advisor").map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </>
-              )}
-              <CredentialSelect run={run} busy={run.state === "running" || run.state === "waiting"} onChange={onChange} />
-              <span className="text-muted-foreground">Keep work</span>
-              <Select value={run.keep} onValueChange={(v) => act(api.update(run.id, { keep: v }))}>
-                <SelectTrigger size="sm" className="w-full"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {keepChoices.map(([v, l]) => <SelectItem key={v} value={v}>{l} after the last turn</SelectItem>)}
-                  {!keepChoices.some(([v]) => v === run.keep) && <SelectItem value={run.keep}>{run.keep} after the last turn</SelectItem>}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
-          <div className="flex flex-wrap gap-1.5">
-            <Button variant="secondary" disabled={!awake} onClick={() => act(api.sleep(run.id), "The sandbox is asleep")}>Sleep now</Button>
-            <Button variant="secondary" disabled={awake || expired} onClick={() => act(api.wake(run.id), "The sandbox is awake")}>Wake</Button>
-            <span className="flex-1" />
-            <Button variant="outline" disabled={expired} onClick={() => setConfirm(true)}>Delete run</Button>
-          </div>
-        </PopoverContent>
-      </Popover>
-      <AlertDialog open={confirm} onOpenChange={setConfirm}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete the work of this run?</AlertDialogTitle>
-            <AlertDialogDescription>
-              The sandbox stops and its work state is removed. The conversation stays readable, but the run cannot continue.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep it</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={() => act(api.remove(run.id), "Work state deleted")}>Delete</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </>
-  )
-}
+import { RunHeader } from "./run-header"
+import { useRunCode, useTabs, Workspace, WorkspaceProvider } from "./workspace"
 
 // useConfigChoices shows a change at once, before the agent confirms it or
 // while the sandbox sleeps and the change waits for the next one.
@@ -223,9 +42,78 @@ export function useConfigChoices(base: ConfigOption[], chosen: Record<string, st
   }
 }
 
-// The width the conversation gets beside an open workspace on a wide
-// screen: its column of 820px and the padding around it.
-const conversationPane = 900
+// The conversation beside the result: 440px in a window of about 1434,
+// 680px in a wide one. Without a result it is centred and at most 860px.
+function conversationWidth(body: number): number {
+  return body >= 1400 ? 680 : 440
+}
+
+// RunPage is one run: its header, the conversation, and beside it the
+// result box with what the run changed. A run that changed nothing shows
+// only the conversation, centred. The composer holds the bottom.
+const noSkills: Skill[] = []
+
+// useProfileSkills loads the skills of a run's profile, which the agent
+// finds in its sandbox and takes as commands.
+function useProfileSkills(profile?: string): Skill[] {
+  const { data } = usePolled(
+    () => (profile ? Promise.all([api.profiles(), api.library()]) : Promise.resolve(undefined)),
+    60000,
+    [profile],
+  )
+  return useMemo(() => {
+    if (!data) return noSkills
+    const ids = new Set(data[0].profiles.find((p) => p.id === profile)?.skills ?? [])
+    return data[1].skills.filter((k) => ids.has(k.id))
+  }, [data, profile])
+}
+
+// useOtherRuns lists the runs "@" offers beside this one: those of the
+// same repository first, the recently active first.
+function useOtherRuns(self: string, repo?: string): OtherRun[] {
+  const { data } = useRuns()
+  return useMemo(() => {
+    const list = (data ?? []).filter((r) => r.id !== self)
+    const same = (r: Run) => (repo && r.repo?.name === repo ? 0 : 1)
+    list.sort((a, b) => same(a) - same(b) || b.updated.localeCompare(a.updated))
+    return list.slice(0, 40).map((r) => ({
+      id: r.id,
+      title: r.title || runTitle(r),
+      state: stateWord[viewState(r)],
+      repo: r.repo?.name,
+      branch: r.repo?.branch,
+      pull: r.repo?.pullRequest?.number,
+    }))
+  }, [data, self, repo])
+}
+
+// useIssues looks for the repository's issues and pull requests that fit
+// what is typed after "@", a moment after the typing stops. Without a
+// repository, or while no "@" is typed, there are none.
+function useIssues(repo: string | undefined, query: string | undefined): Issue[] {
+  const [found, setFound] = useState<{ byKey: Map<string, Issue[]>; last?: string }>({ byKey: new Map() })
+  const key = repo && query !== undefined ? `${repo} ${query}` : undefined
+  const known = key !== undefined && found.byKey.has(key)
+  useEffect(() => {
+    if (!key || !repo || query === undefined || known) return
+    let alive = true
+    const t = setTimeout(() => {
+      api.issues(repo, query).then(
+        (list) => alive && setFound((f) => ({ byKey: new Map(f.byKey).set(key, list), last: key })),
+        () => {},
+      )
+    }, 250)
+    return () => {
+      alive = false
+      clearTimeout(t)
+    }
+  }, [key, repo, query, known])
+  if (!key) return noIssues
+  // What was found for the query, or for the last one while this one loads.
+  return found.byKey.get(key) ?? (found.last ? found.byKey.get(found.last) : undefined) ?? noIssues
+}
+
+const noIssues: Issue[] = []
 
 export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
   const { data: run, refresh } = useRun(id)
@@ -239,15 +127,21 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
 
   const state = run ? viewState(run) : undefined
   const busy = view.openTurns.length > 0 || state === "running" || state === "waiting"
+  const credential = useRunCredential(run, busy, refresh)
   const expired = state === "expired"
   const title = view.title || run?.title || (run ? runTitle(run) : "")
-  const commands = view.commands.length ? view.commands : (catalog?.commands ?? [])
+  const skills = useProfileSkills(run?.profile)
+  const agentCommands = view.commands.length ? view.commands : catalog?.commands
+  const commands = useMemo(() => withSkills(agentCommands ?? [], skills), [agentCommands, skills])
   const pending = openRequest(view)
   const agent = agentShortName(view.agent?.name ?? catalog?.agent.name)
+  const branch = useBranch(id, view.completedTurns * 1000 + view.gitChanges, !!run?.repo)
+  const [pull, setPull] = useState(false)
   const { layout, set } = useLayout()
+  const phone = usePhone()
   const body = useRef<HTMLDivElement>(null)
   const [live, setLive] = useState<number>()
-  const [bodyWidth, setBodyWidth] = useState(1600)
+  const [bodyWidth, setBodyWidth] = useState(1200)
   useEffect(() => {
     const el = body.current
     if (!el) return
@@ -255,28 +149,41 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
-  // The workspace takes room when there is something in it: changes, a
-  // preview, an open file, a branch. A run that only talks keeps the whole
-  // width for the conversation, and the button in the header still opens
-  // the workspace. Hiding it by hand hides it for every run until it is
-  // shown again.
-  const [content, setContent] = useState<{ run: string; has?: boolean }>({ run: id })
+  // Whether the result box shows, and whether it takes the whole width, is
+  // the person's choice, kept for every run and the next visit.
+  const [content, setContent] = useState<{ run: string; has?: boolean; changed?: number }>({ run: id })
   const [asked, setAsked] = useState<string>()
   const has = content.run === id ? content.has : undefined
-  const onContent = useCallback((h: boolean | undefined) => setContent({ run: id, has: h }), [id])
-  const open = layout.workspaceOpen && (has === true || asked === id)
+  const changed = content.run === id ? content.changed : undefined
+  const onContent = useCallback((h: boolean | undefined, n?: number) => setContent({ run: id, has: h, changed: n }), [id])
+  // Where there is no room beside the conversation, on a phone or in a
+  // narrow window, the result opens over it, only when asked for, and
+  // closing it there says nothing about wider screens. On a phone it is a
+  // page of its own; otherwise it covers the conversation.
+  const over = phone || bodyWidth < workspaceBounds.min + 400
+  const open = over ? asked === id : layout.workspaceOpen
   const show = () => {
     setAsked(id)
-    if (!layout.workspaceOpen) set({ workspaceOpen: true })
+    if (!over && !layout.workspaceOpen) set({ workspaceOpen: true })
   }
   const hide = () => {
     setAsked(undefined)
-    if (has) set({ workspaceOpen: false })
+    if (!over) set({ workspaceOpen: false, workspaceMax: false })
   }
-  // The conversation keeps its column and the workspace takes the rest, at
-  // least 46% and at most what leaves the conversation 400px.
-  const wsMax = Math.max(workspaceBounds.min, bodyWidth - 400)
-  const wsDefault = Math.max(bodyWidth * 0.46, bodyWidth - conversationPane)
+  // Focused, the result takes the whole width and the conversation steps
+  // aside. Only where the two stand side by side.
+  const focused = layout.workspaceMax && open && !over
+  const setFocus = (on: boolean) => {
+    if (on !== layout.workspaceMax) set({ workspaceMax: on })
+  }
+  const toggleFocus = () => {
+    if (over) return
+    set(focused ? { workspaceMax: false } : { workspaceOpen: true, workspaceMax: true })
+  }
+  // The conversation keeps its width and the result takes the rest. It can
+  // be dragged wider, as long as the conversation keeps 360px.
+  const wsMax = Math.max(workspaceBounds.min, bodyWidth - 360)
+  const wsDefault = bodyWidth - conversationWidth(bodyWidth)
   const wsPx = Math.round(Math.min(wsMax, Math.max(workspaceBounds.min, live ?? layout.workspace ?? wsDefault)))
   // settled once the run's changes are known and drawn
   const known = has !== undefined
@@ -288,102 +195,189 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
   }, [known, id])
   const settled = known && settledFor === id
   const tabs = useTabs(id)
-  const workspace = { openFile: (path: string) => { tabs.open(path); show() } }
 
-  // ⌘\ or Ctrl+\ shows and hides the workspace.
+  // The run's code, and how the conversation, the code and the composer
+  // lead to each other.
+  const code = useRunCode(id, view.completedTurns)
+  const notes = useNotes(id)
+  const [target, setTarget] = useState<CodeTarget>()
+  const [, navigate] = useLocation()
+  const touches = useMemo(() => touchesOf(view.items), [view.items])
+  const turns = useMemo(() => turnsOf(view.items), [view.items])
+  const commits = branch.git?.status?.commits
+  const refsKnown = useMemo<Known>(
+    () => ({ files: code.files, repo: run?.repo?.name, commits: commits?.map((c) => c.sha), ports: view.ports.map((p) => p.port), turns: turns.length }),
+    [code.files, run?.repo?.name, commits, view.ports, turns.length],
+  )
+  // What "@" in the composer offers.
+  const changedPaths = code.diff?.files
+  const others = useOtherRuns(id, run?.repo?.name)
+  const [mentionQuery, setMentionQuery] = useState<string>()
+  const issues = useIssues(run?.repo?.name, mentionQuery)
+  const mentions = useMemo(
+    () => runMentions({ changed: (changedPaths ?? []).map((f) => f.path), files: code.files, turns, commits: commits ?? [], ports: view.ports, runs: others, issues }),
+    [changedPaths, code.files, turns, commits, view.ports, others, issues],
+  )
+  const openRef = (ref: Ref, mode?: "file" | "changes") => {
+    if (ref.kind === "run") {
+      navigate(`/runs/${ref.id}`)
+      return
+    }
+    if (ref.kind === "turn") {
+      const t = turns.find((x) => x.turn === ref.turn)
+      if (t) jump(t.key)
+      return
+    }
+    show()
+    if (ref.kind === "port") {
+      tabs.show("preview")
+      return
+    }
+    tabs.show("code")
+    setTarget({ path: ref.path, from: ref.from, to: ref.to, mode, at: Date.now() })
+  }
+  // A place in the conversation: the result steps aside where it covers it.
+  const jump = (key: string) => {
+    setFocus(false)
+    if (over) setAsked(undefined)
+    requestAnimationFrame(() => document.querySelector(`[data-keys~="${CSS.escape(key)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }))
+  }
+  const links: Links = { known: refsKnown, open: openRef, touches, jump, ...notes }
+  const workspace = { openFile: (path: string) => openRef({ kind: "file", path: relPath(path) }) }
+
+  // On a phone the result is a page over the run, so the back button or
+  // gesture closes it rather than leaving the run.
+  useEffect(() => {
+    if (!phone || !open) return
+    window.history.pushState(window.history.state, "")
+    const onPop = () => setAsked(undefined)
+    window.addEventListener("popstate", onPop)
+    return () => window.removeEventListener("popstate", onPop)
+  }, [phone, open])
+
+  // ⌘\ or Ctrl+\ shows and hides the result.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === "\\") {
-        e.preventDefault()
-        if (open) hide()
-        else show()
-      }
+      if (!(e.metaKey || e.ctrlKey) || (e.key !== "\\" && e.key !== "|")) return
+      e.preventDefault()
+      if (e.shiftKey) {
+        if (!over) toggleFocus()
+      } else if (open) hide()
+      else show()
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
   })
 
+  const docks = (
+    <div className="flex w-full flex-col gap-2.5">
+      {pending && <RequestDock key={pending.key} run={id} owner={owner} item={pending} />}
+      {!pending && run && view.limitHit && view.openTurns.length === 0 && (
+        <LimitDock run={run} owner={owner} message={view.limitHit.message} prompt={view.limitHit.prompt} onDone={refresh} />
+      )}
+      {!pending && run && !view.limitHit && !busy && !expired && (
+        <ContextDock key={id} run={id} owner={owner} usage={view.usage} commands={commands} onDone={refresh} />
+      )}
+      <Composer
+        variant="run"
+        attached={<NotePills />}
+        mentions={mentions}
+        onMentionQuery={setMentionQuery}
+        ready={notes.notes.length > 0}
+        options={config.options}
+        commands={commands}
+        busy={busy}
+        disabled={expired}
+        context={view.usage}
+        groups={credential.group && [credential.group]}
+        credential={credential.name}
+        placeholder={expired ? "This run has expired; its work state is gone." : busy ? `Reply, or redirect ${agent} while it works` : "Ask a follow-up"}
+        onSubmit={(text, images) =>
+          api.send(id, formatMessage(text, notes.notes), owner, images).then(
+            () => {
+              notes.clearNotes()
+              refresh()
+            },
+            (e) => { toast.error(e.message); throw e },
+          )}
+        onStop={() => api.cancel(id).catch((e) => toast.error(e.message))}
+        onConfig={(k, v) => {
+          config.set(k, v)
+          api.setConfig(id, { [k]: v }).then(refresh, (e) => toast.error(e.message))
+        }}
+      />
+    </div>
+  )
+
   return (
+    <LinksProvider value={links}>
     <WorkspaceProvider value={workspace}>
     <div className="flex h-full min-h-0 flex-col">
-      {/* Two lines: what the run is, then where it stands and where it
-          works. On the right only what is acted on. */}
-      <header className="flex min-h-14 shrink-0 items-center gap-1.5 border-b py-2 pr-2 pl-6">
-        <div className="flex min-w-0 flex-1 flex-col gap-px">
-          <h1 className="truncate font-semibold text-[15px] leading-5">{title}</h1>
-          <div className="flex min-w-0 items-center gap-2 overflow-hidden text-muted-foreground text-xs leading-4.5">
-            {state && (
-              <span className={cn("inline-flex shrink-0 items-center gap-1.5 font-medium", (state === "waiting" || state === "failed") && "text-foreground")}>
-                <StateGlyph state={state} size={12} label={false} />
-                {statePill[state]}
-                {run && <span className="font-normal tnum">· {age(run.updated)}</span>}
-              </span>
-            )}
-            {run?.repo && <><Dot /><RepoLine repo={run.repo} /></>}
-            {run?.owner && <><Dot /><span className="truncate">{run.owner}</span></>}
-            {run?.source && <><Dot /><Source source={run.source} /></>}
-          </div>
-        </div>
-        {run?.repo?.pullRequest && <PullRequestChip pr={run.repo.pullRequest} className="mr-1" />}
-        {run && <SandboxButton run={run} host={host} onChange={refresh} />}
-        {!open && (
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Show the workspace"
-            title="Show the workspace (⌘\)"
-            onClick={show}
-          >
-            <SidebarSimpleIcon weight="bold" className="-scale-x-100" />
-          </Button>
-        )}
-      </header>
-      <div ref={body} className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
-        <section aria-label="Conversation" className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <Chat run={id} view={view} openKey={pending?.key} width={columns.conversation} />
-          <div className="w-full px-6 pb-4">
-            <div className={cn("mx-auto flex w-full flex-col gap-2.5", columns.conversation)}>
-              {pending && <RequestDock key={pending.key} run={id} owner={owner} item={pending} />}
-              {!pending && run && view.limitHit && view.openTurns.length === 0 && (
-                <LimitDock run={run} owner={owner} message={view.limitHit.message} prompt={view.limitHit.prompt} onDone={refresh} />
-              )}
-              {!pending && run && !view.limitHit && !busy && !expired && (
-                <ContextDock key={id} run={id} owner={owner} usage={view.usage} commands={commands} onDone={refresh} />
-              )}
-              <Composer
-                variant="run"
-                options={config.options}
-                commands={commands}
-                busy={busy}
-                disabled={expired}
-                context={view.usage}
-                placeholder={expired ? "This run has expired; its work state is gone." : busy ? `Steer ${agent} while it works` : `Message ${agent}`}
-                onSubmit={(text, images) => api.send(id, text, owner, images).then(refresh, (e) => { toast.error(e.message); throw e })}
-                onStop={() => api.cancel(id).catch((e) => toast.error(e.message))}
-                onConfig={(k, v) => {
-                  config.set(k, v)
-                  api.setConfig(id, { [k]: v }).then(refresh, (e) => toast.error(e.message))
-                }}
-              />
-            </div>
-          </div>
+      {run && (
+        <RunHeader
+          run={run}
+          view={view}
+          title={title}
+          host={host}
+          b={branch}
+          busy={busy}
+          owner={owner}
+          pending={pending}
+          options={config.options}
+          changed={changed}
+          resultOpen={open}
+          onToggleResult={open ? hide : show}
+          onOpenPull={() => setPull(true)}
+          onChange={refresh}
+        />
+      )}
+      <div ref={body} className="relative flex min-h-0 flex-1 overflow-hidden">
+        {/* The composer holds the bottom of the conversation, however
+            short it is, so the field one writes in is always in one place. */}
+        {/* Focused, the conversation steps aside with its composer and
+            requests: the result is there to be read. It stays mounted, so a
+            message being written is still there; the title says when the
+            run needs the user. */}
+        <section aria-label="Conversation" className={cn("flex min-h-0 min-w-0 flex-1 flex-col", focused && "hidden")}>
+          <Chat run={id} view={view} openKey={pending?.key} width={open && !over ? "max-w-full" : "max-w-215"} />
+          <div className={cn("mx-auto w-full px-6 pb-4 max-md:px-2 max-md:pb-safe-3", open && !over ? "max-w-full" : "max-w-215")}>{docks}</div>
         </section>
-        {/* The workspace slides in from the right and takes its width from
-            the conversation; closed, it keeps its state but takes no room. */}
+        {over ? (
+          // Closed, it stays mounted to tell whether there is a result. On a
+          // phone it is a page over everything, so it hangs from the body:
+          // the page transitions give the shell's content a transform, and
+          // a fixed box inside one would stay under the bar at the top.
+          maybePortal(phone,
+            <div
+              aria-hidden={!open}
+              inert={!open}
+              className={cn(
+                "z-40 flex animate-in flex-col bg-background duration-(--duration-base) ease-out fade-in-0 slide-in-from-right-12",
+                phone ? "fixed inset-0 pt-safe" : "absolute inset-0",
+                !open && "hidden",
+              )}
+            >
+              <Workspace run={id} record={run} onRunChange={refresh} view={view} code={code} target={target} tabs={tabs} width={bodyWidth} sheet
+                onCollapse={phone ? () => window.history.back() : hide} onContent={onContent} />
+            </div>,
+          )
+        ) : (
+        /* The result slides in from the right and takes its width from the
+            conversation; closed, it keeps its state but takes no room. */
         <div
           aria-hidden={!open}
           inert={!open}
           style={{ "--ws-slot": `${open ? wsPx : 0}px` } as CSSProperties}
           className={cn(
-            "flex min-h-0 shrink-0 overflow-hidden max-lg:h-1/2 lg:w-(--ws-slot)",
-            // No slide while a run opens: the workspace is there or it is not.
-            live === undefined && settled && "lg:transition-[width] lg:duration-200 lg:ease-out motion-reduce:transition-none",
-            !open && "max-lg:hidden",
+            "flex min-h-0 shrink-0 overflow-hidden",
+            focused ? "w-full flex-1 pl-3" : "w-(--ws-slot)",
+            // No slide while a run opens: the result is there or it is not.
+            live === undefined && settled && "transition-[width] duration-200 ease-out motion-reduce:transition-none",
           )}
         >
-          <ResizeHandle
-            className="-mr-2 max-lg:hidden"
-            label="Workspace width"
+          {!focused && <ResizeHandle
+            className="-mr-1"
+            label="Width of the result"
             value={wsPx}
             min={workspaceBounds.min}
             max={wsMax}
@@ -395,12 +389,21 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
               } else setLive(w)
             }}
             onReset={() => set({ workspace: undefined })}
-          />
-          <Workspace run={id} record={run} onRunChange={refresh} view={view} tabs={tabs} width={wsPx} onCollapse={hide} onContent={onContent}
-            repo={run?.repo} title={title} busy={busy} owner={owner} />
+            onDouble={toggleFocus}
+            doubleHint="give the result the whole width"
+          />}
+          <Workspace run={id} record={run} onRunChange={refresh} view={view} code={code} target={target} tabs={tabs} width={focused ? bodyWidth - 12 : wsPx}
+            onCollapse={hide} focused={focused} onFocus={toggleFocus} onContent={onContent} />
         </div>
+        )}
       </div>
+      {run?.repo && <OpenPullDialog run={id} title={title} open={pull} onOpenChange={setPull} onDone={branch.reload} />}
     </div>
     </WorkspaceProvider>
+    </LinksProvider>
   )
+}
+
+function maybePortal(portal: boolean, node: ReactNode) {
+  return portal ? createPortal(node, document.body) : node
 }

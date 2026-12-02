@@ -4,13 +4,10 @@
 
 import { useMemo } from "react"
 
+import { type DiffLine } from "@/lib/patch"
 import { cn } from "@/lib/utils"
 
-export interface DiffLine {
-  type: " " | "+" | "-" | "…"
-  text: string
-  no?: number // the line number on the side the line belongs to
-}
+export type { DiffLine }
 
 function splitLines(s: string): string[] {
   if (s === "") return []
@@ -101,76 +98,36 @@ export function counts(lines: DiffLine[]): { add: number; del: number } {
   return { add, del }
 }
 
-// parsePatch reads one file's part of a unified diff.
-export function parsePatch(patch: string): DiffLine[] {
-  const out: DiffLine[] = []
-  let oldNo = 0
-  let newNo = 0
-  let started = false
-  for (const line of patch.split("\n")) {
-    const h = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(line)
-    if (h) {
-      const next = Number(h[2])
-      if (started && next > newNo) out.push({ type: "…", text: `${next - newNo} unchanged ${next - newNo === 1 ? "line" : "lines"}` })
-      oldNo = Number(h[1])
-      newNo = next
-      started = true
-      continue
-    }
-    if (!started || line.startsWith("\\")) continue
-    if (line.startsWith("+")) out.push({ type: "+", text: line.slice(1), no: newNo++ })
-    else if (line.startsWith("-")) out.push({ type: "-", text: line.slice(1), no: oldNo++ })
-    else if (line.startsWith(" ") || line === "") {
-      out.push({ type: " ", text: line.slice(1), no: newNo++ })
-      oldNo++
-    }
-  }
-  // A trailing empty context line comes from the final newline.
-  while (out.length && out[out.length - 1].type === " " && out[out.length - 1].text === "") out.pop()
-  return out
-}
-
-// splitPatch cuts a unified diff of several files into one part per file,
-// keyed by the new path.
-export function splitPatch(patch: string): Map<string, string> {
-  const parts = new Map<string, string>()
-  const chunks = patch.split(/^(?=diff --git )/m).filter((c) => c.startsWith("diff --git "))
-  for (const chunk of chunks) {
-    const plus = chunk.match(/^\+\+\+ b\/(.*)$/m)
-    const renamed = chunk.match(/^rename to (.*)$/m)
-    const header = chunk.match(/^diff --git a\/(.*?) b\/(.*)$/m)
-    const path = plus?.[1] ?? renamed?.[1] ?? header?.[2]
-    if (path) parts.set(path, chunk)
-  }
-  return parts
-}
-
 const sign: Record<DiffLine["type"], string> = { " ": " ", "+": "+", "-": "−", "…": " " }
 
 // DiffBlock draws the lines of a diff. plain leaves added lines untinted,
-// for a file that is new and so all additions.
+// for a file that is new and so all additions. A patch has the numbers of
+// both sides and shows them in two columns; long lines wrap, so a narrow
+// column never scrolls sideways.
 export function DiffBlock({ lines, max = 400, plain, className }: { lines: DiffLine[]; max?: number; plain?: boolean; className?: string }) {
   const shown = lines.slice(0, max)
+  const both = lines.some((l) => l.old !== undefined)
   return (
-    <div className={cn("mono overflow-x-auto rounded-sm bg-code py-2 leading-[1.6]", className)}>
+    <div className={cn("mono rounded-sm bg-code py-2 leading-[1.6]", className)}>
       {shown.map((l, i) => (
         <div
           key={i}
           className={cn(
-            "flex min-w-max whitespace-pre px-3.5",
+            "flex px-3",
             l.type === "+" && !plain && "bg-diff-add-bg",
             l.type === "-" && "bg-diff-del-bg",
             l.type === "…" && "text-muted-foreground",
           )}
         >
-          <span className="w-8 shrink-0 select-none text-muted-foreground opacity-60 tnum">{l.no ?? ""}</span>
+          {both && <span className="w-8 shrink-0 select-none pr-2 text-right text-muted-foreground opacity-60 tnum">{l.type === "-" ? l.no : l.old ?? ""}</span>}
+          <span className="w-8 shrink-0 select-none pr-2 text-right text-muted-foreground opacity-60 tnum">{l.type === "-" ? (both ? "" : l.no) : l.no ?? ""}</span>
           <span className={cn("w-4 shrink-0 select-none", l.type === "+" && "text-diff-add", l.type === "-" && "text-diff-del")}>{sign[l.type]}</span>
-          <span>{l.text || " "}</span>
+          <span className={cn("min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]", l.type === "…" && "font-sans text-xs leading-[1.9]")}>{l.text || " "}</span>
         </div>
       ))}
       {lines.length > max && (
-        <div className="px-3.5 text-muted-foreground">
-          <span className="inline-block w-12" />
+        <div className="flex px-3 text-muted-foreground">
+          <span className={cn("shrink-0", both ? "w-20" : "w-12")} />
           {lines.length - max} more lines
         </div>
       )}

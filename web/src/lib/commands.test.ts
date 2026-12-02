@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { matchCommands } from "./commands.ts"
+import { matchCommands, withSkills } from "./commands.ts"
 
 const commands = [
   { name: "verifying-ui", description: "Opens the running app in a headless browser" },
@@ -32,4 +32,16 @@ test("the description is searched last", () => {
 
 test("case does not matter", () => {
   assert.deepEqual(names("DATA"), ["dataviz"])
+})
+
+test("withSkills marks the skills the agent lists and adds the ones it does not", () => {
+  const merged = withSkills([{ name: "compact" }, { name: "dataviz", description: "Charts" }], [
+    { name: "dataviz", description: "Charts and dashboards" },
+    { name: "release-notes", description: "Write the release notes" },
+  ])
+  assert.deepEqual(merged, [
+    { name: "compact" },
+    { name: "dataviz", description: "Charts", skill: true },
+    { name: "release-notes", description: "Write the release notes", skill: true },
+  ])
 })

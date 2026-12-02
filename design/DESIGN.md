@@ -4,7 +4,7 @@ Working title "Factory": a self-hosted control plane that runs coding agents (Cl
 
 Design canvas (for humans): https://claude.ai/artifact/B1jT5TD9Dt3HdVc1vpcpYU
 
-> **Being rebuilt.** The interface moves to direction E "Control plane", specified in `factory-ui-e/SPEC.md` with screenshots beside it. Built so far: the surface colors in `tokens.css`, the primary navigation and the second navigation. Where this document and that spec disagree about what is already rebuilt (the shell in section 7, the color and line rules), the spec wins; the pages themselves still follow this document until they are rebuilt.
+> **Being rebuilt.** The interface moves to direction E "Control plane", specified in `factory-ui-e/SPEC.md` with screenshots beside it. Built so far: the tokens (surfaces, round radii), the shell (both navigations, toolbar, status bar), the run page, the overview, the machines and the profiles. Where this document and that spec disagree, the spec wins. The other areas (runs list, repositories, skills, sandbox image, network, credentials, members, settings) still follow this document until they are rebuilt.
 
 ## 1. Status
 
@@ -19,7 +19,7 @@ Design canvas (for humans): https://claude.ai/artifact/B1jT5TD9Dt3HdVc1vpcpYU
 | Run view | Built, see 8 |
 | Settings | Built from the rules in 11, with a navigation column of their own |
 | Interface icons | Phosphor, weights `bold` and `fill` (see 6) |
-| Phone layout | Not designed. Screens are desktop-first; below 1024px the workspace of a run stacks under the conversation. |
+| Phone and tablet layout | Built, see 7a |
 
 The mocks were checked for valid markup, not reviewed pixel by pixel in a browser. Expect small spacing issues in them; fix by following the rules, not by copying the glitch.
 
@@ -32,8 +32,8 @@ The mocks were checked for valid markup, not reviewed pixel by pixel in a browse
 3. **Human language first, technical detail second.** Headline: "Run the database migration?" Second line, in mono: `pnpm prisma migrate deploy`. Tool calls read "Running the auth tests", the command sits beside it.
 4. **Monochrome.** Ink on paper, no hue. Weight and shape carry meaning. What needs the user is drawn in full ink and medium weight. No colored edge, stripe or badge marks it.
 5. **Few icons.** Icons mark actions and navigation. They are never decoration, and never sit in tinted circles.
-6. **Small, even radii.** What you click has 8px corners, what holds content 10 to 12px. Pills are for avatars, switches and small labels, not for buttons and rows.
-7. **Flush columns.** The sidebar, the content and a run's workspace stand side by side, parted by hairlines. Nothing is a box in a box: a column is not a card, and a card does not hold cards.
+6. **Round elements, flush layout.** Buttons, chips and inputs are pills, icon buttons have 10px corners, boxes 18px. The columns themselves touch the window edges and have no radius.
+7. **Flush columns, no lines.** The two navigations and the content stand side by side, told apart by their surfaces, not by hairlines. Content is grouped in borderless boxes. Nothing is a box in a box: a column is not a card, and a card does not hold cards.
 8. **Every run is one click away.** The sidebar lists runs, not pages. A run that just finished stays where it was.
 
 ## 3. Stack
@@ -57,6 +57,7 @@ All values are in `tokens.css` as shadcn CSS variables, mapped for Tailwind v4 i
 
 ### Color
 
+- Light mirrors dark: the content is the lightest ground (white), the second navigation a step greyer, the primary navigation greyer still; boxes, chips and selection are soft greys on the white. The selected entry of the second navigation is on `--secondary` in light (`--accent` in dark), a light step off its ground rather than a block. Never put the content on the darkest grey of the light theme.
 - Surfaces, darkest to lightest in dark mode: `--sidebar` → `--background` (content panel) → `--card` → `--popover`.
 - Text: `--foreground`, `--muted-foreground`.
 - Lines are translucent hairlines: `--border`, stronger `--input`.
@@ -68,11 +69,12 @@ All values are in `tokens.css` as shadcn CSS variables, mapped for Tailwind v4 i
 
 | Token | px | Use |
 |---|---|---|
-| `rounded-sm` | 6 | Nested content: code blocks, image thumbnails, tags |
-| `rounded-md` | 8 | Everything clickable: buttons, sidebar rows, inputs, menu items, segmented controls |
-| `rounded-lg` | 10 | Cards, popovers, the message of a person |
-| `rounded-xl` | 12 | Composers, the docked request, dialogs |
-| `rounded-full` | pill | Avatars, switches, radio buttons, small outlined labels (`Chip`), and the round send and stop buttons of a composer |
+| `rounded-sm` | 10 | Icon buttons, menu items, nested content: code blocks, thumbnails |
+| `rounded-md` | 12 | Tool-call rows in the conversation |
+| `rounded-lg` | 16 | Popovers, menus, dialogs |
+| `rounded-xl`, `rounded-box` | 18 | Boxes on the content ground, the composer, the docked request, the result box |
+| `rounded-[14px]` | 14 | Entries of the second navigation |
+| `rounded-full` | pill | Buttons, chips, inputs, selects, tabs, entries of the primary navigation, avatars, switches |
 
 No other radii. Columns have none: the sidebar, the content and the workspace are square.
 
@@ -90,6 +92,8 @@ No other radii. Columns have none: the sidebar, the content and the workspace ar
 
 Section labels are sentence case, 13px medium, muted. No uppercase eyebrows. Use tabular numbers for anything that counts or ticks.
 
+Mono (`mono`, 12.5px) is for what one would type or copy: commands, paths and file names, diffs, logs, commit hashes, keys, and fields that take code. Names are set in sans even when they are technical, such as machines, repositories, branches and images, and so are figures, with tabular numbers. A chip in a run's header is never mono.
+
 ### Sizes
 
 Buttons 32px high (36px for the primary action of a card or composer, 28px inside a line such as the branch line). List rows 46px, table rows 40px, sidebar rows 30px, the steps of a turn 28px. Sidebar 256px wide.
@@ -97,7 +101,7 @@ Buttons 32px high (36px for the primary action of a card or composer, 28px insid
 Widths are each person's to drag and are kept per person in the browser:
 
 - Sidebar: 256px by default, dragged between 200 and 400px.
-- Workspace in the run view: shown when there is something in it (changes, a live preview, an open file, a repository). A run that only talks keeps the whole width, with its column in the middle; the button in the header still opens the workspace. Hiding it by hand hides it for every run until it is shown again. Width: the conversation keeps a pane of 900px and the workspace takes the rest, at least 46%, dragged from 360px up to what leaves the conversation 400px. Hidden (⌘\) it takes no room; shown, it slides in from the right and takes its width from the conversation. It never floats over the conversation.
+- Workspace in the run view: shown or hidden, and taking the whole width or not, as the person last chose, for every run and the next visit (kept in the browser with the layout). It shows the work tree even before anything changed. Width: the conversation keeps a pane of 900px and the workspace takes the rest, at least 46%, dragged from 360px up to what leaves the conversation 400px. Hidden (⌘\) it takes no room; shown, it slides in from the right and takes its width from the conversation. It never floats over the conversation.
 - Content has a maximum width and is centered, but the area that scrolls always spans the whole space: the conversation everything left of the workspace, pages the whole content area. Scroll bars sit at the edge, never in the middle.
 - Nobody chooses a content width. The conversation stops at 820px, Home at 780px, pages at 860px, tables at 1280px.
 
@@ -107,7 +111,7 @@ Short and calm, defined in `tokens.css`: `--duration-quick` (150ms) for hover an
 
 ### Elevation
 
-`shadow-card` for cards (barely visible), `shadow-float` for things that sit above the page: the Home composer, popovers, the docked request.
+`shadow-card` for cards (barely visible), `shadow-float` for things that sit above the page: the Home composer, popovers, the docked request. Popovers, menus, selects, dialogs and toasts have no border; the shadow sets them off (in light with a faint 1px edge of its own). In dark the popover has the tone of the controls, so on it buttons, selects, inputs, hover and selection move one step lighter.
 
 ## 5. Run states
 
@@ -157,6 +161,23 @@ Sidebar, top to bottom:
 
 Home, Runs and Settings are not a navigation list: the mark and "New run" lead Home, "All runs" to Runs, the gear to the settings.
 
+## 7a. Phones and tablets
+
+Below 768px (Tailwind `md`) the interface is laid out as a phone app, in `phone-shell.tsx`. There is room for one column, so the navigations give way:
+
+- **Tabs** at the bottom, on `--sidebar`: Overview, Runs, Machines, Profiles, More. The open tab is semibold with a pill behind its icon. Runs carries a small dot while a run needs the user, never a count badge. A tab returns to the page that was last open in it; tapped while open, to its own page. The tabs make way for the keyboard and for a run, whose composer holds the bottom.
+- **Bar** at the top: back (to the object's list, or to More), the page's name, search, and New run. A page keeps its title large (28px) at its top; the bar shows the name only once that title has scrolled away, and then steps to `--nav2`. A run has no large title: the bar names it with its state glyph.
+- **Scrolling**: every page but a run scrolls as the document, not inside a column, so the browser can tuck its own address and tool bars away while one reads. The bar stays at the top and the tabs at the bottom (both `sticky`); a SaveBar floats just above the tabs. Each page keeps where it was scrolled to: back and another tab return there, a page one goes deeper to starts at its top. A run keeps the screen's height and scrolls inside, held to its newest message above the composer, so the composer does not move with the browser's bars.
+- **More** lists the account, every settings page that has no tab, the documentation, appearance, sign out, the connection and the version. `/settings` leads there on a phone.
+- **Runs** is the second navigation's run list as a page, without a cut: every run is listed.
+- **Run**: the facts under the title are one row that scrolls sideways, edge to edge. The result opens over the conversation as a page of its own, with a back button; the back gesture closes it. The same overlay is used wherever the run's body is narrower than the result's minimum plus 400px.
+- **Dialogs** rise from the bottom as sheets; search hangs from the top, clear of the keyboard. Toasts come from the top.
+- **Motion**: a page deeper in the same tab slides in from the right, one higher from the left; another tab fades in. Installed to the home screen, a swipe from the left edge goes back.
+- **Touch**: the page never bounces or zooms; fields are 16px on touch screens so the phone does not zoom into them; rows give way when pressed (`active:`), since there is no hover. Safe areas (`pt-safe`, `pb-safe`) keep the bars clear of the notch and the home indicator.
+- The app can be installed (`web/public/manifest.webmanifest`, standalone, icons from the dark tile).
+
+Between 768 and 1023px the primary navigation is always a rail.
+
 ## 8. Screens
 
 ### Home
@@ -184,7 +205,7 @@ Runs are chosen with their checkboxes. While some are chosen, the head of the ta
 
 ### Run view
 
-Header, two lines. First the title. Second, in 12px muted text: the state with its glyph and age ("Waiting for you · 2 min", full ink while it needs the user or failed), the repository and branch (link), the owner, and what the run was started from. On the right only what is acted on: the pull request as an outlined button, and the sandbox ("fab-02 · sleeps in 25:48") as a ghost button. It opens a popover with machine, isolation level, profile, credential, model use, start time, the idle countdown, and the actions Sleep now, Wake, Delete run.
+Header, two lines. First the title with the state as a pill beside it (ink while it needs the user). The sentence of what the run is doing ("Waiting 12 min for your permission", "Ready, no files changed · asleep, wakes with your next message") is the pill's tooltip, opened by a tap on a phone, not a line of its own. Second, the facts as chips: the repository and branch (link), the owner, what the run was started from, and "N linked" (link icon) when it is linked with issues or other runs: its popover lists issues and pull requests, then runs, one line each with an icon, the number or title, and a muted line of how it is linked and its state; an issue opens on GitHub, a run in place. On the right only what is acted on: the pull request as an outlined button, and the sandbox ("fab-02 · sleeps in 25:48") as a ghost button. It opens a popover with machine, isolation level, profile, credential, model use, start time, the idle countdown, and the actions Sleep now, Wake, Delete run.
 
 Body, two columns:
 
@@ -202,15 +223,24 @@ Body, two columns:
 | Cut-off steps | A tool call that never reported an end when its turn or sandbox stopped shows a muted dash and "did not finish". It is never left spinning. |
 | Permission request or question | **Docked directly above the composer**, never left behind in the stream. `rounded-xl` card with `shadow-float` and an `--input` border on all sides alike. First line: solid glyph, "Waiting for your OK", age. Then the headline in plain words, one muted line of explanation, the command on `--code`. Actions: "Allow once" (ink, with `↵`), "Always allow …" (soft), "Deny" (ghost, right). Once answered it is one row among the steps ("Allowed once · Mira · 10:21"). |
 
-**Composer**: `rounded-xl` card. Placeholder "Steer Claude while it works" while a turn runs, "Message Claude" when idle. One row below: add images, one combined picker for model, effort and mode ("Opus · High effort · Asks first"; a value left at its default that says nothing, such as "Default effort", is left out), a `/` hint for commands (typing `/` opens a list above the composer: name and argument hint in mono, the description in one muted line below, the chosen one in full; a footer with the keys and the count), and on the right how full the agent's context is ("31% context" with a small ring, always), a soft round Stop button (only while running) and the round ink send button. Permission modes get human labels in the picker: default = "Asks first", plan = "Plans only", bypassPermissions = "Never asks".
+**Links in the conversation**: what the agent and the user write links what the run knows, and only that: a file of the tree or the changes (its path, or a name or tail only one file has; with `:21-24` its lines), a commit of the branch and `#482` on GitHub, and an address of a port something listens on. A file or lines open in the code view, picked; a port opens the preview. Code blocks stay as they are. Steps lead to their files the same way. The user's notes on code show in their message as their place, a link, and the lines in a small block.
+
+**Composer**: `rounded-xl` box with `shadow-float` at the bottom of the conversation, however short the conversation is. In light it is a `--card`; in dark a card barely stands off the ground, so it takes `--secondary`, the surface of inputs, and its Stop button and picker pill `--accent`. Its text is the conversation's size (`text-md`, 15px). Placeholder "Steer Claude while it works" while a turn runs, "Message Claude" when idle. One row below: add images, one combined picker for model, effort and mode, and the credential when the user has more than one to choose from ("Opus · High effort · Asks first · Claude Max"; switching is always by hand, for example to go on with a second subscription once the first is at its limit; a value left at its default that says nothing, such as "Default effort", is left out), a `/` hint for commands (typing `/` opens a list above the composer, the agent's commands and then the skills of the run's profile, which Claude Code takes as commands too, marked "Skill"; while there are none, one muted line says so: name and argument hint in mono, the description in one muted line below, the chosen one in full; a footer with the keys and the count), `@` at the start of a word to name something of the run (a list like the commands' one, each row with its kind's icon, its name and a muted detail; with nothing typed it stands in parts: changed files, the conversation's turns from the latest, issues and pull requests of the run's repository (searched on GitHub as one types), other runs (the same repository's first), commits, the preview's ports, the other files; `@name:21-24` adds lines to a file; what is chosen stands in the text as a pill like the notes' (its kind's icon, its name, lines muted, a ×; the address it stands for as its tooltip): the field is editable HTML with the pills as elements that cannot be edited, so the caret steps over a pill and Backspace removes it whole; pasted text comes in plain, pasted pictures are attached; sent, each pill becomes what the agent reads and the conversation links: a path, `turn 3 ("the start of its answer")`, `#482 (its title)`, `[the run's title](/runs/…)` with its repository, branch and pull request, which the conversation mutes, a short hash, `localhost:5173`), and on the right how full the agent's context is ("31% context" with a small ring, always), a soft round Stop button (only while running) and the round ink send button. Permission modes get human labels in the picker: default = "Asks first", plan = "Plans only", bypassPermissions = "Never asks".
 
 **Workspace** (right, a column with a hairline on its left, not a card):
 
-- Tabs as words with a line under the open one: Changes (with the number of files), Files, Preview (with the number of ports). On the right the total `+131 −22` and the button that hides the workspace.
+- Tabs: Code (with the number of changed files) and Preview (with the number of ports). On the right of the tabs the button that gives the workspace the run's whole width (⇧⌘\, or a double-click on its edge): the conversation steps aside with its composer and requests, which stay mounted so a message being written is kept; the state pill at the title still says when the run needs the user. The choice is kept like the workspace's width; following a link into the conversation ends it.
+- One toggle shows and hides the workspace (⌘\): an icon at the right end of the row of facts under the run's title, always on the right, whether the facts wrap or scroll. There is no other button for it, neither beside the title nor in the workspace; only where the workspace covers the conversation does it have a back arrow of its own.
 - Files kept open show as a second row of small tabs, only while there are any.
 - With a repository, the **branch line** is always there under the tabs: the branch, its base, where it stands ("1 uncommitted file · 2 commits ahead · not pushed yet"), then "Push" and "Open pull request" (or the pull request's number once it is open). Clicking the line opens the branch's own view: uncommitted files with a commit form, the commits, and what was kept when the work state went.
-- Changes: one section per file. Its head stays at the top while its diff scrolls: chevron, folder (muted) and name in mono, "new", "deleted" or "renamed" as a small label, the counts, a "Viewed" checkbox, and open-in-a-tab. Sections fold. Lock files and generated code start folded and say "generated"; what is marked as viewed folds, and shows again once the agent changes it further. The diff is flush, without a box of its own. A new file is not tinted line by line: it is all additions.
-- Files: tree on the left, read-only viewer on the right.
+- Code: what the run did, in one setup: a tree, and beside it one file. The tree stands beside the file from 720px of width, dragged from 180 to 480px (at most half the box; double-click or Home resets it); narrower, it opens from a tree button at the start of the file's head, in a popover that closes on a pick.
+  - One tree, one look, whatever it holds: a folder is a chevron and its name, muted; a file its name, what the run did ("new", "renamed", "generated"; a deleted file struck through) and its counts. No folder or file icons. A folder holding only one folder is one row; generated files come last. Above it, level with the file's head, a small switch **Changed 12 | All**: the changed files, on while there are any, or every file of the work tree with the changed ones in place. Of the changed files every folder starts open; of every file the folders that hold changes do, and a closed one shows a dot. After the tree a quiet line adds up the changes ("+65 −38 in 12 files · 3 viewed"). A click shows a file, a double-click keeps it in a tab.
+  - The file's head is one row that stays in place: the path (folder muted, cut from the left), for a changed file a "Viewed" checkbox, the steps to the changed files before and after it ("3/12" between two arrows), the switch **File | Changes**, always there (a file the run did not change says so), an info button with status, changes, size, lines and kind and a button that copies the path, and the pin that keeps the file open in a tab. A changed file opens on its changes. A mark as viewed holds until the agent changes the file again.
+  - The diff is flush, without a box of its own, with the line numbers of both sides; a new file is not tinted line by line. Code and diffs wrap instead of scrolling sideways. Until a file is chosen the first changed one is shown, or the readme.
+- Lines: the file and its diff are drawn line by line, with the syntax colours of the file (removed lines plain). Lines are picked as text is: select them with the mouse (the selection is grey, not the browser's blue), or click a line number, shift and a click for more. A small bar floats under the end of the selection, on the page: **Comment** and **Add to message**. Comment turns the bar into a card to write in (⌘↵ keeps it); nothing in the code moves. A note, with or without words, underlines its lines from their first character on (not under the indent; darker while the note is open): under the pointer a popover under its last line shows it, a click that selects nothing keeps it open to edit, comment or remove; it says when the file changed since, and gives the file a count in the tree and its head. Notes wait inside the composer, above the text, as pills (icon, file name, `:lines` muted; × removes; a click leads back to the lines; under the pointer a card shows the comment and the lines) and go with the next message, which may then be sent without text: each as its path and lines, the lines in a code block, and the words. A link to lines opens the file with those lines selected and the bar under them.
+- Imports name their files: the module of a relative or `@/` import is a link to the file it resolves to in the tree.
+- The info of a file says in which turns the agent changed it, each leading to its place in the conversation.
+- Preview: under "Nothing is listening yet" the logs show only once there is something to read; no second empty state.
 - Preview: ports as neutral tags (the selected one ink-filled), an address field with reload, Desktop or Phone switch and open-in-tab, then the iframe.
 
 ### Settings
@@ -227,7 +257,7 @@ A navigation column (212px) beside the pages, in five groups: **Agents** (Agent 
 | Cards, panels | A bordered box on `--card`, `rounded-lg` |
 | List rows | A plain flex row (`Row`), 46px, hairline between rows |
 | Tables | A grid shared by the head and every row, 40px rows |
-| Segmented controls | `Segmented`: track on `--muted` with 8px corners, selected segment on `--card` (light) or `--accent` (dark) |
+| Segmented controls | `Segmented`: track on `--muted` with 8px corners, selected segment on `--background`, white (light), or `--accent` (dark) |
 | Views of a column | Words with a line under the open one (the workspace's tabs) |
 | Sandbox popover, pickers | shadcn `Popover`, `DropdownMenu`, `Command` for search |
 | Shell | Flex columns with hairlines; `ResizeHandle` on the lines that can be dragged |

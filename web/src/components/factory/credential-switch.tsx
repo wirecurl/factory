@@ -58,32 +58,29 @@ export function useCredentialChoice(owner: string, profileCredential?: string): 
   }
 }
 
-// CredentialSelect switches the credential of a run, in its sandbox menu.
-export function CredentialSelect({ run, busy, onChange }: { run: Run; busy: boolean; onChange: () => void }) {
+// useRunCredential offers the credentials a run may switch to, as a group
+// of its composer's menu, when there is more than one: one subscription's
+// limit is reached, and the work goes on with another. Only a pick
+// switches; nothing switches by itself.
+export function useRunCredential(run: Run | undefined, busy: boolean, onChange: () => void): { group?: PickerGroup; name?: string } {
   const { data } = usePolled(api.credentials, 60000)
-  if (!data) return null
+  if (!data || !run) return {}
   const choices = lendable(data.credentials, data.kinds, run.owner)
   const now = current(data.credentials, run)
-  if (choices.length < 2 || !now) return null
-  return (
-    <>
-      <span className="text-muted-foreground">Credential</span>
-      <Select
-        value={now.id}
-        onValueChange={(id) => {
-          const to = choices.find((c) => c.id === id)
-          if (to) switchTo(run, to, now, busy).then(onChange, (e) => toast.error(e.message))
-        }}
-      >
-        <SelectTrigger size="sm" className="w-full"><SelectValue /></SelectTrigger>
-        <SelectContent>
-          {choices.map((c) => (
-            <SelectItem key={c.id} value={c.id}>{label(c, data.kinds)}</SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </>
-  )
+  if (choices.length < 2 || !now) return {}
+  return {
+    group: {
+      id: "credential",
+      label: "Credential",
+      value: now.id,
+      onChange: (id) => {
+        const to = choices.find((c) => c.id === id)
+        if (to && to.id !== now.id) switchTo(run, to, now, busy).then(onChange, (e) => toast.error(e.message))
+      },
+      choices: choices.map((c) => ({ value: c.id, name: label(c, data.kinds) })),
+    },
+    name: now.name,
+  }
 }
 
 // LimitDock offers to go on with another credential when the last turn

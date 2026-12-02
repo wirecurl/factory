@@ -1,6 +1,7 @@
 import { useState } from "react"
 import { toast } from "sonner"
-import { ArrowClockwiseIcon, ArrowSquareOutIcon, PencilSimpleIcon } from "@phosphor-icons/react"
+import { ExternalLinkIcon, PencilIcon, RotateCwIcon } from "lucide-react"
+import { Link } from "wouter"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -72,7 +73,7 @@ export function Preview({ ports, awake, run, onChange }: { ports: Port[]; awake:
             <ServiceList run={run} services={services} onChange={onChange} />
           </div>
         )}
-        {run && <PreviewLogs run={run.id} />}
+        {run && <PreviewLogs run={run.id} quiet />}
       </div>
     )
   }
@@ -99,7 +100,7 @@ export function Preview({ ports, awake, run, onChange }: { ports: Port[]; awake:
         <>
           <div className="flex items-center gap-1.5 px-3 pb-2.5">
             <Button variant="ghost" size="icon" aria-label="Reload preview" onClick={() => setReload((n) => n + 1)}>
-              <ArrowClockwiseIcon weight="bold" />
+              <RotateCwIcon />
             </Button>
             <input
               readOnly
@@ -119,7 +120,7 @@ export function Preview({ ports, awake, run, onChange }: { ports: Port[]; awake:
             />
             <Button variant="ghost" size="icon" aria-label="Open in a new tab" asChild>
               <a href={url} target="_blank" rel="noreferrer">
-                <ArrowSquareOutIcon weight="bold" />
+                <ExternalLinkIcon />
               </a>
             </Button>
           </div>
@@ -128,19 +129,41 @@ export function Preview({ ports, awake, run, onChange }: { ports: Port[]; awake:
               <StartCommand run={run} port={current} service={service} services={services} onChange={onChange} />
             </div>
           )}
-          <div className="flex min-h-0 flex-1 justify-center px-3 pb-3">
-            <iframe
-              key={`${current.port}-${reload}`}
-              src={url}
-              title={`Preview of port ${current.port}`}
-              className={cn("h-full min-h-140 rounded-sm bg-white", frame === "phone" ? "w-97.5 max-w-full" : "w-full")}
-              sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"
-            />
-          </div>
+          {blocked(url) ? (
+            <Empty title="The browser does not show plain HTTP inside this page">
+              This page is served over HTTPS and the preview only over HTTP, so the browser blocks the frame. Open the
+              preview in a new tab, or give previews a domain of their own with a DNS token in{" "}
+              <Link href="/settings/domains" className="underline underline-offset-2">Domains</Link> so they get HTTPS too.
+              <span className="mt-3 flex justify-center">
+                <Button variant="secondary" asChild>
+                  <a href={url} target="_blank" rel="noreferrer">
+                    <ExternalLinkIcon />
+                    Open in a new tab
+                  </a>
+                </Button>
+              </span>
+            </Empty>
+          ) : (
+            <div className="flex min-h-0 flex-1 justify-center px-3 pb-3">
+              <iframe
+                key={`${current.port}-${reload}`}
+                src={url}
+                title={`Preview of port ${current.port}`}
+                className={cn("h-full min-h-140 rounded-sm bg-white", frame === "phone" ? "w-97.5 max-w-full" : "w-full")}
+                sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads"
+              />
+            </div>
+          )}
         </>
       )}
     </div>
   )
+}
+
+// blocked tells whether the browser refuses to frame url: a page served
+// over HTTPS may not show plain HTTP content in a frame.
+function blocked(url: string) {
+  return window.location.protocol === "https:" && url.startsWith("http:")
 }
 
 // saveServices stores the run's services with one changed or removed.
@@ -190,7 +213,7 @@ function StartCommand({ run, port, service, services, onChange }: {
           )}
         </span>
         <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
-          <PencilSimpleIcon weight="bold" />
+          <PencilIcon />
           {service ? "Edit" : "Set command"}
         </Button>
         <Button variant="ghost" size="sm" aria-expanded={open} onClick={() => setOpen((o) => !o)}>After sleep</Button>
@@ -219,7 +242,7 @@ function ServiceList({ run, services, onChange }: { run: Run; services: Service[
           <li key={s.port} className="flex items-center gap-2 rounded-box bg-card px-3.5 py-2 text-sm">
             <span className="shrink-0 text-muted-foreground">Port <span className="tnum">{s.port}</span></span>
             <span className="mono min-w-0 flex-1 truncate" title={s.dir ? `${s.command} (in ${s.dir})` : s.command}>{s.command}</span>
-            <Button variant="ghost" size="sm" onClick={() => setEditing(s.port)}><PencilSimpleIcon weight="bold" />Edit</Button>
+            <Button variant="ghost" size="sm" onClick={() => setEditing(s.port)}><PencilIcon />Edit</Button>
           </li>
         ),
       )}

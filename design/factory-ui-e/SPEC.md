@@ -34,7 +34,7 @@ Left to right, full height:
 
 | Region | Width | Surface | Content |
 |---|---|---|---|
-| Primary navigation | 200 px (216 px in wide windows), dragged up to 320 px; collapsed a 52 px rail | `--surface-nav` | Logo and instance name, four groups with icon and label, account row at the bottom with the button that collapses it. As a rail: logo, icons (name and count in a tooltip), the expand button and the avatar |
+| Primary navigation | 200 px (216 px in wide windows), dragged up to 320 px; collapsed a 56 px rail | `--surface-nav` | Logo and instance name, four groups with icon and label, account row at the bottom with the button that collapses it. As a rail: logo, icons (name and count in a tooltip), the expand button and the avatar |
 | Second navigation | 312 px (340 px wide), dragged from 240 to 560 px | `--surface-nav2` | Title, filter and sort icon buttons, "Live" line, grouped object list, optional fleet footer |
 | Content | rest | `--surface-content` | Toolbar (52 px), page, status bar (28 px) |
 
@@ -58,7 +58,7 @@ Toolbar, left to right: toggle sidebars, back, forward, a hairline, breadcrumb, 
 
 Breadcrumb: the area with its navigation icon, then the page or object (a run with its state glyph), divided by small chevrons. Sans 14 px; earlier steps muted with a quiet hover fill, the current one in ink and medium weight. Factory itself is no step.
 
-Status bar: connection, machines and slots, subscription quota, queue, version. Monospace, 11.5 px.
+Status bar: connection, machines and slots, subscription quota, queue, version. Sans 12 px with tabular figures.
 
 ## Visual rules
 

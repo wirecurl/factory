@@ -58,7 +58,7 @@ const addKeysToTokens = (lines: ThemedToken[][]): KeyedLine[] =>
   }));
 
 // Token rendering component
-const TokenSpan = ({ token }: { token: ThemedToken }) => (
+export const TokenSpan = ({ token }: { token: ThemedToken }) => (
   <span
     className="!bg-transparent dark:!text-[var(--shiki-dark)]"
     style={
@@ -179,6 +179,27 @@ const createRawTokens = (code: string): TokenizedCode => ({
         ]
   ),
 });
+
+// useTokens gives a text's tokens by line, once they are highlighted;
+// until then undefined. Highlighted texts are kept, so a text seen before
+// is there at once.
+export const useTokens = (code: string | undefined, language: BundledLanguage): ThemedToken[][] | undefined => {
+  const [done, setDone] = useState<{ code: string; tokens: ThemedToken[][] }>();
+  useEffect(() => {
+    if (code === undefined) return;
+    let alive = true;
+    highlightCode(code, language, (t) => {
+      if (alive) setDone({ code, tokens: t.tokens });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [code, language]);
+  if (code === undefined) return undefined;
+  const cached = tokensCache.get(getTokensCacheKey(code, language));
+  if (cached) return cached.tokens;
+  return done?.code === code ? done.tokens : undefined;
+};
 
 // Synchronous highlight with callback for async results
 export const highlightCode = (

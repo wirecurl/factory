@@ -1,14 +1,17 @@
-import { useState } from "react"
-import { CaretRightIcon, CheckIcon, CircleNotchIcon } from "@phosphor-icons/react"
+import { useMemo, useState } from "react"
+import { CheckIcon, ChevronRightIcon, LoaderCircleIcon } from "lucide-react"
 
 import { Conversation, ConversationContent, ConversationScrollButton } from "@/components/ai-elements/conversation"
 import { MessageResponse } from "@/components/ai-elements/message"
+import { signedInName } from "@/hooks/use-auth"
 import { attachmentURL } from "@/lib/api"
 import { fold, summarizeRoutine } from "@/lib/routine"
 import type { Item, PlanEntry, RunView } from "@/lib/run-view"
+import { linkifyMarkdown } from "@/lib/refs"
 import { cn } from "@/lib/utils"
 
-import { Avatar, Empty, Meter, Reveal } from "./bits"
+import { Empty, Meter, Reveal } from "./bits"
+import { markdownLinks, MessageText, useLinks } from "./code-links"
 import { clock, money, timeSpan, tokens, took } from "./format"
 import { StateGlyph } from "./glyph"
 import { ReachRequest } from "./reach-request"
@@ -28,10 +31,10 @@ function Plan({ entries }: { entries: PlanEntry[] }) {
           <li key={i} className={cn("flex min-h-8 items-center gap-2.5", e.status === "completed" && "text-muted-foreground", e.status === "in_progress" && "font-medium")}>
             {e.status === "completed" ? (
               <span key="done" className="flex size-4 shrink-0 animate-pop items-center justify-center rounded-full bg-current">
-                <CheckIcon weight="bold" className="size-2.5 text-card" />
+                <CheckIcon strokeWidth={3} className="size-2.5 text-card" />
               </span>
             ) : e.status === "in_progress" ? (
-              <CircleNotchIcon weight="bold" className="size-4 shrink-0 animate-spin" />
+              <LoaderCircleIcon className="size-4 shrink-0 animate-spin" />
             ) : (
               <span className="size-3.5 shrink-0 rounded-full border-[1.6px] border-muted-foreground m-px" />
             )}
@@ -62,52 +65,54 @@ function Advice({ item }: { item: Extract<Item, { kind: "advice" }> }) {
   }
   if (item.state === "failed") return <Line>{who} could not review turn {item.turn}: {item.message} · {clock(item.time)}</Line>
   if (item.notes.length === 0) return <Line>{who}: nothing to add to turn {item.turn} · {clock(item.time)}</Line>
+  // A note of the second agent: outlined with a dashed line, so it reads
+  // as a voice of its own beside the agent's.
   return (
-    <div className="flex flex-col gap-2 rounded-box bg-card px-4 py-3">
-      <span className="text-muted-foreground text-xs">{who} on turn {item.turn} · {clock(item.time)}</span>
+    <div className="flex flex-col gap-2 rounded-box border border-dashed border-stroke px-4 py-3">
+      <div className="flex items-baseline gap-2">
+        <span className="flex-1 font-semibold text-[13px]">Reviewer note</span>
+        <span className="text-dim text-xs">second agent · {who} · turn {item.turn}</span>
+      </div>
       {item.notes.map((n, i) => (
-        <div key={i} className="flex gap-2.5 text-sm">
-          <span className={cn("w-16 shrink-0 font-medium text-xs uppercase leading-5 tracking-wide", severityStyle[n.severity])}>{n.severity}</span>
-          <p className="min-w-0 flex-1 whitespace-pre-wrap text-pretty">{n.text}</p>
+        <div key={i} className="flex flex-col gap-0.5 text-sm">
+          {n.severity !== "concern" && <span className={cn("font-medium text-[11px] uppercase tracking-wide", severityStyle[n.severity])}>{n.severity}</span>}
+          <p className="min-w-0 whitespace-pre-wrap text-pretty text-muted-foreground">{n.text}</p>
         </div>
       ))}
-      <span className="text-muted-foreground text-xs">
+      <span className="text-dim text-xs">
         {item.notes.some((n) => n.severity !== "nit") ? "Concerns and blockers went to the agent as a turn of their own; nits go with your next message." : "Nits go with your next message."}
       </span>
     </div>
   )
 }
 
-// UserMessage is what a person, or the advisor, told the agent: a box across
-// the column that says who and when, so the eye finds every turn's start at
-// the same left edge as everything else.
+// UserMessage is what a person, or the advisor, told the agent: a raised
+// bubble on the right, with who and when under the text.
 function UserMessage({ item, run }: { item: Extract<Item, { kind: "user" }>; run: string }) {
-  const who = item.advisor ? `${item.owner ?? "Advisor"} to the agent` : item.owner
+  const me = !!item.owner && item.owner.toLowerCase() === signedInName.current.toLowerCase()
+  const who = item.advisor ? `${item.owner ?? "Reviewer"} to the agent` : me ? "You" : item.owner
   return (
-    <div className="flex flex-col gap-1.5 rounded-box bg-secondary px-3.5 py-2.5">
-      <div className="flex min-w-0 items-center gap-2 text-muted-foreground text-xs tnum">
-        {!item.advisor && <Avatar name={item.owner} className="size-5 text-[9px] text-foreground" />}
-        {who && <span className={cn("truncate font-medium", !item.advisor && "text-foreground")}>{who}</span>}
-        <span className="shrink-0">{clock(item.time)}</span>
-        {item.joined && <span className="truncate">sent while the agent worked</span>}
-      </div>
+    <div className={cn("flex max-w-[88%] flex-col gap-1.5 self-end rounded-[18px] px-4 py-3", item.advisor ? "border border-dashed border-stroke" : "bg-secondary")}>
       {item.images && item.images.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {item.images.map((img) => (
             <a key={img.id} href={attachmentURL(run, img.id)} target="_blank" rel="noreferrer" title={img.name}>
-              <img src={attachmentURL(run, img.id)} alt={img.name ?? "picture"} loading="lazy" className="h-16 w-24 rounded-sm border bg-muted object-cover" />
+              <img src={attachmentURL(run, img.id)} alt={img.name ?? "picture"} loading="lazy" className="h-16 w-24 rounded-[10px] bg-muted object-cover" />
             </a>
           ))}
         </div>
       )}
-      {item.text && <p className={cn("whitespace-pre-wrap text-pretty", item.advisor ? "text-muted-foreground text-sm" : "text-md")}>{item.text}</p>}
+      {item.text && <MessageText text={item.text} className={item.advisor ? "text-muted-foreground text-sm" : "text-md"} />}
+      <span className="truncate text-dim text-xs tnum">
+        {[who, clock(item.time), item.joined && "sent while the agent was working"].filter(Boolean).join(" · ")}
+      </span>
     </div>
   )
 }
 
 // Line is a small note in the stream: a turn that ended, a sandbox that
-// slept. It starts at the left edge and runs out in a hairline.
-const lineClass = "flex items-center gap-2.5 text-xs tnum after:h-px after:min-w-4 after:flex-1 after:bg-border"
+// slept. Quiet text at the left edge; no line runs out of it.
+const lineClass = "flex items-center gap-2.5 text-xs tnum"
 
 function Line({ children, strong }: { children: React.ReactNode; strong?: boolean }) {
   return (
@@ -132,7 +137,7 @@ function Routine({ items }: { items: Notice[] }) {
     <div className="flex flex-col">
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className={cn(lineClass, "cursor-pointer text-left text-muted-foreground transition-colors duration-(--duration-quick) hover:text-foreground")}>
         <span className="flex min-w-0 items-center gap-1.5">
-          <CaretRightIcon weight="bold" className={cn("size-2.5 shrink-0 transition-transform duration-(--duration-base)", open && "rotate-90")} />
+          <ChevronRightIcon className={cn("size-3 shrink-0 transition-transform duration-(--duration-base)", open && "rotate-90")} />
           <span className="min-w-0 truncate">
             {sum.parts.map((p, i) => (
               <span key={i} className={cn(sum.warnings > 0 && i === sum.parts.length - 1 && "text-foreground")}>{i > 0 && " · "}{p}</span>
@@ -214,6 +219,14 @@ function blocks(items: Item[], open?: string): Block[] {
   )
 }
 
+// AgentText is what the agent said, with the files, lines, commits, pull
+// requests and ports it names as links.
+function AgentText({ text, animating }: { text: string; animating: boolean }) {
+  const { known } = useLinks()
+  const linked = useMemo(() => linkifyMarkdown(text, known), [text, known])
+  return <MessageResponse isAnimating={animating} components={markdownLinks}>{linked}</MessageResponse>
+}
+
 function ChatItem({ item, run, animating }: { item: Item; run: string; animating: boolean }) {
   switch (item.kind) {
     case "user":
@@ -221,7 +234,7 @@ function ChatItem({ item, run, animating }: { item: Item; run: string; animating
     case "assistant":
       return (
         <div className="prose-agent">
-          <MessageResponse isAnimating={animating}>{item.text}</MessageResponse>
+          <AgentText text={item.text} animating={animating} />
         </div>
       )
     case "plan":
@@ -239,17 +252,17 @@ function ChatItem({ item, run, animating }: { item: Item; run: string; animating
   }
 }
 
-export function Chat({ run, view, openKey, footer, width }: { run: string; view: RunView; openKey?: string; footer?: React.ReactNode; width: string }) {
+export function Chat({ run, view, openKey, width }: { run: string; view: RunView; openKey?: string; width: string }) {
   const working = view.openTurns.length > 0 && !openKey
   const list = blocks(view.items, openKey)
   return (
     <Conversation className="min-h-0 w-full flex-1">
-      <ConversationContent className={cn("mx-auto flex w-full flex-col gap-4 px-6 pt-5 pb-5", width)}>
+      <ConversationContent className={cn("mx-auto flex w-full flex-col gap-4 px-6 pt-5 pb-5 max-md:px-4 max-md:pt-3", width)}>
         {list.length === 0 ? (
           <Empty title="Nothing here yet">The conversation appears here as it happens.</Empty>
         ) : (
           list.map((b, i) => (
-            <div key={b.key} className="flex animate-enter flex-col">
+            <div key={b.key} data-keys={b.kind === "item" ? b.key : b.items.map((it) => it.key).join(" ")} className="flex animate-enter flex-col">
               {b.kind === "group" ? (
                 <Steps items={b.items} live={i === list.length - 1 && view.openTurns.length > 0} />
               ) : b.kind === "routine" ? (
@@ -266,7 +279,6 @@ export function Chat({ run, view, openKey, footer, width }: { run: string; view:
             Working
           </div>
         )}
-        {footer}
       </ConversationContent>
       <ConversationScrollButton />
     </Conversation>

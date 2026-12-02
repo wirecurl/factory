@@ -9,6 +9,9 @@ import { useOwner } from "./use-run"
 export interface Layout {
   workspace?: number // px; unset means the default share of the run view
   workspaceOpen: boolean
+  // whether the workspace takes the whole width, the conversation aside
+  workspaceMax: boolean
+  codeTree?: number // px; the tree beside the code in the workspace
   // px; unset means the width the design gives each navigation
   nav?: number
   nav2?: number
@@ -21,10 +24,12 @@ export interface Layout {
   groupBy: GroupBy
 }
 
-export const layoutDefaults: Layout = { workspaceOpen: true, navOpen: true, rail: false, scope: "everyone", groupBy: "status" }
+export const layoutDefaults: Layout = { workspaceOpen: true, workspaceMax: false, navOpen: true, rail: false, scope: "everyone", groupBy: "status" }
 
 // Bounds keep every pane usable.
 export const workspaceBounds = { min: 360 }
+// The tree of the code tab, beside the file it shows.
+export const codeTreeBounds = { min: 180, max: 480, initial: 256 }
 
 // The primary navigation may be dragged wider, never narrower than the
 // design's width for ordinary windows (design/tokens.css: --w-nav); for less
@@ -38,7 +43,7 @@ export const navBounds = {
 export type NavPane = keyof typeof navBounds
 
 // Widths that are set only once someone drags them.
-const sized = ["workspace", "nav", "nav2"]
+const sized = ["workspace", "nav", "nav2", "codeTree"]
 
 // Column widths. Text keeps a measure that reads well; tables may use more
 // of the screen. Nobody has to choose a width: the columns stop growing on

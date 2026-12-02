@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from "react"
 import { toast } from "sonner"
 import { Link } from "wouter"
 import {
-  ArrowSquareOutIcon, ChatCircleTextIcon, CheckIcon, GitBranchIcon, GitCommitIcon, GitMergeIcon, GitPullRequestIcon,
-} from "@phosphor-icons/react"
+  CheckIcon, ExternalLinkIcon, GitBranchIcon, GitCommitHorizontalIcon, GitMergeIcon, GitPullRequestIcon, MessageSquareTextIcon,
+} from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -41,7 +41,7 @@ export function PullRequestChip({ pr, className }: { pr: PullRequest; className?
         className,
       )}
     >
-      <Icon weight="bold" className="size-3.5" />#{pr.number} {word}
+      <Icon className="size-3.5" />#{pr.number} {word}
     </a>
   )
 }
@@ -58,8 +58,8 @@ export function RepoLine({ repo }: { repo: RunRepo }) {
       className="inline-flex min-w-0 items-center gap-1.5 transition-colors duration-(--duration-quick) hover:text-foreground"
     >
       <span className="shrink-0">{repo.name}</span>
-      <GitBranchIcon weight="bold" className="size-3.5 shrink-0" />
-      <span className="mono truncate text-[12px]">{repo.branch}</span>
+      <GitBranchIcon className="size-3.5 shrink-0" />
+      <span className="truncate">{repo.branch}</span>
     </a>
   )
 }
@@ -173,8 +173,8 @@ export function GitLine({ repo, b, busy, active, onDetails, onOpenPull }: {
           active && "bg-secondary text-foreground",
         )}
       >
-        <GitBranchIcon weight="bold" className="size-3.5 shrink-0" />
-        <span className="mono max-w-[45%] min-w-0 shrink-0 truncate text-foreground">{repo.branch}</span>
+        <GitBranchIcon className="size-3.5 shrink-0" />
+        <span className="max-w-[45%] min-w-0 shrink-0 truncate text-foreground">{repo.branch}</span>
         {repo.base && <span className="shrink-0 max-sm:hidden">→ {repo.base}</span>}
         <span className="min-w-0 flex-1 truncate">
           {b.error ? "not available" : st ? `· ${branchSummary(st)}` : git?.error ? `· ${git.error}` : ""}
@@ -187,7 +187,7 @@ export function GitLine({ repo, b, busy, active, onDetails, onOpenPull }: {
       )}
       {git?.canPush && (openPr ? (
         <Button asChild variant="secondary" size="sm">
-          <a href={openPr.url} target="_blank" rel="noreferrer"><GitPullRequestIcon weight="bold" />#{openPr.number}</a>
+          <a href={openPr.url} target="_blank" rel="noreferrer"><GitPullRequestIcon />#{openPr.number}</a>
         </Button>
       ) : (
         <Button size="sm" onClick={onOpenPull} disabled={!!b.working || !!blocked || !st || st.commits.length === 0}
@@ -224,9 +224,9 @@ export function Branch({ run, b, busy, owner }: { run: string; b: BranchState; b
     <div className="flex flex-col gap-5 px-4 pt-4 pb-5">
       <div className="flex flex-col gap-3">
         <div className="flex min-w-0 items-start gap-2.5">
-          <GitBranchIcon weight="bold" className="mt-0.5 size-4.5 shrink-0" />
+          <GitBranchIcon className="mt-0.5 size-4.5 shrink-0" />
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="mono truncate font-medium text-sm">{repo.branch}</span>
+            <span className="truncate font-medium text-sm">{repo.branch}</span>
             <span className="text-muted-foreground text-xs">
               {repo.name}{repo.base ? ` · from ${repo.base}` : ""}
               {st && ` · ${st.ahead} ${st.ahead === 1 ? "commit" : "commits"} ahead`}
@@ -234,7 +234,7 @@ export function Branch({ run, b, busy, owner }: { run: string; b: BranchState; b
             </span>
           </div>
           <a href={git.branchUrl} target="_blank" rel="noreferrer" className="shrink-0 text-muted-foreground hover:text-foreground" aria-label="The branch on GitHub" title="The branch on GitHub">
-            <ArrowSquareOutIcon weight="bold" className="size-4" />
+            <ExternalLinkIcon className="size-4" />
           </a>
         </div>
         {st && (
@@ -243,7 +243,7 @@ export function Branch({ run, b, busy, owner }: { run: string; b: BranchState; b
               {dirty ? `${dirty} uncommitted ${dirty === 1 ? "file" : "files"}` : "Nothing uncommitted"}
             </span>
             <span className={cn("inline-flex items-center gap-1", st.unpushed ? "font-medium text-foreground" : "text-muted-foreground")}>
-              {!st.pushed ? (st.commits.length ? "Not on GitHub yet" : "No commits yet") : st.unpushed ? `${st.unpushed} not pushed` : <><CheckIcon weight="bold" className="size-3" />On GitHub</>}
+              {!st.pushed ? (st.commits.length ? "Not on GitHub yet" : "No commits yet") : st.unpushed ? `${st.unpushed} not pushed` : <><CheckIcon strokeWidth={2.5} className="size-3" />On GitHub</>}
             </span>
           </div>
         )}
@@ -285,13 +285,13 @@ export function Branch({ run, b, busy, owner }: { run: string; b: BranchState; b
             <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); act("commit", api.gitCommit(run, message), (r) => { setMessage(""); return r.nothing ? "Nothing to commit." : "Committed." }) }}>
               <Input value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Commit message" aria-label="Commit message" disabled={!!blocked} />
               <Button type="submit" variant="secondary" disabled={!message.trim() || !!working || !!blocked} title={blocked}>
-                <GitCommitIcon weight="bold" />{working === "commit" ? "Committing…" : "Commit all"}
+                <GitCommitHorizontalIcon />{working === "commit" ? "Committing…" : "Commit all"}
               </Button>
             </form>
           )}
           <Button variant="ghost" className="-ml-2 self-start" disabled={busy} title={blocked}
             onClick={() => act("ask", api.send(run, "Commit your work with clear commit messages and push the branch.", owner), () => "Asked the agent to commit and push.")}>
-            <ChatCircleTextIcon weight="bold" />Ask the agent to commit
+            <MessageSquareTextIcon />Ask the agent to commit
           </Button>
         </section>
       )}
@@ -308,7 +308,7 @@ export function Branch({ run, b, busy, owner }: { run: string; b: BranchState; b
                 const online = st.pushed && i >= st.unpushed
                 const row = (
                   <>
-                    <GitCommitIcon weight="bold" className={cn("size-4 shrink-0", online ? "text-muted-foreground" : "text-signal-text")} />
+                    <GitCommitHorizontalIcon className={cn("size-4 shrink-0", online ? "text-muted-foreground" : "text-signal-text")} />
                     <span className="min-w-0 flex-1 truncate text-sm">{c.subject}</span>
                     <span className="mono shrink-0 text-muted-foreground text-xs">{c.sha.slice(0, 7)}</span>
                     <span className="shrink-0 text-muted-foreground text-xs">{ago(c.time)}</span>

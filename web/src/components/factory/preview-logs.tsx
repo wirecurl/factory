@@ -8,13 +8,15 @@ import { Empty, Tag } from "./bits"
 // PreviewLogs shows what the sandbox's servers print: the server on each
 // port, the Compose services, and how Factory started them. It reads the
 // end of a log every few seconds while it is open. prefer is the source to
-// show first, such as the port in view.
-export function PreviewLogs({ run, prefer }: { run: string; prefer?: string }) {
+// show first, such as the port in view. quiet shows nothing while there is
+// nothing to read, under a page that already says why.
+export function PreviewLogs({ run, prefer, quiet }: { run: string; prefer?: string; quiet?: boolean }) {
   const { data: sources, error } = usePolled(() => api.logSources(run), 5000, [run])
   const [picked, setPicked] = useState<string>()
   const list = sources ?? []
   const current = list.find((s) => s.id === picked) ?? list.find((s) => s.id === prefer) ?? list[0]
 
+  if (quiet && list.length === 0) return null
   if (error && !sources) {
     return <Empty title="The logs cannot be read">{error}</Empty>
   }

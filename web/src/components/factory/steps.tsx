@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react"
-import { CaretRightIcon, CheckIcon, CircleNotchIcon, MinusIcon, XIcon } from "@phosphor-icons/react"
+import { CheckIcon, ChevronRightIcon, LoaderCircleIcon, MinusIcon, XIcon } from "lucide-react"
 
 import { MessageResponse } from "@/components/ai-elements/message"
 import { useNow } from "@/hooks/use-run"
@@ -64,11 +64,11 @@ function toStep(it: StepItem): Step {
 const mark = "size-3.5 shrink-0"
 
 function StatusIcon({ status }: { status?: string }) {
-  if (status === "completed") return <CheckIcon key="done" weight="bold" role="img" aria-label="Done" className={cn(mark, "animate-pop text-muted-foreground")} />
-  if (status === "failed") return <XIcon key="failed" weight="bold" role="img" aria-label="Failed" className={cn(mark, "animate-pop")} />
+  if (status === "completed") return <CheckIcon key="done" strokeWidth={2.5} role="img" aria-label="Done" className={cn(mark, "animate-pop text-muted-foreground")} />
+  if (status === "failed") return <XIcon key="failed" strokeWidth={2.5} role="img" aria-label="Failed" className={cn(mark, "animate-pop")} />
   // cut off by the end of its turn or of the sandbox, see lib/run-view.ts
-  if (status === "interrupted") return <MinusIcon weight="bold" role="img" aria-label="Did not finish" className={cn(mark, "text-muted-foreground")} />
-  return <CircleNotchIcon weight="bold" role="img" aria-label="Running" className={cn(mark, "animate-spin")} />
+  if (status === "interrupted") return <MinusIcon strokeWidth={2.5} role="img" aria-label="Did not finish" className={cn(mark, "text-muted-foreground")} />
+  return <LoaderCircleIcon role="img" aria-label="Running" className={cn(mark, "animate-spin")} />
 }
 
 function Elapsed({ since }: { since: string }) {
@@ -105,8 +105,9 @@ function Clamp({ children }: { children: ReactNode }) {
   )
 }
 
-const rowClass = "flex min-h-7 w-full items-center gap-2 rounded-md px-1.5 text-left text-sm"
-const rowOpens = "cursor-pointer transition-colors duration-(--duration-quick) hover:bg-muted"
+// A step is a row of 34px; the rows of a turn sit in one borderless box.
+const rowClass = "flex min-h-8.5 w-full items-center gap-2.5 rounded-md px-2.5 text-left text-[13px]"
+const rowOpens = "cursor-pointer transition-colors duration-(--duration-quick) hover:bg-accent"
 const caret = "size-3 shrink-0 text-muted-foreground transition-transform duration-(--duration-base)"
 
 function ToolRow({ item }: { item: ToolItem }) {
@@ -147,7 +148,7 @@ function ToolRow({ item }: { item: ToolItem }) {
         ) : (
           <span className="mono min-w-0 truncate">{file}</span>
         ))}
-        {command && <span className="mono min-w-0 truncate text-muted-foreground">{command}</span>}
+        {command && <span className="mono min-w-0 truncate text-muted-foreground" title={command}>$ {command}</span>}
         <span className="min-w-2 flex-1" />
         {tool.diffs?.length ? (
           <DiffCount add={diff.add} del={diff.del} />
@@ -158,7 +159,7 @@ function ToolRow({ item }: { item: ToolItem }) {
         ) : (
           ms >= 2000 && <span className="shrink-0 text-muted-foreground text-xs tnum">{took(ms)}</span>
         )}
-        {expandable && <CaretRightIcon weight="bold" className={cn(caret, open && "rotate-90")} />}
+        {expandable && <ChevronRightIcon className={cn(caret, open && "rotate-90")} />}
       </button>
       <Reveal open={open}>
         <div className="flex flex-col gap-2 pt-1 pr-1 pb-2 pl-7">
@@ -192,7 +193,7 @@ function ThoughtRow({ item }: { item: ThoughtItem }) {
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className={cn(rowClass, rowOpens, "text-muted-foreground", !item.done && "animate-state-pulse")}>
         <span aria-hidden className={cn(mark, "flex items-center justify-center")}><i className="size-1 rounded-full bg-current" /></span>
         <span className="min-w-0 flex-1 truncate">{label}</span>
-        <CaretRightIcon weight="bold" className={cn(caret, open && "rotate-90")} />
+        <ChevronRightIcon className={cn(caret, open && "rotate-90")} />
       </button>
       <Reveal open={open}>
         <p className="whitespace-pre-wrap pt-1 pr-1 pb-2 pl-7 text-muted-foreground text-sm">{item.text}</p>
@@ -209,7 +210,7 @@ function RequestRow({ item }: { item: RequestItem }) {
     : item.resolved?.answer?.action === "accept"
   return (
     <div className={rowClass}>
-      {allowed ? <CheckIcon weight="bold" className={cn(mark, "text-muted-foreground")} /> : <XIcon weight="bold" className={cn(mark, "text-muted-foreground")} />}
+      {allowed ? <CheckIcon strokeWidth={2.5} className={cn(mark, "text-muted-foreground")} /> : <XIcon strokeWidth={2.5} className={cn(mark, "text-muted-foreground")} />}
       <span className="min-w-0 flex-1 truncate">{what}</span>
       <span className="shrink-0 text-muted-foreground text-xs tnum">{resolvedText(item)}</span>
     </div>
@@ -233,7 +234,7 @@ function firstTime(items: StepItem[]): string | undefined {
 // it is done they fold into the line. A single step needs no summary.
 export function Steps({ items, live }: { items: StepItem[]; live: boolean }) {
   const [chosen, setChosen] = useState<boolean>()
-  if (items.length === 1) return <div className="-mx-1.5"><StepRow item={items[0]} /></div>
+  if (items.length === 1) return <div className="rounded-md bg-card"><StepRow item={items[0]} /></div>
 
   const sum = summarize(items.map(toStep))
   const going = live || sum.running
@@ -243,16 +244,16 @@ export function Steps({ items, live }: { items: StepItem[]; live: boolean }) {
     ? ["Working", ...(since ? [<Elapsed key="t" since={since} />] : [])]
     : [sum.ms >= 1000 ? `Worked for ${took(sum.ms)}` : "Worked", ...sum.parts]
   return (
-    <div className="-mx-1.5 flex flex-col">
+    <div className="flex flex-col rounded-md bg-card">
       <button type="button" onClick={() => setChosen(!open)} aria-expanded={open} className={cn(rowClass, rowOpens, "text-muted-foreground")}>
-        <CaretRightIcon weight="bold" className={cn(caret, "mx-px", open && "rotate-90")} />
+        <ChevronRightIcon className={cn(caret, "mx-px", open && "rotate-90")} />
         <span className="min-w-0 truncate tnum">
           {parts.map((p, i) => <span key={i}>{i > 0 && " · "}{p}</span>)}
           {!going && sum.failed > 0 && <span className="font-medium text-foreground"> · {sum.failed} failed</span>}
         </span>
       </button>
       <Reveal open={open}>
-        <div className="mt-0.5 ml-3.25 flex flex-col border-l border-input pl-1.5">
+        <div className="flex flex-col pb-1 pl-4">
           {items.map((it, i) => (
             <div key={it.key} className={cn(i > 0 && "animate-enter")}><StepRow item={it} /></div>
           ))}

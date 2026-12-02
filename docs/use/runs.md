@@ -51,7 +51,12 @@ You can answer from Home too, without opening the run.
 
 - Send a message while the agent works to steer it: it joins the turn in progress.
 - **Stop** ends what the agent is doing right now. The sandbox stays awake and the run goes on with your next message.
-- `/` in the composer lists the agent's commands. Type on to narrow them by name or description; the arrow keys choose, Tab or Enter inserts the command, Esc closes the list.
+- `/` in the composer lists the agent's commands, and the skills of the run's profile, marked "Skill": Claude Code runs a skill when its name follows the slash. Type on to narrow them by name or description; the arrow keys choose, Tab or Enter inserts the command, Esc closes the list.
+- `@` names a file, an earlier turn, an issue or pull request, another run, a commit or a port of the preview; see [the workspace](workspace.md#naming-things-with).
+
+## Linked runs and issues
+
+A run is linked with the issue or ticket it came from, its pull request, the runs and issues named in its messages, and the runs whose messages name it. Other runs that are linked with the same issue count too. The chip **N linked** under the title lists them: issues and pull requests open on GitHub, runs here, each saying how it is linked ("named here", "names this run", "also on #476"). Only what people write counts, not what the agent says. Other systems ask the same through `GET /api/links` or the MCP tool `get_links`.
 
 ## Changing options during a run
 
@@ -66,7 +71,6 @@ The button at the top right of a run ("Sandbox on factory-test · sleeps in 12:3
 - **Stay awake**: how long the sandbox waits after a turn before it sleeps: as set for all hosts, right away, 5 or 15 minutes, 1 hour, or until you put it to sleep,
 - **Keep work**: how long the work state stays after the last turn (1, 7 or 30 days, or the run's own value),
 - **Advisor**: whether an advisor reads along in this run, and which,
-- **Credential**: which credential the agent uses, see [Switching the credential](#switching-the-credential),
 - **Sleep now**, **Wake** (start a sandbox without a task, for example to use a preview), **Delete run** (removes the work state now; the conversation stays).
 
 ## When the context fills up
@@ -77,7 +81,7 @@ Factory also compacts a large context by itself before a sandbox goes to sleep, 
 
 ## Switching the credential
 
-A run can change its credential while it runs, for example from your Max subscription to your team's subscription, or to an API key when the subscription's 5-hour window is used up. The agent never holds the secret; the server puts it into each request, so:
+A run can change its credential while it runs, in the menu beside the composer (where model, effort and mode are), for example from your Max subscription to your team's subscription, or to an API key when the subscription's 5-hour window is used up. The agent never holds the secret; the server puts it into each request, so:
 
 - **Same kind** (subscription to subscription, key to key): the next request of the agent goes out with the new one, even in the middle of a turn.
 - **Another kind** (subscription to API key or back): the agent signs in differently, so it needs a new sandbox. When the agent is idle the sandbox restarts at once; while it works, the new credential takes over when it has finished. The conversation goes on either way.

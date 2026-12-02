@@ -4,8 +4,9 @@ import { navBounds, useLayout, type NavPane } from "@/hooks/use-layout"
 import { cn } from "@/lib/utils"
 
 // ResizeHandle sizes the pane next to it. Drag it, use the arrow keys when it
-// has focus, or double-click it to go back to the default. The width shows
-// live while dragging and is saved when the drag ends.
+// has focus, or double-click it to go back to the default (or to do what
+// onDouble says, named by doubleHint). Home and Escape always reset. The
+// width shows live while dragging and is saved when the drag ends.
 export function ResizeHandle({
   value,
   min,
@@ -14,6 +15,8 @@ export function ResizeHandle({
   label,
   onChange,
   onReset,
+  onDouble,
+  doubleHint,
   className,
 }: {
   value: number
@@ -24,6 +27,8 @@ export function ResizeHandle({
   label: string
   onChange: (width: number, done: boolean) => void
   onReset: () => void
+  onDouble?: () => void
+  doubleHint?: string
   className?: string
 }) {
   const start = useRef<{ x: number; width: number } | null>(null)
@@ -40,7 +45,7 @@ export function ResizeHandle({
       aria-valuemin={min}
       aria-valuemax={max}
       tabIndex={0}
-      title={`${label}. Double-click to reset.`}
+      title={`${label}. Double-click to ${doubleHint ?? "reset"}.`}
       onPointerDown={(e) => {
         if (e.button !== 0) return
         e.preventDefault()
@@ -61,7 +66,7 @@ export function ResizeHandle({
         start.current = null
         setDragging(false)
       }}
-      onDoubleClick={onReset}
+      onDoubleClick={onDouble ?? onReset}
       onKeyDown={(e) => {
         const step = e.shiftKey ? 48 : 16
         if (e.key === "ArrowLeft") onChange(clamp(value - step * direction), true)
