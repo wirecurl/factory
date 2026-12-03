@@ -54,6 +54,8 @@ type serviceSet struct {
 	// setting. subs hear how a start of the app goes.
 	appBy string
 	subs  []chan appNews
+	// appWaiting: the app is to start once what it depends on is up.
+	appWaiting bool
 }
 
 // outputTail is how much of a service's output its exit event carries.

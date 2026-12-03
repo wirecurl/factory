@@ -121,9 +121,11 @@ func (s *serviceSet) control(c net.Conn) {
 	switch req.Op {
 	case "status":
 		s.mu.Lock()
-		busy, running, by := s.appBusy, s.appRunning, s.appBy
+		busy, waiting, running, by := s.appBusy, s.appWaiting, len(s.groups), s.appBy
 		s.mu.Unlock()
 		switch {
+		case waiting:
+			done(true, "The app starts once the Compose services are up. %s", s.portsLine())
 		case busy:
 			done(true, "The app is being set up and started. %s", s.portsLine())
 		case running > 0:
@@ -133,7 +135,7 @@ func (s *serviceSet) control(c net.Conn) {
 			}
 			done(true, "The app runs, started %s. %s", who, s.portsLine())
 		default:
-			done(true, "The app does not run as factory.yml says. %s", s.portsLine())
+			done(true, "The app does not run; \"factory app start\" starts it. %s", s.portsLine())
 		}
 	case "stop":
 		out := s.stopNow("the agent stopped it", "agent", false)
@@ -160,7 +162,7 @@ func (s *serviceSet) agentStart(c net.Conn, say func(string, ...any), done func(
 	defer stop()
 	before := s.listening()
 	s.mu.Lock()
-	busy := s.appBusy
+	busy := s.appBusy || s.appWaiting
 	s.mu.Unlock()
 	if busy {
 		say("The app is being set up and started already; waiting for it.")

@@ -107,7 +107,15 @@ func parseApp(b []byte) (appSpec, bool, error) {
 // app starts the repository's app once what it may depend on is up: as
 // its factory.yml says, or, without one, the servers the run knows.
 func (s *serviceSet) app(c event.Command) {
+	s.mu.Lock()
+	s.appWaiting = true
+	s.mu.Unlock()
 	go func() {
+		defer func() {
+			s.mu.Lock()
+			s.appWaiting = false
+			s.mu.Unlock()
+		}()
 		if s.after != nil {
 			select {
 			case <-s.after:
@@ -115,6 +123,9 @@ func (s *serviceSet) app(c event.Command) {
 				return
 			}
 		}
+		s.mu.Lock()
+		s.appWaiting = false
+		s.mu.Unlock()
 		s.runApp(c.Services, c.By)
 	}()
 }
@@ -145,6 +156,11 @@ func (s *serviceSet) runApp(known []event.Service, by string) {
 	if !ok {
 		if len(known) == 0 {
 			s.news(event.AppMissing, event.App{})
+			return
+		}
+		if s.appUp(known) {
+			s.startedBy(by, true)
+			s.news(event.AppStarted, event.App{AlreadyRunning: true})
 			return
 		}
 		s.startedBy(by, false)
