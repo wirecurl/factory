@@ -56,6 +56,12 @@ type serviceSet struct {
 	subs  []chan appNews
 	// appWaiting: the app is to start once what it depends on is up.
 	appWaiting bool
+	// appKnown are the run's known servers the app was last started
+	// from, when the repository has no factory.yml.
+	appKnown []event.Service
+	// appBefore are the ports that listened just before the app's own
+	// commands started, such as the Compose services'.
+	appBefore []int
 }
 
 // outputTail is how much of a service's output its exit event carries.

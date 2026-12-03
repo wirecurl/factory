@@ -147,6 +147,10 @@ func (s *serviceSet) runApp(known []event.Service, by string) {
 	if s.compose != nil {
 		s.compose.ensure()
 	}
+	before := s.listening()
+	s.mu.Lock()
+	s.appBefore = before
+	s.mu.Unlock()
 
 	spec, ok, err := readApp(s.cwd)
 	if err != nil {
@@ -158,6 +162,9 @@ func (s *serviceSet) runApp(known []event.Service, by string) {
 			s.news(event.AppMissing, event.App{})
 			return
 		}
+		s.mu.Lock()
+		s.appKnown = known
+		s.mu.Unlock()
 		if s.appUp(known) {
 			s.startedBy(by, true)
 			s.news(event.AppStarted, event.App{AlreadyRunning: true})
@@ -171,6 +178,9 @@ func (s *serviceSet) runApp(known []event.Service, by string) {
 		return
 	}
 
+	s.mu.Lock()
+	s.appKnown = nil
+	s.mu.Unlock()
 	info := event.App{File: AppFile, Setup: spec.Setup, Start: spec.Start}
 	if s.appUp(known) {
 		info.AlreadyRunning = true
@@ -216,16 +226,20 @@ func (s *serviceSet) startedBy(by string, already bool) {
 	}
 }
 
-// appUp tells whether the app still runs: its start commands, as this
-// runner started them, or a server on any port the run knows, started
-// otherwise, such as by the agent or after sleep. Starting it again then
+// appUp tells whether the app still runs: its start commands or the
+// known servers, as this runner started them, even before they listen,
+// or a server on any port the run knows, started otherwise, such as by
+// the agent or after sleep. Starting it again then
 // would only fail on ports in use; and the run's known ports include ones
 // a dev server opens for itself, which need not listen.
 func (s *serviceSet) appUp(known []event.Service) bool {
 	s.mu.Lock()
-	running := s.appRunning
+	running := s.appRunning > 0
+	for _, svc := range known {
+		running = running || s.running[svc.Port]
+	}
 	s.mu.Unlock()
-	if running > 0 {
+	if running {
 		return true
 	}
 	for _, svc := range known {

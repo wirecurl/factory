@@ -160,14 +160,17 @@ func (s *serviceSet) control(c net.Conn) {
 func (s *serviceSet) agentStart(c net.Conn, say func(string, ...any), done func(bool, string, ...any)) {
 	news, stop := s.subscribe()
 	defer stop()
-	before := s.listening()
 	s.mu.Lock()
 	busy := s.appBusy || s.appWaiting
 	s.mu.Unlock()
 	if busy {
 		say("The app is being set up and started already; waiting for it.")
 	} else {
-		say("Asking Factory to set up and start the app as factory.yml says.")
+		if _, ok, _ := readApp(s.cwd); ok {
+			say("Asking Factory to set up and start the app as %s says.", AppFile)
+		} else {
+			say("Asking Factory to start the servers the run knows.")
+		}
 		s.em.emit(event.AppWanted, event.App{By: "agent"})
 	}
 	// The caller going away ends the wait, not the start.
@@ -187,11 +190,11 @@ func (s *serviceSet) agentStart(c net.Conn, say func(string, ...any), done func(
 					return
 				}
 				if n.info.File == "" {
-					say("Started the servers the run knows.")
+					say("Started the servers the run knows; waiting until they listen.")
 				} else {
-					say("Set up and started the app as %s says.", n.info.File)
+					say("Set up and started the app as %s says; waiting until it listens.", n.info.File)
 				}
-				s.awaitPorts(before, news, gone, done)
+				s.awaitPorts(news, gone, done)
 				return
 			case event.AppFailed:
 				done(false, "The app did not start: %s", failure(n.info))
@@ -211,25 +214,39 @@ func (s *serviceSet) agentStart(c net.Conn, say func(string, ...any), done func(
 	}
 }
 
-// awaitPorts waits until the app listens on ports that did not listen
-// before, and says which.
-func (s *serviceSet) awaitPorts(before []int, news <-chan appNews, gone <-chan struct{}, done func(bool, string, ...any)) {
+// awaitPorts waits until the app listens and says where: each of the
+// run's known servers it was started from on one of its ports, or else
+// as many new ports as it has start commands.
+// What listened before the app's own commands, such as the Compose
+// services, is not the app.
+func (s *serviceSet) awaitPorts(news <-chan appNews, gone <-chan struct{}, done func(bool, string, ...any)) {
 	s.mu.Lock()
 	want := max(1, s.appRunning)
+	known, before := s.appKnown, s.appBefore
 	s.mu.Unlock()
 	deadline := time.After(listenWait)
 	tick := time.NewTicker(500 * time.Millisecond)
 	defer tick.Stop()
 	var fresh []int
 	for {
+		now := s.listening()
 		fresh = fresh[:0]
-		for _, p := range s.listening() {
-			if p != event.ForwardPort && !slices.Contains(before, p) {
-				fresh = append(fresh, p)
+		up := len(known) > 0
+		if up {
+			fresh, up = knownUp(known, now)
+		} else {
+			for _, p := range now {
+				if p != event.ForwardPort && !slices.Contains(before, p) {
+					fresh = append(fresh, p)
+				}
 			}
+			up = len(fresh) >= want
 		}
-		if len(fresh) >= want {
-			done(true, "The app runs and listens on %s. %s It was started for you: Factory stops it a few minutes after your turn unless someone opens the preview; start it again when you need it.", portList(fresh), s.logsLine())
+		if up {
+			done(true, "%s", joinSentences(
+				"The app runs and listens on "+portList(fresh)+".",
+				s.logsLine(),
+				"It was started for you: Factory stops it a few minutes after your turn unless someone opens the preview; start it again when you need it."))
 			return
 		}
 		select {
@@ -242,16 +259,49 @@ func (s *serviceSet) awaitPorts(before []int, news <-chan appNews, gone <-chan s
 		case <-gone:
 			return
 		case <-deadline:
-			msg := "The app started, but nothing new listens after %s. %s"
+			msg := "The app started, but nothing new listens after " + listenWait.String() + "."
 			if len(fresh) > 0 {
-				msg = "The app started; after %s it listens on " + portList(fresh) + " only. %s"
+				msg = "The app started; after " + listenWait.String() + " it listens on " + portList(fresh) + " only."
 			}
-			done(false, msg, listenWait, s.logsLine())
+			done(false, "%s", joinSentences(msg, s.logsLine()))
 			return
 		case <-s.ctx.Done():
 			return
 		}
 	}
+}
+
+// knownUp tells whether each known server listens on one of its ports (a
+// command can serve several, and a dev server opens some only for
+// itself), and returns those that listen.
+func knownUp(known []event.Service, listening []int) ([]int, bool) {
+	var up []int
+	served := map[string]bool{}
+	for _, svc := range known {
+		if _, seen := served[svc.Command]; !seen {
+			served[svc.Command] = false
+		}
+		if slices.Contains(listening, svc.Port) {
+			served[svc.Command] = true
+			up = append(up, svc.Port)
+		}
+	}
+	for _, ok := range served {
+		if !ok {
+			return up, false
+		}
+	}
+	return up, true
+}
+
+func joinSentences(parts ...string) string {
+	var out []string
+	for _, p := range parts {
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return strings.Join(out, " ")
 }
 
 // portsLine says which ports listen, for the agent.
@@ -265,11 +315,12 @@ func (s *serviceSet) portsLine() string {
 	if len(ports) == 0 {
 		return "Nothing listens on a port."
 	}
-	return "Listening: " + portList(ports) + ". " + s.logsLine()
+	return joinSentences("Listening: "+portList(ports)+".", s.logsLine())
 }
 
 func (s *serviceSet) logsLine() string {
-	logs, _ := filepath.Glob(filepath.Join(s.logDir, "app-*.log"))
+	// The app's own logs, the known servers' by port, and Compose's.
+	logs, _ := filepath.Glob(filepath.Join(s.logDir, "*.log"))
 	if len(logs) == 0 {
 		return ""
 	}
