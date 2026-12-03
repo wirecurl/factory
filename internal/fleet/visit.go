@@ -94,7 +94,7 @@ func (f *Fleet) wakeForVisit(runID, what string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(f.Ctx, visitTimeout)
 		defer cancel()
-		_, err := f.Wake(ctx, runID, true)
+		_, err := f.wake(ctx, runID, true, forVisitor)
 		if err != nil {
 			log.Printf("preview: %s of run %s for a visit: %v", what, runID, err)
 		}

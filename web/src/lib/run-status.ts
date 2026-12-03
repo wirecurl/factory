@@ -53,8 +53,12 @@ export function statusLine(run: Run, f: StatusFacts, now: number): string {
     }
     case "starting":
       return "Starting the sandbox"
-    case "queued":
-      return "Next in line for a machine"
+    case "queued": {
+      const q = run.queue
+      const place = q && q.of > 1 ? ` (${q.position} of ${q.of})` : ""
+      const waited = q ? since(q.since) : 0
+      return `Waiting${waited >= 60000 ? ` ${span(waited)}` : ""} for room on a machine${place}`
+    }
     case "idle":
     case "sleeping": {
       const files = f.changed === undefined ? "" : f.changed === 0 ? ", no files changed" : `, ${f.changed} ${f.changed === 1 ? "file" : "files"} changed`
@@ -62,6 +66,7 @@ export function statusLine(run: Run, f: StatusFacts, now: number): string {
       return state === "sleeping" ? `${answered} · asleep, wakes with your next message` : answered
     }
     case "failed":
+      if (run.queue?.error) return `Could not start: ${run.queue.error}`
       return f.lastTurn?.outcome === "failed" && f.lastTurn.message ? `Failed: ${f.lastTurn.message}` : "The last turn failed"
     case "interrupted":
       return "The sandbox stopped in the middle of a turn"

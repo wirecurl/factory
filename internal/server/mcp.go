@@ -292,6 +292,9 @@ func (s *Server) mcpTool(r *http.Request, name string, args json.RawMessage) (st
 		}
 		var created host.Run
 		_ = json.Unmarshal(b, &created)
+		if q := created.Queue; q != nil {
+			return fmt.Sprintf("Run %s waits for room on a host (position %d of %d): %s It starts by itself; call wait_for_run with this id.", created.ID, q.Position, q.Of, q.Reason), nil
+		}
 		return fmt.Sprintf("Started run %s. The agent works in the background; call wait_for_run with this id.", created.ID), nil
 	case "list_runs":
 		b, err := s.inner(r, "GET", "/api/runs", nil)
@@ -332,8 +335,14 @@ func (s *Server) mcpTool(r *http.Request, name string, args json.RawMessage) (st
 			}
 		}
 	case "send_message":
-		if _, err := s.inner(r, "POST", run+"/turns", map[string]any{"prompt": a.Text}); err != nil {
+		b, err := s.inner(r, "POST", run+"/turns", map[string]any{"prompt": a.Text})
+		if err != nil {
 			return "", err
+		}
+		var sent host.Run
+		_ = json.Unmarshal(b, &sent)
+		if q := sent.Queue; q != nil {
+			return fmt.Sprintf("Queued: the run sleeps and its host has no room to wake it right now (position %d of %d). %s The message goes to the agent by itself once there is room; call wait_for_run to follow it.", q.Position, q.Of, q.Reason), nil
 		}
 		return "Sent. Call wait_for_run to follow the work.", nil
 	case "answer_request":
@@ -425,6 +434,9 @@ func (s *Server) mcpTool(r *http.Request, name string, args json.RawMessage) (st
 // working says whether a turn of the run is still open in its event log,
 // which is current before the run's record is.
 func (s *Server) working(id string) bool {
+	if q := s.Fleet.Queued(id); q != nil && q.Error == "" {
+		return true // it starts once there is room
+	}
 	f, err := os.Open(s.Store.EventsPath(id))
 	if err != nil {
 		return false
@@ -472,6 +484,11 @@ func (s *Server) runSummary(id string) (string, error) {
 	// know why it stopped.
 	if c := x.Crash; c != nil {
 		out["crash"] = map[string]any{"cause": c.Cause, "message": c.Message, "time": c.Time}
+	}
+	// Its start or its last message waits for room on a host, or failed
+	// once it was its turn.
+	if q := s.Fleet.Queued(id); q != nil {
+		out["queue"] = q
 	}
 	f, err := os.Open(s.Store.EventsPath(id))
 	if err == nil {

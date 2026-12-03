@@ -2,7 +2,8 @@
 
 import { buildHeader, noteBuild } from "./build"
 
-export type RunState = "running" | "waiting" | "idle" | "failed" | "interrupted" | "expired"
+// queued is a new run that waits on the server for room on a host.
+export type RunState = "queued" | "running" | "waiting" | "idle" | "failed" | "interrupted" | "expired"
 
 export interface Run {
   id: string
@@ -32,6 +33,9 @@ export interface Run {
   // crash is how the last sandbox ended when nobody stopped it, until the
   // next one starts.
   crash?: Crash
+  // queue is the run's place in the server's queue while its start or its
+  // message waits for room on a host, or why it could not start then.
+  queue?: Queued
   created: string
   updated: string
   expiresAt?: string
@@ -473,6 +477,40 @@ export interface UpdateState {
   updateError?: string
 }
 
+// Queued is where a run's start or message stands in the queue for room
+// on a host: position 1 goes next. With error it waits no more: it could
+// not start once it was its turn.
+export interface Queued {
+  position: number
+  of: number
+  since: string
+  reason?: string
+  need?: number
+  error?: string
+}
+
+// HostMemory is a machine's memory for sandboxes: budget is what they may
+// use together, the rest is kept for the system and Factory.
+export interface HostMemory {
+  total: number
+  available: number
+  budget: number
+  sandboxes: SandboxMemory[]
+}
+
+export interface SandboxMemory {
+  run: string
+  used: number
+  peak: number
+  limit: number
+  busy?: boolean
+  app?: boolean
+  // awake: a person keeps it awake; it does not sleep to make room.
+  awake?: boolean
+  since: string
+  active: string
+}
+
 export interface HostInfo {
   name: string
   version: string
@@ -495,6 +533,7 @@ export interface HostInfo {
   egress?: EgressInfo
   errors?: string[]
   extra?: { link?: DialState[] }
+  memory?: HostMemory
 }
 
 export interface HostView {

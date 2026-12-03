@@ -73,6 +73,10 @@ The button at the top right of a run ("Sandbox on factory-test · sleeps in 12:3
 - **Advisor**: whether an advisor reads along in this run, and which,
 - **Sleep now**, **Wake** (start a sandbox without a task, for example to use a preview), **Delete run** (removes the work state now; the conversation stays).
 
+## When the machines are full
+
+A sandbox needs memory, a lot of it with the app running. Before one starts, Factory checks that its machine has room, and puts sandboxes to sleep that nobody has used for a while. When that is not enough, a new run or a message to a sleeping run waits: a box above the composer says where it stands ("Waiting for room, 2nd of 3 in line") and why, and the list shows the run as queued. It starts by itself as soon as there is room; you can take it back meanwhile. Messages to existing runs go before new runs. Waking a run by hand does not wait: it says that there is no room right now.
+
 ## When the context fills up
 
 Every step of the agent reads its whole context, so a full context makes each step dearer, from the cache too. Once the agent's context is 60% full, a box above the composer says so and offers:

@@ -190,3 +190,77 @@ func Bytes(n int64) string {
 	}
 	return strconv.FormatInt(n, 10) + " bytes"
 }
+
+// SandboxMemory is what a host reports of one awake sandbox, so that the
+// central server can tell how much room is left and which sandbox may
+// sleep to make more.
+type SandboxMemory struct {
+	Run   string `json:"run"`
+	Used  int64  `json:"used"`
+	Peak  int64  `json:"peak"`
+	Limit int64  `json:"limit"`
+	// Busy: a turn, a question about the code, a commit or push, a
+	// handover or the advisor is in progress; such a sandbox is not put to
+	// sleep for others.
+	Busy bool `json:"busy,omitempty"`
+	// App: the app was started and not stopped since.
+	App bool `json:"app,omitempty"`
+	// Awake: a person set the run to stay awake until put to sleep; it
+	// does not sleep to make room for others.
+	Awake bool `json:"awake,omitempty"`
+	// Since is when the sandbox started, Active when it last had a turn,
+	// a visit to its preview or a wake.
+	Since  time.Time `json:"since"`
+	Active time.Time `json:"active"`
+}
+
+// occupiedLocked tells whether the sandbox is doing something for someone
+// right now.
+func (sb *sandbox) occupiedLocked() bool {
+	return sb.busy() || sb.adv.busy || sb.asides > 0 || sb.gitOp != "" || sb.hand.turn != 0 || len(sb.open) > 0
+}
+
+// Memory reports the awake sandboxes and what they use.
+func (m *Manager) Memory() []SandboxMemory {
+	m.mu.Lock()
+	live := make([]*sandbox, 0, len(m.live))
+	for _, sb := range m.live {
+		live = append(live, sb)
+	}
+	m.mu.Unlock()
+	out := []SandboxMemory{}
+	for _, sb := range live {
+		sb.mu.Lock()
+		if !sb.stopping {
+			out = append(out, SandboxMemory{Run: sb.run.ID, Used: sb.mem.used, Peak: sb.mem.peak, Limit: sb.mem.limit,
+				Busy: sb.occupiedLocked(), App: sb.app, Since: sb.since, Active: sb.active,
+				Awake: sb.run.IdleTimeout != nil && *sb.run.IdleTimeout < 0})
+		}
+		sb.mu.Unlock()
+	}
+	return out
+}
+
+// ErrOccupied means a sandbox was not put to sleep because it is doing
+// something for someone.
+var ErrOccupied = errors.New("the sandbox is working and stays awake")
+
+// SleepIdle puts the run's sandbox to sleep unless it is doing something
+// for someone, and waits until it is gone. A sleeping run is fine.
+func (m *Manager) SleepIdle(runID, reason string) error {
+	m.mu.Lock()
+	sb := m.live[runID]
+	m.mu.Unlock()
+	if sb == nil {
+		return nil
+	}
+	sb.mu.Lock()
+	if sb.occupiedLocked() {
+		sb.mu.Unlock()
+		return ErrOccupied
+	}
+	sb.stopLocked(reason)
+	sb.mu.Unlock()
+	<-sb.gone
+	return nil
+}

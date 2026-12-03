@@ -4,7 +4,7 @@ The web interface uses only this API. It is served by `factory serve` on `--addr
 
 Every answer under `/api/`, refused ones included, carries `X-Factory-Build`: a short hash of the web interface the server embeds. It changes exactly when the interface does, so a page can tell that it runs an older one.
 
-Requests and answers are JSON. Errors are `{"error": "message"}` with a status: 400 for a bad request, 404 for something that does not exist, 409 when the action does not fit the current state, 503 when the run's host is not connected.
+Requests and answers are JSON. Errors are `{"error": "message"}` with a status: 400 for a bad request, 404 for something that does not exist, 409 when the action does not fit the current state, 503 when the run's host is not connected or has no room. When there is no room, the error also has `"code": "host_full"` and `"retryAfter"` in seconds, also as the `Retry-After` header; see [Room on the machines](#room-on-the-machines).
 
 ## Runs
 
@@ -12,9 +12,9 @@ Requests and answers are JSON. Errors are `{"error": "message"}` with a status: 
 |---|---|
 | `GET /api/runs` | All runs, newest first. |
 | `GET /api/runs/{id}` | One run. |
-| `POST /api/runs` | Starts a run. Answers once the turn has begun. |
-| `POST /api/runs/{id}/turns` | Sends a message. While the agent works, it joins the turn in progress. |
-| `POST /api/runs/{id}/cancel` | Stops what the agent is doing; the sandbox stays awake. |
+| `POST /api/runs` | Starts a run. Answers once the turn has begun, or with the run in the queue (`queue`) when no machine has room. |
+| `POST /api/runs/{id}/turns` | Sends a message. While the agent works, it joins the turn in progress. When the run sleeps and its machine has no room to wake it, the message waits in the queue (`queue`); another message joins it. |
+| `POST /api/runs/{id}/cancel` | Stops what the agent is doing; the sandbox stays awake. For a run that waits in the queue, takes its start or message out; a new run that never started is gone with it. |
 | `POST /api/runs/{id}/requests/{req}` | Answers a permission request or a question. |
 | `PUT /api/runs/{id}/config` | Sets agent options, such as `{"model": "opus"}`. Kept with the run. |
 | `POST /api/runs/{id}/asides` | Asks about lines of the code on the side, in a session that only reads, while the agent goes on: `{"path", "from", "to", "side", "lang", "snippet", "text"}`, or `{"thread", "text"}` to ask more in a thread. Wakes a sleeping sandbox. Answers `{"id", "thread", …}`; the answer comes as `aside.answered`. |
@@ -96,6 +96,14 @@ POST /api/runs/{id}/app
 ```
 
 Answers the run's question when its app was to start, but the repository has no `factory.yml` and the run knows no server. `setup` starts a run of its own on the same base branch that sets the app up and writes the `factory.yml`; Factory opens its pull request once a turn ends with commits. `here` asks the run's agent to set up and start the app in this run only. `never` stops runs of the repository from asking; `ask` takes that back. The answer is recorded as `app.decided`, with the new run's id for `setup`.
+
+### Room on the machines
+
+Before a sandbox starts, the server checks that its machine has room for it. Every machine reports what it has for sandboxes (its memory less a reserve, `--memory-reserve`) and what each awake sandbox uses; a new sandbox counts with what sandboxes of its repository needed before, with or without the app (at first 1.5 GB with the app, 640 MB without). A new run goes to the machine with the most room. When there is none, sandboxes that nobody has used for a while go to sleep to make room: for a person's message after a minute, for a new run after three, for a preview visitor after ten. Working sandboxes are never put to sleep for others.
+
+What still does not fit waits, in one queue for all machines: messages to existing runs first, then new runs, each in the order they came. The run's record then has `queue`: `position` (1 goes next) and `of`, `since`, `reason` (why it waits, in words), `need` (the memory its sandbox is expected to need, in bytes). A new run that waits has the state `queued` and no host yet. Its start or message goes by itself as soon as there is room. When it fails then, `queue` has `error` instead and nothing waits; a new run is then `failed`. MCP's `start_run`, `send_message`, `get_run` and `wait_for_run` say so too.
+
+Waking a run, a question on the side, a commit in a sleeping run and a preview visitor's start do not wait: they fail at once with `host_full` (503) and `retryAfter`, and do not overtake what waits in the queue.
 
 ### A sandbox that crashed
 

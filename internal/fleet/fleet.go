@@ -94,6 +94,16 @@ type Fleet struct {
 	keysRead bool
 	visits   visitGate  // wakes started by visits to previews
 	logMu    sync.Mutex // serializes writes to the central event logs
+
+	// Placing sandboxes by memory (room.go) and the queue (queue.go).
+	place     placer
+	placeMu   sync.Mutex
+	placeOnce sync.Once
+	mem       *memoryBook
+	pending   map[string]map[string]int64 // by host, sandboxes being started
+	queue     waitQueue
+	// turn, when set, starts a turn in place of the host; for tests.
+	turn func(ctx context.Context, hostID, runID string, req hostapi.TurnRequest) (host.Run, error)
 }
 
 type syncer struct {
@@ -130,6 +140,7 @@ func Open(ctx context.Context, store host.Store, dir string) (*Fleet, error) {
 	f.loadTokens()
 	f.Hub = &link.Hub{CA: ca, Registry: f, OnEvent: f.onLinkEvent}
 	f.Hub.HTTP = f.JoinHandler()
+	go f.runQueue()
 	return f, nil
 }
 
@@ -328,6 +339,12 @@ func (f *Fleet) take(hostID string, s *syncer, item hostapi.SyncItem) error {
 		}
 		if f.OnEvent != nil {
 			f.OnEvent(*e)
+		}
+		if e.Type == event.SandboxStopped {
+			f.learnFrom(e)
+		}
+		if queueKicks[e.Type] {
+			f.kickQueue()
 		}
 		f.setSync(s, func(st *SyncStatus) { st.Events++; st.LastEvent = time.Now().UTC() })
 		var c host.Catalog

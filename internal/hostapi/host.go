@@ -54,6 +54,7 @@ type Info struct {
 	Update     *update.State  `json:"update,omitempty"`
 	Errors     []string       `json:"errors,omitempty"`
 	Extra      map[string]any `json:"extra,omitempty"`
+	Memory     *Memory        `json:"memory,omitempty"`
 }
 
 // EgressInfo is how the host's sandboxes reach the outside.
@@ -89,6 +90,9 @@ type Host struct {
 	LoadRepoImage func(ctx context.Context, name string) error
 	// Update reports whether the host runs the server's binary.
 	Update func() update.State
+	// MemoryReserve is what the machine keeps for itself, not for
+	// sandboxes; zero is DefaultReserve.
+	MemoryReserve int64
 
 	started time.Time
 	once    sync.Once
@@ -114,6 +118,7 @@ const (
 	CodeNotFound  = "not_found"
 	CodeConflict  = "conflict"
 	CodeBad       = "bad_request"
+	CodeOccupied  = "occupied"
 )
 
 func reply(w http.ResponseWriter, status int, v any) {
@@ -130,6 +135,7 @@ func (h *Host) Handler() http.Handler {
 	h.once.Do(func() { h.started = time.Now().UTC() })
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/info", h.info)
+	mux.HandleFunc("GET /v1/memory", h.getMemory)
 	mux.HandleFunc("PUT /v1/settings", h.putSettings)
 	mux.HandleFunc("POST /v1/runs/{id}/turns", h.turn)
 	mux.HandleFunc("POST /v1/runs/{id}/cancel", h.cancel)
@@ -510,7 +516,16 @@ func (h *Host) sleep(w http.ResponseWriter, r *http.Request) {
 	if reason == "" {
 		reason = "stopped by request"
 	}
-	h.Manager.Stop(id, reason)
+	// ifIdle: only when the sandbox is not doing something for someone,
+	// as when it sleeps to make room for another.
+	if r.URL.Query().Get("ifIdle") != "" {
+		if err := h.Manager.SleepIdle(id, reason); err != nil {
+			fail(w, http.StatusConflict, CodeOccupied, err)
+			return
+		}
+	} else {
+		h.Manager.Stop(id, reason)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -958,6 +973,8 @@ func (h *Host) collectInfo(ctx context.Context) Info {
 		in.Errors = append(in.Errors, "the sandbox image "+h.Defaults.Image+" is not on this host")
 	}
 	in.Sandboxes = h.Manager.LiveCount()
+	mem := h.memory()
+	in.Memory = &mem
 	if runs, err := h.Store.List(); err == nil {
 		in.Runs = len(runs)
 	}

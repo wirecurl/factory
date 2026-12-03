@@ -131,7 +131,7 @@ func (m *Manager) StartServices(runID string) error {
 	if sb.stopping {
 		return ErrAsleep
 	}
-	sb.startAppLocked()
+	sb.startAppLocked("")
 	return m.Store.Save(sb.run)
 }
 
@@ -154,7 +154,9 @@ func (m *Manager) StopApp(runID string) error {
 
 // startAppLocked asks the runner to start the app. Of servers that share
 // a command, only the first is passed on, so the command starts once.
-func (sb *sandbox) startAppLocked() {
+// by is "agent" when the agent asked for the app; an app started for
+// anyone else is theirs, also when the agent started it before.
+func (sb *sandbox) startAppLocked(by string) {
 	var known []event.Service
 	started := map[[2]string]bool{}
 	for _, s := range sb.run.Services {
@@ -170,8 +172,12 @@ func (sb *sandbox) startAppLocked() {
 	if prev != nil {
 		next.File, next.Setup, next.Start = prev.File, prev.Setup, slices.Clone(prev.Start)
 	}
-	sb.run.App = next
-	sb.send(event.Command{Type: "app", Services: known})
+	if !sb.app || by != "agent" {
+		sb.run.App = next
+		sb.appBy = by
+	}
+	sb.app, sb.appRan = true, true
+	sb.send(event.Command{Type: "app", Services: known, By: by})
 }
 
 // noteAppLocked keeps what the runner said about the app's start.
@@ -184,6 +190,10 @@ func (sb *sandbox) noteAppLocked(e event.Event) bool {
 	switch e.Type {
 	case event.AppStarted:
 		st.State = "started"
+		sb.app, sb.appRan = true, true
+		if d.By == "agent" && !d.AlreadyRunning {
+			sb.appBy = "agent"
+		}
 	case event.AppFailed:
 		st.State = "failed"
 	case event.AppMissing:
@@ -194,7 +204,11 @@ func (sb *sandbox) noteAppLocked(e event.Event) bool {
 			st.Setup, st.Start = prev.Setup, prev.Start
 		}
 	case event.AppStopped:
+		if d.Partial {
+			return false // only servers the agent started itself; the app goes on
+		}
 		st.State = "stopped"
+		sb.app, sb.appBy = false, ""
 		if prev := sb.run.App; prev != nil {
 			st.File, st.Setup, st.Start = prev.File, prev.Setup, prev.Start
 		}

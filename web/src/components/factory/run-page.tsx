@@ -22,6 +22,7 @@ import { Composer } from "./composer"
 import { relPath, runTitle } from "./format"
 import { ResizeHandle } from "./resize-handle"
 import { openRequest, RequestDock } from "./requests"
+import { QueueDock } from "./queue-dock"
 import { ContextDock } from "./context-dock"
 import { RunHeader } from "./run-header"
 import { useRunCode, useTabs, Workspace, WorkspaceProvider } from "./workspace"
@@ -277,6 +278,7 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
   const docks = (
     <div className="flex w-full flex-col gap-2.5">
       {pending && <RequestDock key={pending.key} run={id} owner={owner} item={pending} />}
+      {!pending && run?.queue && <QueueDock run={run} onDone={refresh} />}
       {!pending && run && view.limitHit && view.openTurns.length === 0 && (
         <LimitDock run={run} owner={owner} message={view.limitHit.message} prompt={view.limitHit.prompt} onDone={refresh} />
       )}
@@ -299,8 +301,9 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
         placeholder={expired ? "This run has expired; its work state is gone." : busy ? `Reply, or redirect ${agent} while it works` : "Ask a follow-up"}
         onSubmit={(text, images) =>
           api.send(id, formatMessage(text, notes.notes), owner, images).then(
-            () => {
+            (sent) => {
               notes.clearNotes()
+              if (sent.queue && !sent.queue.error) toast.info("Your message waits for room on the machine; it goes to the agent by itself.")
               refresh()
             },
             (e) => { toast.error(e.message); throw e },

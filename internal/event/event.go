@@ -56,6 +56,9 @@ const (
 	// The app was stopped on request: its servers ended and its Compose
 	// services stopped, while the sandbox goes on.
 	AppStopped = "app.stopped"
+	// The agent asked for the app with "factory app start"; the host
+	// starts it as for anyone else.
+	AppWanted = "app.wanted"
 	// A person answered what to do about a missing factory.yml.
 	AppDecided    = "app.decided"
 	TurnCompleted = "turn.completed"
@@ -323,6 +326,14 @@ type App struct {
 	// ended; Compose says the Compose services were stopped too.
 	Stopped []string `json:"stopped,omitempty"`
 	Compose bool     `json:"compose,omitempty"`
+	// By is "agent" when the agent started the app (app.started) or the
+	// stop concerned what the agent started (app.stopped); Reason, in
+	// app.stopped, says why it was stopped.
+	By     string `json:"by,omitempty"`
+	Reason string `json:"reason,omitempty"`
+	// Partial, in app.stopped, means only servers the agent started
+	// itself were stopped; the app, when it runs, goes on.
+	Partial bool `json:"partial,omitempty"`
 	// Quiet, in app.missing, means the repository's runs do not ask what
 	// to do about it; Repo is the run's repository.
 	Quiet bool   `json:"quiet,omitempty"`
@@ -335,7 +346,7 @@ const ForwardPort = 47100
 
 // Command is what the host sends to the runner on stdin, one JSON per line.
 type Command struct {
-	Type      string            `json:"type"` // start, prompt, cancel, answer, config, service, app, session, aside, close
+	Type      string            `json:"type"` // start, prompt, cancel, answer, config, service, app, app-stop, app-tidy, session, aside, close
 	SessionID string            `json:"sessionId,omitempty"`
 	Cwd       string            `json:"cwd,omitempty"`
 	Agent     []string          `json:"agent,omitempty"`
@@ -345,7 +356,7 @@ type Command struct {
 	Config    map[string]string `json:"config,omitempty"`    // start, config, session: option id to value
 	RequestID string            `json:"requestId,omitempty"` // answer
 	Answer    *Answer           `json:"answer,omitempty"`    // answer
-	By        string            `json:"by,omitempty"`        // answer: the person who answered
+	By        string            `json:"by,omitempty"`        // answer: the person who answered; app: "agent" when the agent asked
 	// ForwardKey, in start, lets the host reach the sandbox's ports through
 	// ForwardPort. Only the host knows it.
 	ForwardKey string `json:"forwardKey,omitempty"`

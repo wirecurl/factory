@@ -53,8 +53,12 @@ func version() string {
 	return "dev"
 }
 
+// memoryReserve is what the machine keeps for itself, not for sandboxes.
+var memoryReserve string
+
 // hostFlags are the sandbox defaults of a host.
 func hostFlags(fs *flag.FlagSet, d *host.TurnOptions) {
+	fs.StringVar(&memoryReserve, "memory-reserve", env("FACTORY_MEMORY_RESERVE", ""), "memory the machine keeps for the system and Factory, not for sandboxes, e.g. 1g (default: an eighth, at least 768m)")
 	fs.StringVar(&d.Image, "image", env("FACTORY_IMAGE", defaultImage), "sandbox image")
 	fs.StringVar(&d.Runtime, "runtime", "", "container runtime (default: runsc if installed, else runc)")
 	fs.StringVar(&d.Credentials, "credentials", env("FACTORY_CREDENTIALS", ""), "env file with agent credentials; ignored once the host is joined, the server lends credentials then")
@@ -85,7 +89,11 @@ func newHost(ctx context.Context, store host.Store, d host.TurnOptions, name str
 		d.Runtime = host.DefaultRuntime(ctx)
 	}
 	h := &localHost{}
-	h.Host = &hostapi.Host{Defaults: d, Name: name, Version: version(), Ctx: ctx,
+	reserve, err := hostapi.ParseBytes(memoryReserve)
+	if memoryReserve != "" && err != nil {
+		log.Printf("--memory-reserve %q: %v; using the default", memoryReserve, err)
+	}
+	h.Host = &hostapi.Host{Defaults: d, Name: name, Version: version(), Ctx: ctx, MemoryReserve: reserve,
 		GC: host.GCOptions{Grace: 2 * time.Minute, DockerRoot: "/var/lib/docker", HostID: hostID, ClaimUnlabeled: claim,
 			RepoImages: hostID != "local"}}
 	store.Changed = h.Host.Changed

@@ -90,6 +90,8 @@ func readError(res *http.Response) error {
 		return host.ErrStarting
 	case CodePort:
 		return &host.PortError{Msg: e.Error}
+	case CodeOccupied:
+		return host.ErrOccupied
 	}
 	return &RemoteError{Status: res.StatusCode, Code: e.Code, Msg: e.Error}
 }
@@ -150,6 +152,18 @@ func (c *Client) Wake(ctx context.Context, id string, req WakeRequest) (host.Run
 
 func (c *Client) Sleep(ctx context.Context, id, reason string) error {
 	return c.do(ctx, "DELETE", runPath(id, "/sandbox?reason="+url.QueryEscape(reason)), nil, nil)
+}
+
+// SleepIdle puts the run's sandbox to sleep unless it is doing something
+// for someone (host.ErrOccupied).
+func (c *Client) SleepIdle(ctx context.Context, id, reason string) error {
+	return c.do(ctx, "DELETE", runPath(id, "/sandbox?ifIdle=1&reason="+url.QueryEscape(reason)), nil, nil)
+}
+
+// Memory reports the host's memory and its awake sandboxes.
+func (c *Client) Memory(ctx context.Context) (Memory, error) {
+	var m Memory
+	return m, c.do(ctx, "GET", "/v1/memory", nil, &m)
 }
 
 // StopApp stops the run's app in its live sandbox.

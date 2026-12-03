@@ -8,7 +8,7 @@ import { Link } from "wouter"
 import { EllipsisIcon, InfoIcon, ServerIcon, UnplugIcon } from "lucide-react"
 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import type { HostView, Run } from "@/lib/api"
+import type { HostMemory, HostView, Run } from "@/lib/api"
 import { hostLoad, plural } from "@/lib/hosts"
 import { behind, gbOf, problem, runsOn, seen, specLine, standing, standingWord } from "@/lib/machines"
 import { stateWord, viewState } from "@/lib/states"
@@ -40,6 +40,11 @@ export function StandingPill({ host }: { host: HostView }) {
   return <Pill strong={s !== "online"}>{standingWord[s]}</Pill>
 }
 
+// sandboxUse is what the awake sandboxes use together.
+function sandboxUse(m: HostMemory): number {
+  return m.sandboxes.reduce((sum, s) => sum + s.used, 0)
+}
+
 function MeterRow({ label, value, text, title }: { label: string; value: number; text: string; title?: string }) {
   return (
     <div className="flex items-center gap-3" title={title}>
@@ -66,6 +71,14 @@ function Load({ host }: { host: HostView }) {
     <div className="flex flex-col gap-2.5">
       <MeterRow label="CPU" value={load.cpu} text={`${Math.round(load.cpu)}%`} title={`Load ${info.load1.toFixed(2)} on ${plural(info.cpus, "core")}`} />
       <MeterRow label="RAM" value={load.memory} text={gbOf(info.memTotal - info.memFree, info.memTotal)} />
+      {info.memory && info.memory.budget > 0 && (
+        <MeterRow
+          label="Runs"
+          value={Math.min(100, (sandboxUse(info.memory) / info.memory.budget) * 100)}
+          text={gbOf(sandboxUse(info.memory), info.memory.budget)}
+          title="What the awake sandboxes use of what they may use together; the rest is kept for the system and Factory. What does not fit waits for room."
+        />
+      )}
       <MeterRow label="Disk" value={load.disk} text={gbOf(info.diskTotal - info.diskFree, info.diskTotal)} />
     </div>
   )

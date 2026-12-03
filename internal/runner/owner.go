@@ -85,7 +85,14 @@ func (p procFS) socketOwner(inodes map[string]bool) int {
 }
 
 // parent returns the parent of pid, or 0.
-func (p procFS) parent(pid int) int {
+func (p procFS) parent(pid int) int { return p.statField(pid, 1) }
+
+// group returns the process group of pid, or 0.
+func (p procFS) group(pid int) int { return p.statField(pid, 2) }
+
+// statField reads the n-th field after the command name in
+// /proc/<pid>/stat: 0 is the state, 1 the parent, 2 the process group.
+func (p procFS) statField(pid, n int) int {
 	b, err := os.ReadFile(p.path(strconv.Itoa(pid), "stat"))
 	if err != nil {
 		return 0
@@ -97,11 +104,11 @@ func (p procFS) parent(pid int) int {
 		return 0
 	}
 	fields := strings.Fields(string(b[i+1:]))
-	if len(fields) < 2 {
+	if len(fields) <= n {
 		return 0
 	}
-	ppid, _ := strconv.Atoi(fields[1])
-	return ppid
+	v, _ := strconv.Atoi(fields[n])
+	return v
 }
 
 func (p procFS) argv(pid int) []string {

@@ -89,6 +89,9 @@ func fakeRunner() {
 			case "/compact":
 				emit(event.Usage, map[string]any{"used": 20000, "size": 1000000})
 				emit(event.TurnCompleted, map[string]any{"turn": c.Turn, "stopReason": "end_turn"})
+			case "ask for the app":
+				emit(event.AppWanted, event.App{By: "agent"})
+				emit(event.TurnCompleted, map[string]any{"turn": c.Turn, "stopReason": "end_turn"})
 			case "serve":
 				emit(event.PreviewPorts, map[string]any{"ports": []event.Port{{Port: 3000}}})
 				emit(event.TurnCompleted, map[string]any{"turn": c.Turn, "stopReason": "end_turn"})
@@ -149,7 +152,13 @@ func fakeRunner() {
 			emit(event.AsideAnswered, event.AsideAnswer{ID: c.Aside.ID, Thread: c.Aside.Thread, Text: "preface: " + c.Preface + "\ntext: " + c.Text})
 		case "service":
 			emit(event.ServiceStarted, event.Service{Port: c.Port, Command: c.Text, Dir: c.Cwd})
+		case "app-tidy":
+			emit(event.AppStopped, event.App{Stopped: []string{"npm run dev"}, By: "agent", Reason: c.Text})
 		case "app":
+			if c.By == "agent" {
+				emit(event.AppStarted, event.App{File: "factory.yml", By: "agent"})
+				break
+			}
 			// Like a repository without factory.yml: the known servers.
 			if len(c.Services) == 0 {
 				emit(event.AppMissing, event.App{})

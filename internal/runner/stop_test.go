@@ -28,7 +28,7 @@ func TestStoppingTheAppEndsItsServersQuietly(t *testing.T) {
 		t.Fatal("the service's group is not tracked")
 	}
 
-	s.stopApp()
+	s.stopApp("")
 	deadline := time.Now().Add(5 * time.Second)
 	var stopped *event.App
 	for stopped == nil && time.Now().Before(deadline) {

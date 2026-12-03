@@ -49,6 +49,11 @@ type serviceSet struct {
 	stop    *stopper
 	compose *composer
 	ports   func() []int
+	// appBy is who started the app that runs: "agent" when the agent
+	// asked for it, else Factory for a person, a visitor or the run's
+	// setting. subs hear how a start of the app goes.
+	appBy string
+	subs  []chan appNews
 }
 
 // outputTail is how much of a service's output its exit event carries.

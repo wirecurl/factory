@@ -161,6 +161,10 @@ func Run(ctx context.Context, in io.Reader, out, errw io.Writer) error {
 		close(composed)
 	}
 
+	// The agent finds "factory app" beside its other commands.
+	if exe, err := os.Executable(); err == nil && filepath.Base(exe) == "factory" {
+		os.Setenv("PATH", filepath.Dir(exe)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	}
 	client, err := acp.Start(ctx, start.Agent, errw)
 	if err != nil {
 		return err
@@ -175,6 +179,9 @@ func Run(ctx context.Context, in io.Reader, out, errw io.Writer) error {
 		services: &serviceSet{ctx: ctx, em: em, cwd: start.Cwd, logDir: serviceLogs, after: composed, envs: envs,
 			stop: &stopper{proc: procFS{root: "/proc"}, agents: agents, self: os.Getpid()}, compose: comp},
 		compose: comp}
+	if err := s.services.serveControl(controlSocket()); err != nil {
+		fmt.Fprintln(errw, "runner: factory app:", err)
+	}
 	s.adv = &advisor{ctx: ctx, em: em, errw: errw, cwd: start.Cwd, agents: agents}
 	defer s.adv.close()
 	s.asides = &asides{ctx: ctx, em: em, errw: errw, cwd: start.Cwd, agent: start.Agent, agents: agents}
@@ -378,7 +385,9 @@ func (s *session) serve(cmds <-chan event.Command) error {
 			case "app":
 				s.services.app(c)
 			case "app-stop":
-				s.services.stopApp()
+				s.services.stopApp(c.Text)
+			case "app-tidy":
+				s.services.tidy(c.Text)
 			case "session":
 				// The host hands the worker's context over: the run goes on
 				// in a fresh session of the same agent. Without one the

@@ -35,6 +35,9 @@ func (f *Fleet) hostOf(runID string) (*hostapi.Client, *host.Run, error) {
 	if err != nil {
 		return nil, nil, ErrNoRun
 	}
+	if run.State == host.StateQueued {
+		return nil, run, errQueuedRun
+	}
 	f.mu.Lock()
 	h := f.hosts[run.Host]
 	f.mu.Unlock()
@@ -52,7 +55,7 @@ func (f *Fleet) hostOf(runID string) (*hostapi.Client, *host.Run, error) {
 // pick chooses the host for a new run: the one asked for, or the connected
 // host with the fewest awake sandboxes.
 func (f *Fleet) pick(want string) (string, error) {
-	views := f.Hosts()
+	views := f.placer().hosts()
 	if want != "" {
 		for _, v := range views {
 			if v.ID == want || v.Name == want {
@@ -144,7 +147,7 @@ func repoInstructions(r *host.Repo) string {
 
 # Running the project
 
-When the sandbox has Docker ("docker info" answers), Factory starts the services of the repository's Compose file that run from images, such as databases, caches and mail catchers, whenever the sandbox starts ("docker compose up --detach --wait" with those services). It leaves the services built from the repository to you: run the application from its sources as the project's README describes, or start those services with "docker compose up" when that is how the project runs. Before the first start Factory copies a template such as .env.example to .env when .env is missing and ignored by Git. "docker compose ps" shows the services, /tmp/factory-services/compose.log what Compose printed. Their published ports are on localhost, as on a developer's machine. A server listening on a port shows in the preview and starts again after the sandbox slept.
+When the sandbox has Docker ("docker info" answers), Factory starts the services of the repository's Compose file that run from images, such as databases, caches and mail catchers, whenever the sandbox starts ("docker compose up --detach --wait" with those services). The services built from the repository belong to the app: with a factory.yml, "factory app start" starts it (see below); without one, run the application from its sources as the project's README describes, or start those services with "docker compose up" when that is how the project runs. Before the first start Factory copies a template such as .env.example to .env when .env is missing and ignored by Git. "docker compose ps" shows the services, /tmp/factory-services/compose.log what Compose printed. Their published ports are on localhost, as on a developer's machine. A server listening on a port shows in the preview and starts again after the sandbox slept.
 
 # The app: factory.yml
 
@@ -156,7 +159,9 @@ A factory.yml in the repository's root says how the app is set up and started:
         - mise run dev:api
         - mise run dev:web
 
-When people or the run ask for the app, Factory runs the setup in /work once the Compose services are up, then starts each start command. What they print goes to /tmp/factory-services/app-setup.log and app-1.log, app-2.log and so on. When app-setup.log exists, Factory sets up or has started the app: do not start it a second time, wait for its ports (curl localhost:<port>) and read the logs when it does not come up. Fix what makes the setup or a start fail, in the project or in factory.yml.
+When you need the app, to test it or to take screenshots, run "factory app start" (give it up to ten minutes: the first setup installs dependencies). Factory then runs the setup in /work once the Compose services are up, starts each start command, waits until the app listens and tells you on which ports; when the app runs already, it says so. Never start the app's servers yourself as well, not even in the background: a second copy only takes memory, and the sandbox has little. "factory app status" says what runs, "factory app stop" stops it. What the commands print goes to /tmp/factory-services/app-setup.log and app-1.log, app-2.log and so on. Fix what makes the setup or a start fail, in the project or in factory.yml.
+
+What you start for your turn stops a few minutes after it ends, unless someone opens the preview: the app you started with "factory app start", and servers you started yourself. Start it again in a later turn when you need it. An app a person started stays.
 
 When you write or change a factory.yml, point its commands at the project's own entry points (a mise task, Makefile target, npm or composer script, bin/setup) and add them there when missing, so they serve developers too. The setup installs dependencies, migrates the database and creates what the app needs to be used, such as a test user, only when it is missing; it never waits for input. Note how to sign in in AGENTS.md.
 
@@ -164,11 +169,16 @@ Package managers keep their caches in /cache (see UV_CACHE_DIR, npm_config_cache
 `, r.Name, r.Branch, base)
 }
 
-// Start begins a new run on a host.
+// Start begins a new run: on the host asked for, or on the one with the
+// most room. When no host has room for its sandbox, the run waits in the
+// queue and the returned run says so (Queue).
 func (f *Fleet) Start(ctx context.Context, hostID string, req hostapi.TurnRequest) (host.Run, error) {
 	hid, err := f.pick(hostID)
 	if err != nil {
 		return host.Run{}, err
+	}
+	if hostID == "" {
+		hid = ""
 	}
 	if req.Credential, req.Env, err = f.lend(req.Credential, ""); err != nil {
 		return host.Run{}, err
@@ -183,20 +193,18 @@ func (f *Fleet) Start(ctx context.Context, hostID string, req hostapi.TurnReques
 	if _, _, err := f.Store.SaveUploads(id, req.Images); err != nil {
 		return host.Run{}, err
 	}
-	run, err := f.Client(hid).Turn(ctx, id, req)
-	if err != nil {
-		return host.Run{}, err
-	}
-	run.Host = hid
-	// The host's own report may have arrived first and is newer.
-	if _, err := f.Store.Load(id); err != nil {
-		_ = f.Store.Put(&run)
-	}
-	return run, nil
+	return f.enqueue(&waiting{Run: id, New: true, Host: hid, Prio: forNew, Repo: repoKey(req.Repo), App: req.StartApp, Req: req})
 }
 
-// Send starts the next turn of a run.
+// Send starts the next turn of a run. When the run sleeps and its host
+// has no room for its sandbox, the turn waits in the queue; a message to
+// a run whose turn waits already joins it.
 func (f *Fleet) Send(ctx context.Context, runID string, req hostapi.TurnRequest) (host.Run, error) {
+	if w := f.waitingFor(runID); w != nil && w.New {
+		if run, ok := f.sendQueued(runID, req); ok {
+			return run, nil
+		}
+	}
 	c, run, err := f.hostOf(runID)
 	if err != nil {
 		return host.Run{}, err
@@ -210,10 +218,43 @@ func (f *Fleet) Send(ctx context.Context, runID string, req hostapi.TurnRequest)
 	if _, _, err := f.Store.SaveUploads(runID, req.Images); err != nil {
 		return host.Run{}, err
 	}
-	return c.Turn(ctx, runID, req)
+	if run, ok := f.sendQueued(runID, req); ok {
+		return run, nil
+	}
+	if f.awakeOn(ctx, run.Host, runID) {
+		return c.Turn(ctx, runID, req)
+	}
+	return f.enqueue(&waiting{Run: runID, Host: run.Host, Prio: forPerson, Repo: repoKey(run.Repo), App: wantsApp(run, false), Req: req})
+}
+
+// awakeOn tells whether the run's sandbox is up on its host; when that
+// cannot be told, it is taken as asleep.
+func (f *Fleet) awakeOn(ctx context.Context, hostID, runID string) bool {
+	mem, err := f.placer().memory(ctx, hostID)
+	if err != nil {
+		return false
+	}
+	for _, s := range mem.Sandboxes {
+		if s.Run == runID {
+			return true
+		}
+	}
+	return false
+}
+
+// room makes sure the run's host has room for its sandbox, when it has to
+// start one now for someone who waits for the answer; it returns the
+// function that gives the reservation back, or a *FullError.
+func (f *Fleet) room(ctx context.Context, run *host.Run, services bool, prio priority) (func(), error) {
+	_, release, err := f.admit(ctx, ask{run: run.ID, host: run.Host, repo: repoKey(run.Repo), app: wantsApp(run, services), prio: prio,
+		ahead: func(h string) int { return f.aheadOf(h, prio) }})
+	return release, err
 }
 
 func (f *Fleet) Cancel(ctx context.Context, runID string) error {
+	if f.unqueue(runID) {
+		return nil
+	}
 	c, _, err := f.hostOf(runID)
 	if err != nil {
 		return err
@@ -244,6 +285,11 @@ func (f *Fleet) Ask(ctx context.Context, runID string, q event.Aside) (event.Asi
 	if err != nil {
 		return event.Aside{}, err
 	}
+	release, err := f.room(ctx, run, false, forPerson)
+	if err != nil {
+		return event.Aside{}, err
+	}
+	defer release()
 	req := hostapi.AskRequest{Aside: q}
 	if req.Credential, req.Env, err = f.lend("", run.Credential); err != nil {
 		return event.Aside{}, err
@@ -285,6 +331,11 @@ func (f *Fleet) SetCredential(ctx context.Context, runID, credID, name, from, by
 }
 
 func (f *Fleet) Delete(ctx context.Context, runID string) (host.Run, error) {
+	if w := f.waitingFor(runID); w != nil && w.New {
+		f.unqueue(runID)
+		return host.Run{ID: runID, State: host.StateExpired}, nil
+	}
+	f.unqueue(runID)
 	c, _, err := f.hostOf(runID)
 	if err != nil {
 		return host.Run{}, err
@@ -293,12 +344,22 @@ func (f *Fleet) Delete(ctx context.Context, runID string) (host.Run, error) {
 }
 
 // Wake starts the run's sandbox without work; with services it also starts
-// the servers the run remembers, so its previews work again.
+// the servers the run remembers, so its previews work again. It fails with
+// a *FullError when the run's host has no room.
 func (f *Fleet) Wake(ctx context.Context, runID string, services bool) (host.Run, error) {
+	return f.wake(ctx, runID, services, forPerson)
+}
+
+func (f *Fleet) wake(ctx context.Context, runID string, services bool, prio priority) (host.Run, error) {
 	c, run, err := f.hostOf(runID)
 	if err != nil {
 		return host.Run{}, err
 	}
+	release, err := f.room(ctx, run, services, prio)
+	if err != nil {
+		return host.Run{}, err
+	}
+	defer release()
 	req := hostapi.WakeRequest{Services: services}
 	if req.Credential, req.Env, err = f.lend("", run.Credential); err != nil {
 		return host.Run{}, err

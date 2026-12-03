@@ -97,7 +97,7 @@ func (s *Server) decideApp(w http.ResponseWriter, r *http.Request) {
 	}
 	got, err := s.Fleet.Update(r.Context(), id, hostapi.UpdateRequest{App: &d})
 	if err != nil {
-		fail(w, status(err), err.Error())
+		failErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, got)

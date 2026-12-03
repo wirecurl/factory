@@ -95,6 +95,21 @@ test("a sandbox that ran out of memory is no routine sleep", () => {
   ])
 })
 
+test("what the agent started for its turn is stopped after it, and says why", () => {
+  seq = 0
+  const v = apply(emptyView, [
+    ev("app.wanted", { by: "agent" }),
+    ev("app.started", { file: "factory.yml", by: "agent" }),
+    ev("app.stopped", { stopped: ["mise run dev"], by: "agent", reason: "the agent started it for its turn, which ended 5 minutes ago, and nobody has opened the preview since" }),
+    ev("app.stopped", { stopped: ["npm run dev"], by: "agent", reason: "the agent stopped it" }),
+  ])
+  assert.deepEqual(v.items.map((it) => (it.kind === "notice" ? it.text : "")), [
+    "Set up and started the app as factory.yml says, as the agent asked",
+    "Stopped what the agent started for its turn: mise run dev. The agent started it for its turn, which ended 5 minutes ago, and nobody has opened the preview since.",
+    "The agent stopped the app: npm run dev",
+  ])
+})
+
 test("refused destinations asked one after another are one request", () => {
   seq = 0
   const v = apply(emptyView, [

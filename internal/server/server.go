@@ -227,6 +227,10 @@ func (s *Server) Handler() http.Handler {
 
 // status maps an error from the fleet or a host to an HTTP status.
 func status(err error) int {
+	var full *fleet.FullError
+	if errors.As(err, &full) {
+		return http.StatusServiceUnavailable
+	}
 	var off *fleet.OfflineError
 	var re *hostapi.RemoteError
 	var ue *url.Error
@@ -255,6 +259,20 @@ func fail(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
 }
 
+// failErr answers with what went wrong. When no host has room, the answer
+// says so with the code host_full and when to try again, also in
+// Retry-After.
+func failErr(w http.ResponseWriter, err error) {
+	var full *fleet.FullError
+	if errors.As(err, &full) {
+		secs := int(full.RetryAfter().Seconds())
+		w.Header().Set("Retry-After", strconv.Itoa(secs))
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": err.Error(), "code": "host_full", "retryAfter": secs})
+		return
+	}
+	fail(w, status(err), err.Error())
+}
+
 func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
 	runs, err := s.Store.List()
 	if err != nil {
@@ -263,6 +281,9 @@ func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
 	}
 	if runs == nil {
 		runs = []*host.Run{}
+	}
+	for _, run := range runs {
+		s.Fleet.Decorate(run)
 	}
 	writeJSON(w, http.StatusOK, runs)
 }
@@ -398,7 +419,7 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		run, err = s.Fleet.Send(r.Context(), id, req)
 	}
 	if err != nil {
-		fail(w, status(err), err.Error())
+		failErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusAccepted, run)
@@ -480,7 +501,7 @@ func (s *Server) stopSandbox(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Fleet.Sleep(r.Context(), id); err != nil {
-		fail(w, status(err), err.Error())
+		failErr(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -495,7 +516,7 @@ func (s *Server) stopApp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Fleet.StopApp(r.Context(), id); err != nil {
-		fail(w, status(err), err.Error())
+		failErr(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
@@ -708,7 +729,7 @@ func (s *Server) updateRun(w http.ResponseWriter, r *http.Request) {
 	}
 	run, err := s.Fleet.Update(r.Context(), id, up)
 	if err != nil {
-		fail(w, status(err), err.Error())
+		failErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, run)
@@ -737,7 +758,7 @@ func (s *Server) runLogs(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "nothing to read for "+source)
 		return
 	case err != nil:
-		fail(w, status(err), err.Error())
+		failErr(w, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -796,7 +817,7 @@ func (s *Server) decideReach(w http.ResponseWriter, r *http.Request) {
 	}
 	got, err := s.Fleet.Update(r.Context(), id, hostapi.UpdateRequest{Reach: &d})
 	if err != nil {
-		fail(w, status(err), err.Error())
+		failErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, got)
@@ -840,7 +861,7 @@ func (s *Server) deleteRun(w http.ResponseWriter, r *http.Request) {
 	}
 	run, err := s.Fleet.Delete(r.Context(), id)
 	if err != nil {
-		fail(w, status(err), err.Error())
+		failErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, run)
@@ -860,7 +881,7 @@ func (s *Server) handOver(w http.ResponseWriter, r *http.Request) {
 	}
 	run, err := s.Fleet.HandOver(r.Context(), id, by)
 	if err != nil {
-		fail(w, status(err), err.Error())
+		failErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusAccepted, run)
@@ -886,7 +907,7 @@ func (s *Server) ask(w http.ResponseWriter, r *http.Request) {
 	}
 	q, err := s.Fleet.Ask(r.Context(), id, q)
 	if err != nil {
-		fail(w, status(err), err.Error())
+		failErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusAccepted, q)
@@ -910,7 +931,7 @@ func (s *Server) wakeSandbox(w http.ResponseWriter, r *http.Request) {
 	}
 	run, err := s.Fleet.Wake(r.Context(), id, body.Services)
 	if err != nil {
-		fail(w, status(err), err.Error())
+		failErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, run)
@@ -933,7 +954,7 @@ func (s *Server) wakePreview(w http.ResponseWriter, r *http.Request) {
 	}
 	run, err := s.Fleet.Wake(r.Context(), id, true)
 	if err != nil {
-		fail(w, status(err), err.Error())
+		failErr(w, err)
 		return
 	}
 	url := ""
@@ -982,6 +1003,7 @@ func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "no such run")
 		return
 	}
+	s.Fleet.Decorate(run)
 	writeJSON(w, http.StatusOK, run)
 }
 
@@ -992,7 +1014,7 @@ func (s *Server) cancelTurn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.Fleet.Cancel(r.Context(), id); err != nil {
-		fail(w, status(err), err.Error())
+		failErr(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
@@ -1018,7 +1040,7 @@ func (s *Server) answerRequest(w http.ResponseWriter, r *http.Request) {
 		body.By = u.Name
 	}
 	if err := s.Fleet.Answer(r.Context(), id, r.PathValue("req"), body.Answer, body.By); err != nil {
-		fail(w, status(err), err.Error())
+		failErr(w, err)
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
@@ -1039,7 +1061,7 @@ func (s *Server) putConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	run, err := s.Fleet.SetConfig(r.Context(), id, body)
 	if err != nil {
-		fail(w, status(err), err.Error())
+		failErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, run)

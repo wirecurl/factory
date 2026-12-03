@@ -25,6 +25,9 @@ const (
 	StateFailed      = "failed"      // last turn failed; work state kept
 	StateInterrupted = "interrupted" // sandbox vanished mid-turn; work state kept
 	StateExpired     = "expired"     // work state removed; only the event log remains
+	// StateQueued is a new run whose start waits on the central server
+	// for room on a host; no host has it yet.
+	StateQueued = "queued"
 )
 
 // Run is the durable record of one run. The run is its work state (two
@@ -92,6 +95,9 @@ type Run struct {
 	// AppQuiet: the run does not ask what to do when the repository has
 	// no factory.yml, as people said for the repository.
 	AppQuiet bool `json:"appQuiet,omitempty"`
+	// Queue, set by the central server and never stored, is the run's
+	// place in its queue while its start or message waits for room.
+	Queue *Queued `json:"queue,omitempty"`
 	// Crash, when set, is how the run's last sandbox ended without being
 	// asked to: until a person starts a new one, a preview visit does not
 	// wake it, and the next one does not start the app by itself after it
@@ -120,6 +126,21 @@ type Run struct {
 
 // copy returns the record with its own Config, so a caller can read it while
 // the sandbox goes on changing the original.
+// Queued is a run's place in the central server's queue: its start or
+// message waits until a host has room for its sandbox.
+type Queued struct {
+	Position int       `json:"position"` // 1 goes next
+	Of       int       `json:"of"`       // how many wait
+	Since    time.Time `json:"since"`
+	// Reason says why it waits, for people.
+	Reason string `json:"reason,omitempty"`
+	// Need is the memory its sandbox is expected to need.
+	Need int64 `json:"need,omitempty"`
+	// Error, when set, says why the start failed once it was its turn;
+	// nothing waits then.
+	Error string `json:"error,omitempty"`
+}
+
 // Source is the system and item a run was started from.
 type Source struct {
 	Name string `json:"name"`          // the system, e.g. a ticket tracker

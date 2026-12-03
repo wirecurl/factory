@@ -74,7 +74,7 @@ func main() {
 		os.Exit(1)
 	}
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: factory <install|serve|host|run|ps|gc|auth|version|runner|inspect|git> [flags]")
+		fmt.Fprintln(os.Stderr, "usage: factory <install|serve|host|run|ps|gc|auth|version|runner|inspect|git|app> [flags]")
 		os.Exit(2)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -89,6 +89,8 @@ func main() {
 		err = inspect.Main(os.Args[2:], os.Stdout)
 	case "git":
 		err = repo.Main(ctx, os.Args[2:], os.Stdout)
+	case "app":
+		err = runner.AppMain(ctx, os.Args[2:], os.Stdout)
 	case "run":
 		err = cmdRun(ctx, store, os.Args[2:])
 	case "serve":

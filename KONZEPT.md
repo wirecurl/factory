@@ -279,16 +279,28 @@ lassen, und sagt überall (Oberfläche, Events, API, MCP), was passiert und waru
    Swap hat. Eine kurze Spitze macht die Sandbox langsam statt tot.
 4. **App nach Bedarf.** Start und Stopp per Knopf (Stopp steht seit 2026-12-03: beendet die Server der App, auch
    die vom Agenten gestarteten, und hält die Compose-Dienste an; Sandbox und Agent laufen weiter). Die Vorschau in
-   Factory startet nie von selbst, die externe Adresse nur auf Knopfdruck. Offen: ein Befehl, mit dem der Agent die
-   App anfordert, und automatisches Stoppen, wenn sie eine Weile niemand nutzt.
-5. **Eine Warteschlange über alle Hosts, auf der Zentrale.** Hosts melden ihr Speicherbudget (RAM minus Reserve)
-   und den gemessenen Verbrauch jeder Sandbox; die Zentrale entscheidet, was wo läuft und was wartet, damit alle
-   Maschinen ausgelastet sind. Neue Läufe gehen auf den Host mit dem meisten freien Platz (und warmen Caches des
-   Repos), neue Sandboxen zählen mit einem je Repo gelernten Schätzwert. Reicht es nirgends: erst untätige
-   Sandboxen schlafen legen, dann ungenutzte Apps stoppen, dann den Zug einreihen („wartet auf Platz, Position 3“).
-   Reihenfolge: Antworten an Läufe, auf die jemand wartet, vor neuen Läufen, vor Vorschau-Besuchern; Besucher
-   verdrängen nie arbeitende Läufe. Fehler der API bekommen dafür einen `code` (etwa `queued`, `host_full`) und
-   `retryAfter`, ohne die bisherige Form zu brechen.
+   Factory startet nie von selbst, die externe Adresse nur auf Knopfdruck. Der Agent fordert die App mit
+   `factory app start` an (steht, 2026-12-03): Der Runner fragt über einen Socket in der Sandbox beim Host an, der
+   startet sie wie für jeden anderen, und der Befehl wartet, bis sie lauscht, und nennt die Ports; läuft sie schon,
+   sagt er das. Seine Anweisungen verbieten zweite Kopien. Was der Agent für seinen Zug startet (die App per Befehl
+   und Server, die er selbst im Hintergrund startet), stoppt fünf Minuten nach dem Zug, wenn seither niemand die
+   Vorschau geöffnet hat und keine Verbindung zu ihr offen ist; die Compose-Dienste bleiben, weil Tests sie
+   brauchen. Eine App, die ein Mensch oder Besucher gestartet hat, bleibt. Offen: Apps stoppen, die ein Mensch
+   gestartet und eine Weile nicht mehr angesehen hat.
+5. **Eine Warteschlange über alle Hosts, auf der Zentrale (steht, 2026-12-03).** Hosts melden ihr Speicherbudget
+   (RAM minus Reserve, `--memory-reserve`, Standard ein Achtel, mindestens 768 MB) und den gemessenen Verbrauch
+   jeder Sandbox (`GET /v1/memory`); die Zentrale prüft vor jedem Sandbox-Start, ob Platz ist. Eine Sandbox zählt
+   mit dem Größeren aus Verbrauch und Schätzwert ihres Repos, mit und ohne App getrennt gelernt aus den Spitzen der
+   letzten fünf Sandboxen (`sandbox.stopped` trägt sie), anfangs 1,5 GB mit App und 640 MB ohne. Neue Läufe gehen
+   auf den Host mit dem meisten Platz. Reicht es nicht: untätige Sandboxen schlafen legen (für eine Nachricht nach
+   einer Minute ohne Nutzung, für einen neuen Lauf nach drei, für Besucher nach zehn; arbeitende nie), sonst
+   einreihen. Eine Warteschlange für alle Hosts, auf Platte: Nachrichten an Läufe vor neuen Läufen, je in
+   Reihenfolge; was auf einem Host nicht passt, lässt Spätere dort nicht vorbei. Der Lauf trägt `queue` (Position,
+   Grund, erwarteter Bedarf; nach Fehlschlag `error`), ein wartender neuer Lauf den Zustand `queued`. Wecken,
+   Rückfragen, Commits und Besucher warten nicht, sie bekommen `host_full` mit `retryAfter`. Oberfläche: Hinweis
+   über dem Eingabefeld mit Position, Grund und „zurücknehmen“; Maschinen zeigen, was die Sandboxen vom Budget
+   nutzen. Offen: warme Caches bei der Wahl des Hosts bevorzugen; eine eigene Seite für Besucher, wenn kein Platz
+   ist; schlafen gelegte Sandboxen komprimieren den Kontext nicht vorher (Prompt-Cache).
 6. **Umzug als Werkzeug der Warteschlange.** Bestehende Läufe hängen an ihrem Host, weil ihre Volumes dort liegen.
    Ist der voll und ein anderer frei, zieht die Zentrale einen schlafenden Lauf um (Volumes über die
    Host-Verbindung kopieren), statt ihn warten zu lassen; ebenso, wenn ein Host geräumt wird. Das gilt auch für
@@ -618,9 +630,10 @@ Arbeitsstand, Zugangsdaten, Events, Vorschau und MCP-Anbindung in einem Stück.
     Lauf und Zugang, Advisor mit frischer Sitzung und Briefing, Komprimieren vor dem Schlafen und von Hand, Übergabe
     des Workers an eine frische Sitzung (seit 2026-12-02). Offen: Richtlinie pro Rolle, Budget für den Start einer
     Sitzung.
-11. **Speicher und viele Läufe** (Abschnitt 4.3): Meldungen, Start der Vorschau per Knopf, Stopp der App und zram
-    stehen seit 2026-12-03. Offen: Anforderung der App durch den Agenten, automatisches Stoppen, die Warteschlange
-    über alle Hosts mit Umzug.
+11. **Speicher und viele Läufe** (Abschnitt 4.3): Meldungen, Start der Vorschau per Knopf, Stopp der App, zram
+    die Warteschlange über alle Hosts, `factory app` für den Agenten und das Aufräumen nach seinem Zug stehen seit
+    2026-12-03. Offen: Umzug schlafender Läufe zwischen Hosts, Stopp von Apps, die ein Mensch gestartet und nicht
+    mehr angesehen hat.
 
 ## 12. Offene Fragen
 

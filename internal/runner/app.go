@@ -115,11 +115,11 @@ func (s *serviceSet) app(c event.Command) {
 				return
 			}
 		}
-		s.runApp(c.Services)
+		s.runApp(c.Services, c.By)
 	}()
 }
 
-func (s *serviceSet) runApp(known []event.Service) {
+func (s *serviceSet) runApp(known []event.Service, by string) {
 	s.mu.Lock()
 	if s.appBusy {
 		s.mu.Unlock()
@@ -139,27 +139,31 @@ func (s *serviceSet) runApp(known []event.Service) {
 
 	spec, ok, err := readApp(s.cwd)
 	if err != nil {
-		s.em.emit(event.AppFailed, event.App{File: AppFile, Stage: "file", Code: -1, Output: err.Error()})
+		s.news(event.AppFailed, event.App{File: AppFile, Stage: "file", Code: -1, Output: err.Error()})
 		return
 	}
 	if !ok {
 		if len(known) == 0 {
-			s.em.emit(event.AppMissing, event.App{})
+			s.news(event.AppMissing, event.App{})
 			return
 		}
+		s.startedBy(by, false)
 		for _, svc := range known {
 			s.startNow(event.Command{Type: "service", Port: svc.Port, Text: svc.Command, Cwd: svc.Dir})
 		}
-		s.em.emit(event.AppStarted, event.App{})
+		s.news(event.AppStarted, event.App{By: by})
 		return
 	}
 
 	info := event.App{File: AppFile, Setup: spec.Setup, Start: spec.Start}
 	if s.appUp(known) {
 		info.AlreadyRunning = true
-		s.em.emit(event.AppStarted, info)
+		s.startedBy(by, true)
+		s.news(event.AppStarted, info)
 		return
 	}
+	s.startedBy(by, false)
+	info.By = by
 	began := time.Now()
 	if spec.Setup != "" {
 		code, out := s.runSetup(spec.Setup)
@@ -171,18 +175,29 @@ func (s *serviceSet) runApp(known []event.Service) {
 			return // the sandbox is going to sleep, or the app was stopped
 		}
 		if code != 0 {
-			s.em.emit(event.AppFailed, event.App{File: AppFile, Setup: spec.Setup, Start: spec.Start, Stage: "setup", Code: code, Output: out})
+			s.news(event.AppFailed, event.App{File: AppFile, Setup: spec.Setup, Start: spec.Start, Stage: "setup", Code: code, Output: out})
 			return
 		}
 	}
 	info.Seconds = int(time.Since(began).Seconds())
 	for i, line := range spec.Start {
 		if err := s.startApp(i+1, line); err != nil {
-			s.em.emit(event.AppFailed, event.App{File: AppFile, Setup: spec.Setup, Start: spec.Start, Stage: "start", Command: line, Code: -1, Output: err.Error()})
+			s.news(event.AppFailed, event.App{File: AppFile, Setup: spec.Setup, Start: spec.Start, Stage: "start", Command: line, Code: -1, Output: err.Error()})
 			return
 		}
 	}
-	s.em.emit(event.AppStarted, info)
+	s.news(event.AppStarted, info)
+}
+
+// startedBy notes who starts the app. When it runs already, a start for a
+// person still makes it theirs: an app someone asked for is not tidied
+// away after the agent's turn.
+func (s *serviceSet) startedBy(by string, already bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !already || by != "agent" {
+		s.appBy = by
+	}
 }
 
 // appUp tells whether the app still runs: its start commands, as this
@@ -296,7 +311,7 @@ func (s *serviceSet) startApp(n int, line string) error {
 		default:
 			ended.Code = -1
 		}
-		s.em.emit(event.AppExited, ended)
+		s.news(event.AppExited, ended)
 	}()
 	return nil
 }

@@ -117,7 +117,7 @@ export function runNote(run: Run): string {
   const state = viewState(run)
   const word: Partial<Record<ViewState, string>> = {
     starting: "Starting the sandbox",
-    queued: "Next in line",
+    queued: "Waiting for room",
     failed: "Failed",
     interrupted: "Interrupted",
   }

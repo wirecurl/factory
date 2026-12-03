@@ -171,6 +171,19 @@ type sandbox struct {
 	veth string
 	// mem is what was last seen of the sandbox's memory.
 	mem memState
+	// since is when the sandbox started, active when it last had a turn,
+	// a visit or a wake; app is whether its app was started and not
+	// stopped since.
+	since, active time.Time
+	app, appRan   bool
+	// appBy is "agent" when the app runs because the agent asked for it;
+	// visited is when the preview was last opened, previews how many of
+	// its connections are open; tidyTimer stops what the agent started a
+	// while after its turn (tidy.go).
+	appBy     string
+	visited   time.Time
+	previews  int
+	tidyTimer *time.Timer
 }
 
 type turn struct {
@@ -383,6 +396,8 @@ func (m *Manager) Prompt(ctx context.Context, o TurnOptions) (Run, <-chan error,
 	if sb.idleTimer != nil {
 		sb.idleTimer.Stop()
 	}
+	sb.active = time.Now().UTC()
+	sb.stopTidyLocked()
 	sb.mirror = o.Out
 	if o.SetAdvisor {
 		run.Advisor = o.Advisor
@@ -655,6 +670,7 @@ func (m *Manager) Delete(ctx context.Context, runID string) (Run, error) {
 // turn in progress. With justWoke, a timeout of zero does not put it straight
 // back to sleep; it then sleeps after its next turn.
 func (sb *sandbox) armIdleLocked(justWoke bool) {
+	sb.active = time.Now().UTC()
 	if sb.idleTimer != nil {
 		sb.idleTimer.Stop()
 	}
@@ -789,6 +805,8 @@ func (m *Manager) startSandbox(run *Run, o TurnOptions, created bool) (*sandbox,
 	sb := &sandbox{m: m, run: run, cmd: cmd, stdin: stdin, events: events, mirror: o.Out,
 		seq: m.Store.eventCount(run.ID), open: map[string]string{}, gone: make(chan struct{}),
 		fwdKey: newForwardKey(), env: maps.Clone(run.Env)}
+	sb.since = time.Now().UTC()
+	sb.active = sb.since
 	sb.mu.Lock()
 	if created {
 		sb.record(event.New(event.RunCreated, map[string]string{"owner": run.Owner, "image": run.Image}))
@@ -817,7 +835,7 @@ func (m *Manager) startSandbox(run *Run, o TurnOptions, created bool) (*sandbox,
 				"message": "The app was not started with the sandbox, because the last one ran out of memory. It starts when someone opens the preview or starts it.",
 			}))
 		} else {
-			sb.startAppLocked()
+			sb.startAppLocked("")
 		}
 	}
 	sb.lifeTimer = time.AfterFunc(lifetime, func() {
@@ -882,7 +900,7 @@ func (sb *sandbox) readLoop(stdout io.Reader, logf *os.File) {
 	waitErr := sb.cmd.Wait()
 
 	sb.mu.Lock()
-	for _, t := range []*time.Timer{sb.idleTimer, sb.lifeTimer} {
+	for _, t := range []*time.Timer{sb.idleTimer, sb.lifeTimer, sb.tidyTimer} {
 		if t != nil {
 			t.Stop()
 		}
@@ -922,11 +940,17 @@ func (sb *sandbox) readLoop(stdout io.Reader, logf *os.File) {
 	expires := time.Now().UTC().Add(time.Duration(sb.run.Keep))
 	sb.run.ExpiresAt = &expires
 	stopped := map[string]any{"reason": reason, "state": sb.run.State, "expiresAt": expires}
+	// What the sandbox used tells the central server how much the run's
+	// repository needs, with and without its app.
+	mem := map[string]any{"limit": sb.mem.limit, "peak": sb.mem.peak, "app": sb.appRan}
 	if crash != nil {
 		stopped["cause"] = crash.Cause
 		if crash.Limit > 0 {
-			stopped["memory"] = map[string]int64{"limit": crash.Limit, "peak": crash.Peak}
+			mem["limit"], mem["peak"] = crash.Limit, crash.Peak
 		}
+	}
+	if mem["peak"].(int64) > 0 {
+		stopped["memory"] = mem
 	}
 	sb.record(event.New(event.SandboxStopped, stopped))
 	_ = sb.m.Store.Save(sb.run)
@@ -1006,6 +1030,11 @@ func (sb *sandbox) handle(e event.Event) {
 			save = true
 		}
 		e.Data = sb.withURLs(e.Data)
+	case event.AppWanted:
+		if !sb.stopping {
+			sb.startAppLocked("agent")
+			save = true
+		}
 	case event.AppStarted, event.AppFailed, event.AppMissing, event.AppExited, event.AppStopped:
 		save = sb.noteAppLocked(e)
 		if e.Type == event.AppMissing {
@@ -1096,6 +1125,7 @@ func (sb *sandbox) handle(e event.Event) {
 				if !sb.adv.busy {
 					sb.armIdleLocked(false)
 				}
+				sb.armTidyLocked()
 				return
 			}
 			if save {

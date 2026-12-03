@@ -165,7 +165,7 @@ func (m *Manager) DialPort(ctx context.Context, key string, port int) (net.Conn,
 		return nil, err
 	}
 	sb.touch()
-	return c, nil
+	return sb.watchPreview(c), nil
 }
 
 // ask sends the runner's forward listener a request after the key, and
@@ -258,6 +258,7 @@ func readReply(c net.Conn) (string, error) {
 func (sb *sandbox) touch() {
 	sb.mu.Lock()
 	defer sb.mu.Unlock()
+	sb.active = time.Now().UTC()
 	if sb.busy() || sb.stopping || time.Since(sb.touched) < 30*time.Second {
 		return
 	}

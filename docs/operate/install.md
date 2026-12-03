@@ -13,6 +13,8 @@
 
 A server is a host of its own unless started with `--local-host=false`. Two CPUs and 4 GB of memory carry a few sandboxes at once; each sandbox gets 2 CPUs and 2 GB by default (`--memory` and `--cpus` of `factory serve` and `factory host`). Everything in a sandbox counts towards its memory: the agent, the app with its dev servers, the Compose services and, under gVisor, its file cache. A sandbox that needs more is ended by the kernel; the run says so ("The sandbox ran out of memory"). On a machine without swap the installer sets up compressed swap in memory (zram), so that a sandbox that briefly needs more is slowed down instead.
 
+The machine keeps a reserve for the system, Docker and Factory: an eighth of its memory, at least 768 MB (`--memory-reserve` or `FACTORY_MEMORY_RESERVE`, such as `1g`). Sandboxes share the rest. Before a sandbox starts, the server checks that there is room for it on its machine, puts sandboxes nobody uses to sleep to make room, and otherwise lets new runs and messages wait in a queue until there is; see [Room on the machines](../reference/api.md#room-on-the-machines). With 4 GB, about two runs with an app like a web project with a database are awake at once, more without.
+
 Factory runs as root, because it manages Docker, network and firewall.
 
 ## Quick install

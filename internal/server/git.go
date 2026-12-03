@@ -357,7 +357,7 @@ func (s *Server) gitOp(op string) http.HandlerFunc {
 		}
 		res, err := s.Fleet.Git(r.Context(), id, hostapi.GitRequest{Op: op, Message: body.Message, By: by})
 		if err != nil {
-			fail(w, status(err), err.Error())
+			failErr(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, res)
@@ -532,7 +532,7 @@ func (s *Server) getSaved(w http.ResponseWriter, r *http.Request) {
 	}
 	body, err := s.Fleet.Saved(r.Context(), id, name)
 	if err != nil {
-		fail(w, status(err), err.Error())
+		failErr(w, err)
 		return
 	}
 	defer body.Close()

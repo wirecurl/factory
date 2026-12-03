@@ -145,6 +145,11 @@ export const emptyView: RunView = {
   asides: [],
 }
 
+// cap starts a sentence with a capital.
+function cap(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1)
+}
+
 function replaceAt<T>(list: T[], i: number, item: T): T[] {
   const next = list.slice()
   next[i] = item
@@ -239,7 +244,15 @@ function step(prev: RunView, e: FactoryEvent): RunView {
       break
     case "app.stopped": {
       const what = [...(d.stopped ?? []), ...(d.compose ? ["the Compose services"] : [])]
-      notice(what.length ? `Stopped the app: ${what.join(", ")}` : "Stopped the app; nothing was running", "info", "server")
+      const list = what.join(", ")
+      if (d.reason && d.by === "agent" && d.reason !== "the agent stopped it") {
+        // What the agent started for its turn, tidied away after it.
+        notice(`Stopped what the agent started for its turn: ${list}. ${cap(d.reason)}.`, "info", "server")
+      } else if (d.by === "agent") {
+        notice(`The agent stopped the app: ${list}`, "info", "server")
+      } else {
+        notice(what.length ? `Stopped the app: ${list}` : "Stopped the app; nothing was running", "info", "server")
+      }
       break
     }
     case "app.held":
@@ -447,7 +460,8 @@ function step(prev: RunView, e: FactoryEvent): RunView {
     }
     case "app.started":
       if (!d.alreadyRunning) {
-        notice(d.file ? `Set up and started the app as ${d.file} says${d.seconds ? `, the setup in ${d.seconds} s` : ""}` : "Started the servers the run knows", "info", "server")
+        const how = d.file ? `Set up and started the app as ${d.file} says${d.seconds ? `, the setup in ${d.seconds} s` : ""}` : "Started the servers the run knows"
+        notice(d.by === "agent" ? `${how}, as the agent asked` : how, "info", "server")
       }
       break
     case "app.failed": {

@@ -1,6 +1,7 @@
-// Run states as the interface shows them. The server knows six states; the
-// design has nine. Sleeping and starting are read from whether the run has a
-// sandbox; queued has no source yet and is never derived.
+// Run states as the interface shows them. The server knows seven states;
+// the design has nine. Sleeping and starting are read from whether the run
+// has a sandbox; queued from the run's place in the server's queue, which a
+// sleeping run's message has too.
 // See design/DESIGN.md, section 5.
 
 import type { Run } from "./api"
@@ -63,7 +64,8 @@ export const bucketOf: Record<ViewState, Bucket> = {
   expired: "ended",
 }
 
-export function viewState(run: Pick<Run, "state" | "container">): ViewState {
+export function viewState(run: Pick<Run, "state" | "container" | "queue">): ViewState {
+  if (run.queue && !run.queue.error && run.state !== "running" && run.state !== "waiting") return "queued"
   switch (run.state) {
     case "running":
       return run.container ? "running" : "starting"
@@ -74,7 +76,7 @@ export function viewState(run: Pick<Run, "state" | "container">): ViewState {
   }
 }
 
-export function bucket(run: Pick<Run, "state" | "container">): Bucket {
+export function bucket(run: Pick<Run, "state" | "container" | "queue">): Bucket {
   return bucketOf[viewState(run)]
 }
 
@@ -89,7 +91,7 @@ export function activity(run: Run): string {
     case "starting":
       return "Starting the sandbox"
     case "queued":
-      return "Next in line"
+      return run.queue?.position === 1 ? "Next in line for room on a machine" : "Waits for room on a machine"
     case "idle":
       return "Finished its turn. The sandbox stays warm"
     case "sleeping":

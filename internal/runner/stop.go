@@ -51,13 +51,25 @@ func (s *serviceSet) untrack(pgid int) (stopped bool) {
 }
 
 // stopApp stops the app in the background and reports it with app.stopped.
-func (s *serviceSet) stopApp() {
-	go s.stopNow()
+func (s *serviceSet) stopApp(reason string) {
+	go s.stopNow(reason, "", false)
 }
 
-func (s *serviceSet) stopNow() {
+// tidy stops what the agent started for its turn once it is over: the
+// servers it started itself, and the app when it asked for it. The
+// Compose services stay, as they came with the sandbox and the agent's
+// tests may need them. When there is nothing of the agent's, it says
+// nothing.
+func (s *serviceSet) tidy(reason string) {
+	go s.stopNow(reason, "agent", true)
+}
+
+// stopNow stops the app's servers and those started otherwise, and with
+// all of the app its Compose services; with onlyAgent, only what the
+// agent started. It reports what it stopped with app.stopped.
+func (s *serviceSet) stopNow(reason, by string, onlyAgent bool) event.App {
 	s.mu.Lock()
-	if s.setupCancel != nil {
+	if s.setupCancel != nil && (!onlyAgent || s.appBy == "agent") {
 		s.setupHalted = true
 		s.setupCancel()
 	}
@@ -65,8 +77,12 @@ func (s *serviceSet) stopNow() {
 		s.halted = map[int]bool{}
 	}
 	var stopped []string
-	var groups []int
+	var groups, own []int
 	for pgid, command := range s.groups {
+		own = append(own, pgid)
+		if onlyAgent && s.appBy != "agent" {
+			continue
+		}
 		groups = append(groups, pgid)
 		s.halted[pgid] = true
 		stopped = append(stopped, command)
@@ -88,7 +104,7 @@ func (s *serviceSet) stopNow() {
 				continue
 			}
 			command, _, pid := st.proc.starter(port, agents, st.self)
-			if pid <= 0 || agents[pid] || pid == st.self || ownGroup(pid, groups) {
+			if pid <= 0 || agents[pid] || pid == st.self || ownGroup(pid, own) || inGroups(st.proc, pid, own) {
 				continue
 			}
 			for _, p := range st.proc.tree(pid) {
@@ -100,6 +116,9 @@ func (s *serviceSet) stopNow() {
 				stopped = append(stopped, command)
 			}
 		}
+	}
+	if onlyAgent && len(groups) == 0 && len(trees) == 0 {
+		return event.App{}
 	}
 
 	signal := func(sig syscall.Signal) {
@@ -115,18 +134,32 @@ func (s *serviceSet) stopNow() {
 	for time.Now().Before(deadline) && s.anyAlive(groups, trees) {
 		select {
 		case <-s.ctx.Done():
-			return
+			return event.App{}
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
 	signal(syscall.SIGKILL)
 
 	compose := false
-	if c := s.compose; c != nil {
+	if c := s.compose; c != nil && !onlyAgent {
 		compose = c.stop()
 	}
+	if len(groups) > 0 || !onlyAgent {
+		s.mu.Lock()
+		s.appBy = ""
+		s.mu.Unlock()
+	}
 	slices.Sort(stopped)
-	s.em.emit(event.AppStopped, event.App{Stopped: stopped, Compose: compose})
+	out := event.App{Stopped: stopped, Compose: compose, By: by, Reason: reason, Partial: onlyAgent && len(groups) == 0}
+	s.news(event.AppStopped, out)
+	return out
+}
+
+// inGroups tells whether pid runs in one of the runner's own process
+// groups, such as a server a start command of the app spawned.
+func inGroups(p procFS, pid int, groups []int) bool {
+	g := p.group(pid)
+	return g > 0 && slices.Contains(groups, g)
 }
 
 // ownGroup tells whether pid leads one of the runner's own groups.
