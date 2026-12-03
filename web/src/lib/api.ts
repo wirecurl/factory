@@ -24,7 +24,14 @@ export interface Run {
   source?: RunSource
   repo?: RunRepo
   services?: Service[]
+  // wakeOnVisit false keeps a visit to the preview from starting the app.
   wakeOnVisit?: boolean
+  // startApp starts the app with every sandbox of the run.
+  startApp?: boolean
+  app?: AppState
+  // crash is how the last sandbox ended when nobody stopped it, until the
+  // next one starts.
+  crash?: Crash
   created: string
   updated: string
   expiresAt?: string
@@ -38,6 +45,31 @@ export interface Service {
   command: string
   dir?: string
   detected?: boolean
+}
+
+// AppState is how the last start of the run's app went: as the
+// repository's factory.yml says, or with the servers the run knows.
+// Crash is how a sandbox ended that nobody stopped: "memory" when it ran
+// out of memory, "killed" when something else killed it, "exited" when it
+// ended by itself. limit and peak are bytes.
+export type Crash = {
+  cause: "memory" | "killed" | "exited"
+  message: string
+  limit?: number
+  peak?: number
+  time: string
+}
+
+export interface AppState {
+  state: "starting" | "started" | "failed" | "exited" | "missing" | "stopped"
+  file?: string
+  setup?: string
+  start?: string[]
+  stage?: "file" | "setup" | "start"
+  command?: string
+  code?: number
+  output?: string
+  time: string
 }
 
 // RunSource is the system and item a run was started from, e.g. a ticket.
@@ -226,7 +258,6 @@ export interface Settings {
   maxLifetime: string
   maxTurnRuntime: string
   keep: string
-  wakeOnVisit: boolean
   // compactAt: a sandbox about to sleep first has its agent compact the
   // context when it holds at least this many tokens; 0 never.
   compactAt: number
@@ -996,9 +1027,14 @@ export const api = {
       roles?: Record<string, string>
       services?: Service[]
       wakeOnVisit?: boolean | "default"
+      startApp?: boolean
       credential?: string
     },
   ) => call<Run>("PATCH", run(id), body),
+  // decideApp answers what to do when the repository has no factory.yml:
+  // a run of its own sets the app up, the agent starts it in this run, or
+  // the repository's runs stop asking ("ask" takes that back).
+  decideApp: (id: string, decision: "setup" | "here" | "never" | "ask") => call<Run>("POST", `${run(id)}/app`, { decision }),
   // decideReach settles a destination off the allowlist the run asks for.
   decideReach: (id: string, target: string, decision: "run" | "always" | "no") =>
     call<Run>("POST", `${run(id)}/reach`, { target, decision }),
@@ -1008,6 +1044,9 @@ export const api = {
   wakePreview: (key: string, port: number) =>
     call<{ run: Run; url: string }>("POST", `/api/previews/${encodeURIComponent(key)}/${port}/wake`),
   sleep: (id: string) => call<void>("DELETE", `${run(id)}/sandbox`),
+  // stopApp ends the app's servers and stops its Compose services; the
+  // sandbox and the agent go on.
+  stopApp: (id: string) => call<void>("POST", `${run(id)}/app/stop`),
   remove: (id: string) => call<Run>("DELETE", run(id)),
   files: (id: string) => call<{ entries: TreeEntry[]; truncated?: boolean }>("GET", `${run(id)}/files`),
   file: (id: string, path: string) =>

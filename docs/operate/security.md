@@ -6,7 +6,7 @@ What Factory protects, and how.
 
 - One container per run, with gVisor (a kernel in user space) where installed, else Docker's default runtime.
 - All Linux capabilities dropped, no privilege escalation, a non-root user, CPU and memory limits.
-- No Docker socket, no host directories. The only mounts are the run's two volumes, the read-only runner binary and the run's read-only agent settings.
+- No Docker socket, no host directories. The only mounts are the run's two volumes, the package caches its repository's runs share on the host (see [Workspace](../use/workspace.md#package-caches)), the read-only runner binary and the run's read-only agent settings.
 - Its own Docker network per host, marked internal (no route out) and without traffic between sandboxes. A firewall rule on the host lets sandboxes reach the gateway port and nothing else of the host: not its SSH, not the link or preview ports.
 
 ## Secrets

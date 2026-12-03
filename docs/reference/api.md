@@ -22,6 +22,7 @@ Requests and answers are JSON. Errors are `{"error": "message"}` with a status: 
 | `PATCH /api/runs/{id}` | Changes the run's idle timeout, retention, roles, services, wake on visit or credential. |
 | `POST /api/runs/{id}/sandbox` | Wakes the run: starts a sandbox without a task. With `{"services": true}` it also starts the servers the run remembers. |
 | `POST /api/previews/{key}/{port}/wake` | Wakes the run a preview address belongs to and starts its services. Answers `{"run", "url"}`, the preview address to return to. |
+| `POST /api/runs/{id}/app/stop` | Stops the run's app: its servers end, also those the agent started, and its Compose services stop, keeping their data. The sandbox and the agent go on. Answers 202 at once; `app.stopped` follows. Starting the app again (`POST /api/runs/{id}/sandbox` with `services`) brings the Compose services back first. |
 | `DELETE /api/runs/{id}/sandbox` | Puts the run to sleep now. |
 | `DELETE /api/runs/{id}` | Removes the run's work state now; record and event log stay. |
 | `GET /api/runs/{id}/events` | The event log as server-sent events, then live. Resume with `?after=<seq>` or `Last-Event-ID`. |
@@ -52,6 +53,7 @@ POST /api/runs
   "host": "h-…",
   "repo": "acme/shop",
   "base": "main",
+  "app": true,
   "idleTimeout": "0s",
   "keep": "30d",
   "images": [{ "name": "screen.png", "mimeType": "image/png", "data": "<base64>" }]
@@ -65,6 +67,7 @@ Only `prompt` (or `images`) and `owner` are needed.
 - `roles`: per role a profile id, or `""` for none. Roles not named follow their default setting.
 - `host`: a host id or name; default the connected host with the fewest sandboxes.
 - `repo`: a GitHub repository as `owner/name` or its address; the run clones it and works on a branch of its own. `base`: the branch to start from, default the repository's default branch. See [Git and GitHub](../use/git.md).
+- `app`: set up and start the repository's app, as its `factory.yml` says, whenever the run's sandbox starts, so the agent can use it, for example for screenshots. See [Workspace](../use/workspace.md#the-app-factoryyml).
 - `idleTimeout`: `0s`, a duration, `never` or `default`. `keep`: a duration.
 - `images`: up to 10, PNG, JPEG, GIF or WebP, up to 5 MB each. `data` may also be a `data:` URL.
 
@@ -85,23 +88,36 @@ A question has a form schema; answer with an action and, on accept, the content:
 
 `action` is `accept`, `decline` or `cancel`.
 
+### When the repository has no factory.yml
+
+```json
+POST /api/runs/{id}/app
+{ "decision": "setup" }
+```
+
+Answers the run's question when its app was to start, but the repository has no `factory.yml` and the run knows no server. `setup` starts a run of its own on the same base branch that sets the app up and writes the `factory.yml`; Factory opens its pull request once a turn ends with commits. `here` asks the run's agent to set up and start the app in this run only. `never` stops runs of the repository from asking; `ask` takes that back. The answer is recorded as `app.decided`, with the new run's id for `setup`.
+
+### A sandbox that crashed
+
+When a run's sandbox ended without anyone stopping it, the run's record has `crash`: `cause` (`memory`, `killed` or `exited`), `message`, `time`, and for `memory` the `limit` and the `peak` seen, in bytes. A turn in progress failed with the same message, and `sandbox.stopped` says so too. The next sandbox the run gets, with a message or a wake, clears it. Until then a visit to the preview does not wake the run, and after `memory` the next sandbox does not start the app by itself. MCP's `get_run` and `wait_for_run` report it as `crash`.
+
 ### Changing a run
 
 ```json
 PATCH /api/runs/{id}
 { "idleTimeout": "15m", "keep": "7d", "roles": { "advisor": "" },
   "services": [{ "port": 3000, "command": "npm run dev", "dir": "/work/app" }],
-  "wakeOnVisit": true }
+  "wakeOnVisit": false, "startApp": true }
 ```
 
-All fields are optional. `idleTimeout: "default"` goes back to the host setting. In `roles`, a profile id turns a role on, `""` turns it off, and roles not named stay. `services` replaces how the run's servers start again after sleep: one per port, the command run with `sh -c`, `dir` absolute or left out for the work directory; services the runner detects later never replace these. `wakeOnVisit` is `true`, `false` or `"default"` for the host setting. `credential` switches the credential the agent uses, by id: of the same kind with the next request, of another kind with a new sandbox once the agent is idle. A subscription of someone other than the run's owner is refused with 403.
+All fields are optional. `idleTimeout: "default"` goes back to the host setting. In `roles`, a profile id turns a role on, `""` turns it off, and roles not named stay. `services` replaces how the run's servers start again after sleep: one per port, the command run with `sh -c`, `dir` absolute or left out for the work directory; services the runner detects later never replace these. `wakeOnVisit: false` keeps a visit to the preview from starting the app; `true` or `"default"` lets it, which is the default. `startApp` starts the app with every sandbox of the run. `credential` switches the credential the agent uses, by id: of the same kind with the next request, of another kind with a new sandbox once the agent is idle. A subscription of someone other than the run's owner is refused with 403.
 
 ## Agent and settings
 
 | Request | What it does |
 |---|---|
 | `GET /api/agent` | What the hosts last learned about the agent: its options (models, effort, modes), commands and limits. |
-| `GET /api/settings`, `PUT /api/settings` | Lifetime defaults for all hosts: `idleTimeout`, `maxLifetime`, `maxTurnRuntime`, `keep`, `wakeOnVisit`. |
+| `GET /api/settings`, `PUT /api/settings` | Lifetime defaults for all hosts: `idleTimeout`, `maxLifetime`, `maxTurnRuntime`, `keep`, `compactAt`, `handOverAt`. |
 | `POST /api/gc` | Cleanup on every host; `?dryRun=1` only reports. |
 
 ## Hosts and server

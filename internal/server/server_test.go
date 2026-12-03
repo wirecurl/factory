@@ -397,12 +397,28 @@ func TestWakingThroughAPreviewAddress(t *testing.T) {
 	}
 }
 
-func TestWakeOnVisitIsAHostSetting(t *testing.T) {
-	ts, store := newTestServer(t)
-	if code, body := do(t, "PUT", ts.URL+"/api/settings", `{"wakeOnVisit":true}`); code != 200 || !strings.Contains(body, `"wakeOnVisit":true`) {
-		t.Fatalf("PUT settings = %d %s", code, body)
+func TestDecideAppChecksTheAnswer(t *testing.T) {
+	ts, _ := newTestServer(t)
+	if code, _ := do(t, "POST", ts.URL+"/api/runs/20260101-000000-abcdef/app", `{"decision":"setup"}`); code != 404 {
+		t.Errorf("answer for an unknown run = %d, want 404", code)
 	}
-	if !store.LoadSettings().WakeOnVisit {
-		t.Fatal("the setting was not stored")
+	if code, _ := do(t, "POST", ts.URL+"/api/runs/20260101-000000-abcdef/app", "not json"); code != 400 {
+		t.Errorf("broken body = %d, want 400", code)
+	}
+}
+
+func TestAppQuietIsKeptPerRepository(t *testing.T) {
+	e := newEnv(t)
+	if err := e.srv.setAppQuiet("Acme/Shop", true); err != nil {
+		t.Fatal(err)
+	}
+	if !e.srv.Config.Get().AppQuiet["acme/shop"] {
+		t.Fatal("the repository still asks")
+	}
+	if err := e.srv.setAppQuiet("acme/shop", false); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.srv.Config.Get().AppQuiet) != 0 {
+		t.Fatalf("after asking again: %v", e.srv.Config.Get().AppQuiet)
 	}
 }

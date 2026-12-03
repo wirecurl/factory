@@ -145,6 +145,22 @@ func repoInstructions(r *host.Repo) string {
 # Running the project
 
 When the sandbox has Docker ("docker info" answers), Factory starts the services of the repository's Compose file that run from images, such as databases, caches and mail catchers, whenever the sandbox starts ("docker compose up --detach --wait" with those services). It leaves the services built from the repository to you: run the application from its sources as the project's README describes, or start those services with "docker compose up" when that is how the project runs. Before the first start Factory copies a template such as .env.example to .env when .env is missing and ignored by Git. "docker compose ps" shows the services, /tmp/factory-services/compose.log what Compose printed. Their published ports are on localhost, as on a developer's machine. A server listening on a port shows in the preview and starts again after the sandbox slept.
+
+# The app: factory.yml
+
+A factory.yml in the repository's root says how the app is set up and started:
+
+    app:
+      setup: mise run setup     # before every start; safe to run again, asks nothing
+      start:                    # each runs in the background; Factory finds their ports
+        - mise run dev:api
+        - mise run dev:web
+
+When people or the run ask for the app, Factory runs the setup in /work once the Compose services are up, then starts each start command. What they print goes to /tmp/factory-services/app-setup.log and app-1.log, app-2.log and so on. When app-setup.log exists, Factory sets up or has started the app: do not start it a second time, wait for its ports (curl localhost:<port>) and read the logs when it does not come up. Fix what makes the setup or a start fail, in the project or in factory.yml.
+
+When you write or change a factory.yml, point its commands at the project's own entry points (a mise task, Makefile target, npm or composer script, bin/setup) and add them there when missing, so they serve developers too. The setup installs dependencies, migrates the database and creates what the app needs to be used, such as a test user, only when it is missing; it never waits for input. Note how to sign in in AGENTS.md.
+
+Package managers keep their caches in /cache (see UV_CACHE_DIR, npm_config_cache and the like), shared with the other runs of this repository on the host, so installing is quick. Leave them where they are.
 `, r.Name, r.Branch, base)
 }
 
@@ -299,6 +315,15 @@ func (f *Fleet) Sleep(ctx context.Context, runID string) error {
 	return c.Sleep(ctx, runID, "stopped by request")
 }
 
+// StopApp stops the run's app; the sandbox and the agent go on.
+func (f *Fleet) StopApp(ctx context.Context, runID string) error {
+	c, _, err := f.hostOf(runID)
+	if err != nil {
+		return err
+	}
+	return c.StopApp(ctx, runID)
+}
+
 func (f *Fleet) Inspect(ctx context.Context, runID string, args ...string) ([]byte, error) {
 	c, run, err := f.hostOf(runID)
 	if err != nil {
@@ -376,6 +401,22 @@ func (f *Fleet) SetPullRequest(ctx context.Context, runID string, pr host.PullRe
 // DialPort connects to a port in the sandbox of the run with this preview
 // key, on whatever host it lives.
 func (f *Fleet) DialPort(ctx context.Context, key string, port int) (net.Conn, error) {
+	return f.dialPort(ctx, key, port, false)
+}
+
+// StartPreview starts the app of the run with this preview key for a
+// visitor who asked for it, waking its sandbox when it sleeps. It returns
+// nil when something answers on the port already, and otherwise what the
+// visitor should see, as DialPort does.
+func (f *Fleet) StartPreview(ctx context.Context, key string, port int) error {
+	conn, err := f.dialPort(ctx, key, port, true)
+	if conn != nil {
+		conn.Close()
+	}
+	return err
+}
+
+func (f *Fleet) dialPort(ctx context.Context, key string, port int, start bool) (net.Conn, error) {
 	f.mu.Lock()
 	if !f.keysRead {
 		f.keys = map[string]string{}
@@ -402,7 +443,11 @@ func (f *Fleet) DialPort(ctx context.Context, key string, port int) (net.Conn, e
 	}
 	conn, err := c.Dial(ctx, key, port)
 	if errors.Is(err, host.ErrAsleep) {
-		return nil, f.visitWake(runID)
+		return nil, f.visitWake(runID, start)
+	}
+	var pe *host.PortError
+	if errors.As(err, &pe) {
+		return nil, f.visitStart(runID, err, start)
 	}
 	return conn, err
 }

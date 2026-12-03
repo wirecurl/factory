@@ -79,6 +79,10 @@ func TestStartServicesStartsEachCommandOnce(t *testing.T) {
 	if len(started) != 2 || !strings.Contains(strings.Join(started, " "), `"command":"npm run dev","dir":"/work/app"`) {
 		t.Fatalf("started %v; npm run dev serves two ports and must start once", started)
 	}
+	waitFor(t, "the app's state", func() bool {
+		r, _ := m.Store.Load(run.ID)
+		return r.App != nil && r.App.State == "started"
+	})
 }
 
 func TestValidateServices(t *testing.T) {
@@ -131,7 +135,7 @@ func TestSetPreviewChangesOnlyWhatItNames(t *testing.T) {
 		t.Fatalf("after clearing services: %+v, %v", got, err)
 	}
 	if got, err = m.SetPreview(run.ID, PreviewChange{SetWake: true}); err != nil || got.WakeOnVisit != nil {
-		t.Fatalf("after handing back to the host setting: %+v, %v", got, err)
+		t.Fatalf("after going back to the default: %+v, %v", got, err)
 	}
 	bad := []Service{{Port: 0, Command: "x"}}
 	if _, err := m.SetPreview(run.ID, PreviewChange{Services: &bad}); err == nil {
@@ -148,69 +152,43 @@ func TestSetPreviewChangesOnlyWhatItNames(t *testing.T) {
 	}
 }
 
-func TestWakesOnVisit(t *testing.T) {
+func TestStartsOnVisit(t *testing.T) {
 	on, off := true, false
 	svc := []Service{{Port: 3000, Command: "npm run dev"}}
-	hostOn, hostOff := Settings{WakeOnVisit: true}, Settings{}
 	cases := []struct {
 		name string
 		run  *Run
-		set  Settings
 		want bool
 	}{
-		{"host setting on", &Run{Services: svc}, hostOn, true},
-		{"host setting off", &Run{Services: svc}, hostOff, false},
-		{"run says yes", &Run{Services: svc, WakeOnVisit: &on}, hostOff, true},
-		{"run says no", &Run{Services: svc, WakeOnVisit: &off}, hostOn, false},
-		{"nothing to start", &Run{WakeOnVisit: &on}, hostOn, false},
-		{"expired", &Run{Services: svc, WakeOnVisit: &on, State: StateExpired}, hostOn, false},
-		{"no run", nil, hostOn, false},
+		{"known servers", &Run{Services: svc}, true},
+		{"run says yes", &Run{Services: svc, WakeOnVisit: &on}, true},
+		{"run says no", &Run{Services: svc, WakeOnVisit: &off}, false},
+		{"nothing to start", &Run{}, false},
+		{"app with every sandbox", &Run{StartApp: true}, true},
+		{"app from factory.yml", &Run{App: &AppState{State: "started", File: "factory.yml"}}, true},
+		{"no factory.yml, no servers", &Run{App: &AppState{State: "missing"}}, false},
+		{"expired", &Run{Services: svc, State: StateExpired}, false},
+		{"no run", nil, false},
 	}
 	for _, c := range cases {
-		if got := WakesOnVisit(c.run, c.set); got != c.want {
+		if got := StartsOnVisit(c.run); got != c.want {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
 }
 
-// Right after a sandbox starts Docker may print "invalid IP" for it. The
-// preview must wait for the real address instead of keeping that one.
-func TestSandboxAddressIsNotTakenBeforeItIsValid(t *testing.T) {
-	m, f := newTestManager(t, awake(DefaultSettings()))
-	run, _ := prompt(t, m, newRun("ada"), "hello")
-	sb := m.liveSandbox(run.ID)
-
-	if _, err := sb.address(t.Context()); err != ErrNoAddress {
-		t.Fatalf("address before the network is attached: %v, want ErrNoAddress", err)
-	}
-	f.mu.Lock()
-	f.ips = []string{"172.18.0.9 ", "10.0.0.1"}
-	f.mu.Unlock()
-	for range 2 {
-		if ip, err := sb.address(t.Context()); err != nil || ip != "172.18.0.9" {
-			t.Fatalf("address = %q, %v", ip, err)
-		}
-	}
-}
-
-// A woken sandbox cannot forward to its ports before the runner's session
-// has started; the preview says so instead of failing.
-func TestDialingASandboxThatIsStillStarting(t *testing.T) {
+func TestTheAppStartsWithEverySandboxWhenTheRunSaysSo(t *testing.T) {
 	m, _ := newTestManager(t, awake(DefaultSettings()))
-	m.PreviewDomain = "preview.example"
-	run, _ := prompt(t, m, newRun("ada"), "serve")
-	stored, _ := m.Store.Load(run.ID)
-	sb := m.liveSandbox(run.ID)
-	sb.mu.Lock()
-	sb.ready = false
-	sb.mu.Unlock()
-	if _, err := m.DialPort(t.Context(), stored.PreviewKey, 3000); err != ErrStarting {
-		t.Fatalf("dial before the session started: %v, want ErrStarting", err)
-	}
-	sb.mu.Lock()
-	sb.ready = true
-	sb.mu.Unlock()
-	if _, err := m.DialPort(t.Context(), stored.PreviewKey, 3000); err != ErrStarting {
-		t.Fatalf("dial before the sandbox has an address: %v, want ErrStarting", err)
+	o := newRun("ada")
+	o.StartApp = true
+	run, _ := prompt(t, m, o, "hello")
+	waitFor(t, "the app's start reported", func() bool {
+		r, _ := m.Store.Load(run.ID)
+		return r.App != nil && r.App.State == "missing"
+	})
+
+	off := false
+	if got, err := m.SetPreview(run.ID, PreviewChange{StartApp: &off}); err != nil || got.StartApp {
+		t.Fatalf("after turning it off: %+v, %v", got, err)
 	}
 }

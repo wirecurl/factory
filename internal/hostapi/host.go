@@ -141,6 +141,7 @@ func (h *Host) Handler() http.Handler {
 	mux.HandleFunc("DELETE /v1/runs/{id}", h.remove)
 	mux.HandleFunc("POST /v1/runs/{id}/sandbox", h.wake)
 	mux.HandleFunc("DELETE /v1/runs/{id}/sandbox", h.sleep)
+	mux.HandleFunc("POST /v1/runs/{id}/app/stop", h.stopApp)
 	mux.HandleFunc("POST /v1/runs/{id}/inspect", h.inspect)
 	mux.HandleFunc("POST /v1/runs/{id}/git", h.git)
 	mux.HandleFunc("PUT /v1/runs/{id}/pull-request", h.pullRequest)
@@ -223,6 +224,12 @@ type TurnRequest struct {
 	// Image, for a new run, is its repository's image, which the run gets
 	// when the host has it; when not, the host loads it for later runs.
 	Image string `json:"image,omitempty"`
+	// StartApp, for a new run, starts the repository's app whenever its
+	// sandbox starts.
+	StartApp bool `json:"startApp,omitempty"`
+	// AppQuiet, for a new run, keeps it from asking what to do when the
+	// repository has no factory.yml.
+	AppQuiet bool `json:"appQuiet,omitempty"`
 }
 
 func (h *Host) turn(w http.ResponseWriter, r *http.Request) {
@@ -247,6 +254,7 @@ func (h *Host) turn(w http.ResponseWriter, r *http.Request) {
 	o.Prompt, o.Images, o.Config, o.IdleTimeout, o.Keep = req.Prompt, req.Images, req.Config, req.IdleTimeout, req.Keep
 	o.Credential, o.Env, o.Profile, o.Roles, o.Kit = req.Credential, req.Env, req.Profile, req.Roles, req.Kit
 	o.Advisor, o.SetAdvisor, o.Source, o.Repo = req.Advisor, req.AdvisorSet, req.Source, req.Repo
+	o.StartApp, o.AppQuiet = req.StartApp, req.AppQuiet
 	if o.NewID != "" && strings.HasPrefix(req.Image, images.RepoPrefix) {
 		if host.ImageExists(r.Context(), req.Image) {
 			o.Image = req.Image
@@ -336,10 +344,15 @@ type UpdateRequest struct {
 	Roles map[string]string `json:"roles"`
 	// Services, when not nil, replace the run's services.
 	Services *[]host.Service `json:"services,omitempty"`
-	// SetWakeOnVisit sets WakeOnVisit; nil hands the run back to the host
-	// setting.
+	// SetWakeOnVisit sets WakeOnVisit; nil goes back to the default, which
+	// starts the app on a visit.
 	SetWakeOnVisit bool  `json:"setWakeOnVisit,omitempty"`
 	WakeOnVisit    *bool `json:"wakeOnVisit,omitempty"`
+	// StartApp, when set, says whether the app starts with every sandbox.
+	StartApp *bool `json:"startApp,omitempty"`
+	// App, when set, records an answer to the question about a missing
+	// factory.yml.
+	App *host.AppDecision `json:"app,omitempty"`
 	// Credential, when set, switches the credential of the run's agent.
 	Credential *host.CredentialChange `json:"credential,omitempty"`
 	// Reach, when set, settles a destination the run asks for.
@@ -373,8 +386,14 @@ func (h *Host) update(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if req.Services != nil || req.SetWakeOnVisit {
-		change := host.PreviewChange{Services: req.Services, SetWake: req.SetWakeOnVisit, WakeOnVisit: req.WakeOnVisit}
+	if req.App != nil {
+		if _, err := h.Manager.DecideApp(id, *req.App); err != nil {
+			fail(w, http.StatusConflict, CodeConflict, err)
+			return
+		}
+	}
+	if req.Services != nil || req.SetWakeOnVisit || req.StartApp != nil {
+		change := host.PreviewChange{Services: req.Services, SetWake: req.SetWakeOnVisit, WakeOnVisit: req.WakeOnVisit, StartApp: req.StartApp}
 		if _, err := h.Manager.SetPreview(id, change); err != nil {
 			fail(w, http.StatusConflict, CodeConflict, err)
 			return
@@ -492,6 +511,19 @@ func (h *Host) sleep(w http.ResponseWriter, r *http.Request) {
 		reason = "stopped by request"
 	}
 	h.Manager.Stop(id, reason)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// stopApp stops the run's app; its sandbox stays awake.
+func (h *Host) stopApp(w http.ResponseWriter, r *http.Request) {
+	id, ok := runID(w, r)
+	if !ok {
+		return
+	}
+	if err := h.Manager.StopApp(id); err != nil {
+		fail(w, http.StatusConflict, CodeConflict, err)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

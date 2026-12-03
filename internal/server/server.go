@@ -139,6 +139,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/runs/{id}/turns", s.startTurn)
 	mux.HandleFunc("PATCH /api/runs/{id}", s.updateRun)
 	mux.HandleFunc("POST /api/runs/{id}/reach", s.decideReach)
+	mux.HandleFunc("POST /api/runs/{id}/app", s.decideApp)
+	mux.HandleFunc("POST /api/runs/{id}/app/stop", s.stopApp)
 	mux.HandleFunc("GET /api/runs/{id}/logs", s.runLogs)
 	mux.HandleFunc("GET /api/runs/{id}/links", s.runLinks)
 	mux.HandleFunc("GET /api/links", s.getLinks)
@@ -290,6 +292,9 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		// or its address), Base the branch to start from.
 		Repo string `json:"repo"`
 		Base string `json:"base"`
+		// App, for a new run, starts the repository's app whenever the
+		// run's sandbox starts, as its factory.yml says.
+		App bool `json:"app"`
 	}
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, (maxImages*maxImageBytes*4/3)+(1<<20))).Decode(&body)
 	var tooLarge *http.MaxBytesError
@@ -305,6 +310,9 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		body.Owner = u.Name // a signed-in person triggers the run, whatever the body says
 	}
 	req := hostapi.TurnRequest{Prompt: body.Prompt, Config: body.Config, Owner: body.Owner, Credential: body.Credential}
+	if r.PathValue("id") == "" {
+		req.StartApp = body.App
+	}
 	if body.Source != nil && body.Source.Name != "" {
 		src := *body.Source
 		if len(src.Name) > 80 || len(src.Ref) > 120 || len(src.URL) > 2000 {
@@ -332,6 +340,7 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		req.Image = s.repoImage(r.Context(), req.Repo.Name)
+		req.AppQuiet = s.Config.Get().AppQuiet[strings.ToLower(req.Repo.Name)]
 	}
 	if id == "" && s.Profiles != nil {
 		p, err := s.Profiles.Pick(body.Profile, profile.Worker)
@@ -475,6 +484,21 @@ func (s *Server) stopSandbox(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// stopApp stops the run's app: its servers end and its Compose services
+// stop, while the sandbox and the agent go on. It answers at once; the
+// run's events tell when it is done.
+func (s *Server) stopApp(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.runID(w, r)
+	if !ok {
+		return
+	}
+	if err := s.Fleet.StopApp(r.Context(), id); err != nil {
+		fail(w, status(err), err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
 }
 
 // streamEvents sends a run's event log as server-sent events and then
@@ -627,8 +651,11 @@ func (s *Server) updateRun(w http.ResponseWriter, r *http.Request) {
 		Roles map[string]string `json:"roles"`
 		// Services replaces how the run's servers are started again.
 		Services *[]host.Service `json:"services"`
-		// WakeOnVisit is true, false, or "default" for the host setting.
+		// WakeOnVisit says whether a visit to the preview starts the app:
+		// true, false, or "default", which does.
 		WakeOnVisit json.RawMessage `json:"wakeOnVisit"`
+		// StartApp says whether the app starts with every sandbox.
+		StartApp *bool `json:"startApp"`
 		// Credential switches the credential the run's agent uses.
 		Credential *string `json:"credential"`
 	}
@@ -646,7 +673,7 @@ func (s *Server) updateRun(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "keep: "+err.Error())
 		return
 	}
-	up := hostapi.UpdateRequest{SetIdle: setIdle, IdleTimeout: idle, Keep: keep}
+	up := hostapi.UpdateRequest{SetIdle: setIdle, IdleTimeout: idle, Keep: keep, StartApp: body.StartApp}
 	if body.Services != nil {
 		services, err := host.ValidateServices(*body.Services)
 		if err != nil {

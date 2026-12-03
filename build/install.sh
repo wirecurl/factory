@@ -20,6 +20,8 @@
 #   FACTORY_GVISOR   "no" to skip gVisor, "yes" to install it also on an
 #                    existing server (restarts Docker, so its sandboxes stop)
 #   FACTORY_SANDBOX_DOCKER  "no" to give sandboxes no Docker of their own
+#   FACTORY_ZRAM     "no" to set up no compressed swap in memory on a
+#                    machine without swap
 set -eu
 
 REPO=${FACTORY_REPO:-wirecurl/factory}
@@ -108,6 +110,24 @@ if [ "${FACTORY_SANDBOX_DOCKER:-yes}" = yes ] && command -v runsc >/dev/null &&
 		systemctl reload docker
 	else
 		say "note: nftables (nft) is missing, so sandboxes get no Docker of their own"
+	fi
+fi
+
+# Compressed swap in memory (zram), when the machine has no swap: a
+# sandbox that briefly needs more than it has is slowed down rather than
+# ended by the kernel. Memory of programs under development compresses
+# well, so it costs a little CPU and no disk.
+if [ "${FACTORY_ZRAM:-yes}" = yes ] && [ -z "$(swapon --noheadings 2>/dev/null)" ] && command -v apt-get >/dev/null; then
+	say "Setting up compressed swap in memory (zram)"
+	if apt-get install -y -q zram-tools >/dev/null 2>&1; then
+		printf 'ALGO=zstd\nPERCENT=50\nPRIORITY=100\n' >/etc/default/zramswap
+		# With swap in memory, the kernel should move idle pages there early.
+		printf 'vm.swappiness=100\n' >/etc/sysctl.d/90-factory-zram.conf
+		sysctl -q -p /etc/sysctl.d/90-factory-zram.conf || true
+		systemctl enable -q zramswap 2>/dev/null || true
+		systemctl restart zramswap || say "note: zram did not start; sandboxes that run out of memory are ended"
+	else
+		say "note: zram-tools could not be installed; sandboxes that run out of memory are ended"
 	fi
 fi
 

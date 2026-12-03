@@ -64,6 +64,10 @@ export type Item =
   // what people decided about each: "run", "always" or "no". Requests that
   // follow each other while one is open are one item.
   | { kind: "reach"; key: string; time: string; targets: ReachTarget[] }
+  // The app was to start, but the repository has no factory.yml and the
+  // run knows no server: what to do, and what people decided ("setup" with
+  // the run that sets it up, "here" or "never").
+  | { kind: "app"; key: string; time: string; repo?: string; decision?: string; by?: string; run?: string }
   // The end of a turn: how long it took and what it used.
   | {
       kind: "turn"
@@ -225,7 +229,21 @@ function step(prev: RunView, e: FactoryEvent): RunView {
           asideWaiting(t) ? { ...t, turns: t.turns.map((x) => (x.answer === undefined && x.failed === undefined ? { ...x, failed: "The sandbox went to sleep before it answered." } : x)) } : t,
         )
       }
-      notice(d.reason ? `Went to sleep: ${d.reason}` : "Went to sleep", "info", "sleep")
+      // A sandbox nobody stopped crashed: that is no routine sleep, and the
+      // reason says what happened, such as running out of memory.
+      if (d.cause) notice(d.reason ?? "The sandbox ended unexpectedly.", d.cause === "memory" ? "error" : "warn")
+      else notice(d.reason ? `Went to sleep: ${d.reason}` : "Went to sleep", "info", "sleep")
+      break
+    case "sandbox.memory":
+      if (d.level === "high") notice(d.message ?? "The sandbox uses most of its memory.", "warn")
+      break
+    case "app.stopped": {
+      const what = [...(d.stopped ?? []), ...(d.compose ? ["the Compose services"] : [])]
+      notice(what.length ? `Stopped the app: ${what.join(", ")}` : "Stopped the app; nothing was running", "info", "server")
+      break
+    }
+    case "app.held":
+      notice(d.message ?? "The app was not started with the sandbox, because the last one ran out of memory.", "info")
       break
     case "session.started":
       v.agent = d.agent
@@ -425,6 +443,49 @@ function step(prev: RunView, e: FactoryEvent): RunView {
     case "compose.failed": {
       const last = String(d.output ?? "").trim().split("\n").slice(-1)[0]
       notice(`The Compose services of ${d.file} did not start${last ? `: ${last}` : ""}`, "warn", "server")
+      break
+    }
+    case "app.started":
+      if (!d.alreadyRunning) {
+        notice(d.file ? `Set up and started the app as ${d.file} says${d.seconds ? `, the setup in ${d.seconds} s` : ""}` : "Started the servers the run knows", "info", "server")
+      }
+      break
+    case "app.failed": {
+      const last = String(d.output ?? "").trim().split("\n").slice(-1)[0]
+      const what = d.stage === "file" ? `${d.file} cannot be read` : d.stage === "setup" ? `the setup ended with exit code ${d.code}` : `${d.command} could not start`
+      notice(`The app did not start: ${what}${last && d.stage !== "file" ? `: ${last}` : last ? ` (${last})` : ""}`, "warn", "server")
+      break
+    }
+    case "app.exited": {
+      const last = String(d.output ?? "").trim().split("\n").slice(-1)[0]
+      notice(`${d.command} ended${d.code ? ` with exit code ${d.code}` : ""}${last ? `: ${last}` : ""}`, d.code ? "warn" : "info", "server")
+      break
+    }
+    case "app.missing": {
+      if (d.quiet) {
+        notice("The app was to start, but the repository has no factory.yml and the run knows no server", "info", "server")
+        break
+      }
+      // While one question is open, another start asks nothing new.
+      if (v.items.some((it) => it.kind === "app" && !it.decision)) break
+      push({ kind: "app", key, time: e.time, repo: d.repo })
+      break
+    }
+    case "app.decided": {
+      let i = -1
+      for (let j = v.items.length - 1; j >= 0; j--) {
+        if (v.items[j].kind === "app") {
+          i = j
+          break
+        }
+      }
+      if (i >= 0) {
+        const it = v.items[i] as Extract<Item, { kind: "app" }>
+        const items = v.items.slice()
+        // "ask" takes back "never": the question is open again.
+        items[i] = d.decision === "ask" ? { ...it, decision: undefined, by: undefined, run: undefined } : { ...it, decision: d.decision, by: d.by, run: d.run }
+        v.items = items
+      }
       break
     }
     case "reach.asked": {

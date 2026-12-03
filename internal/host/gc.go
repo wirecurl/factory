@@ -52,7 +52,8 @@ func (o GCOptions) mine(labels map[string]string) bool {
 //     or left over although their run is not in a turn.
 //  2. Runs: mark runs whose sandbox vanished mid-turn as interrupted.
 //  3. Runs: expire those whose retention ended, removing their volumes.
-//  4. Volumes: remove those without a run record.
+//  4. Volumes: remove those without a run record, and the package caches
+//     of repositories no run on the host works in any more.
 //  5. Disk pressure: expire idle runs early, oldest first.
 //  6. Images of repositories no run uses, with RepoImages.
 func GC(ctx context.Context, s Store, o GCOptions) ([]Action, error) {
@@ -158,7 +159,25 @@ func GC(ctx context.Context, s Store, o GCOptions) ([]Action, error) {
 	if err != nil {
 		return actions, err
 	}
+	// Repositories that runs on this host still work in keep their cache.
+	cached := map[string]bool{}
+	for _, r := range runs {
+		if r.Repo != nil && r.State != StateExpired {
+			cached[strings.ToLower(r.Repo.Name)] = true
+		}
+	}
 	for _, v := range volumes {
+		if repo := v.Labels[LabelCache]; repo != "" {
+			if !o.mine(v.Labels) || cached[repo] || now.Sub(v.CreatedAt) < o.Grace {
+				continue
+			}
+			name := v.Name
+			act(Action{Kind: "volume", Name: name, Do: "remove", Reason: "no run of " + repo + " is left"}, func() error {
+				_, err := docker(ctx, "volume", "rm", "-f", name)
+				return err
+			})
+			continue
+		}
 		if !o.mine(v.Labels) || byID[v.Labels[LabelRun]] != nil || now.Sub(v.CreatedAt) < o.Grace {
 			continue
 		}

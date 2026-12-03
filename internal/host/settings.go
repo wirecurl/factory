@@ -82,10 +82,6 @@ type Settings struct {
 	MaxTurnRuntime Duration `json:"maxTurnRuntime"`
 	// Keep is how long a run's work state stays after its last turn.
 	Keep Duration `json:"keep"`
-	// WakeOnVisit wakes a sleeping sandbox when someone opens one of its
-	// previews, and starts its services. A run can say otherwise. Anyone who
-	// has a preview's address can then wake the sandbox.
-	WakeOnVisit bool `json:"wakeOnVisit"`
 	// CompactAt: a sandbox about to sleep first has its agent compact the
 	// context when it holds at least this many tokens; 0 never. The prompt
 	// cache is still warm then, so the compaction is cheap, and the next

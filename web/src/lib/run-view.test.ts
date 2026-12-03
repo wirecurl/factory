@@ -76,6 +76,25 @@ test("sleeping, waking and servers are routine; the first start is not", () => {
   ])
 })
 
+test("a sandbox that ran out of memory is no routine sleep", () => {
+  seq = 0
+  const v = apply(emptyView, [
+    ev("sandbox.started", { resumed: true }),
+    ev("sandbox.memory", { level: "high", used: 1.9e9, limit: 2.1e9, message: "The sandbox uses 1.8 GB of its 2 GB memory." }),
+    ev("sandbox.memory", { level: "ok", used: 1e9, limit: 2.1e9 }),
+    ev("sandbox.stopped", { reason: "The sandbox ran out of memory: …", cause: "memory" }),
+    ev("sandbox.started", { resumed: true }),
+    ev("app.held", { message: "The app was not started with the sandbox." }),
+  ])
+  assert.deepEqual(v.items.map((it) => (it.kind === "notice" ? [it.routine, it.tone, it.text] : [])), [
+    ["wake", "info", "Sandbox woke up"],
+    [undefined, "warn", "The sandbox uses 1.8 GB of its 2 GB memory."],
+    [undefined, "error", "The sandbox ran out of memory: …"],
+    ["wake", "info", "Sandbox woke up"],
+    [undefined, "info", "The app was not started with the sandbox."],
+  ])
+})
+
 test("refused destinations asked one after another are one request", () => {
   seq = 0
   const v = apply(emptyView, [

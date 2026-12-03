@@ -149,6 +149,16 @@ func fakeRunner() {
 			emit(event.AsideAnswered, event.AsideAnswer{ID: c.Aside.ID, Thread: c.Aside.Thread, Text: "preface: " + c.Preface + "\ntext: " + c.Text})
 		case "service":
 			emit(event.ServiceStarted, event.Service{Port: c.Port, Command: c.Text, Dir: c.Cwd})
+		case "app":
+			// Like a repository without factory.yml: the known servers.
+			if len(c.Services) == 0 {
+				emit(event.AppMissing, event.App{})
+				break
+			}
+			for _, svc := range c.Services {
+				emit(event.ServiceStarted, svc)
+			}
+			emit(event.AppStarted, event.App{})
 		case "compose":
 			emit(event.ComposeStarted, event.Compose{File: "compose.yaml"})
 		case "close":

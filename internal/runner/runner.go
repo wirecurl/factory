@@ -114,6 +114,11 @@ func Run(ctx context.Context, in io.Reader, out, errw io.Writer) error {
 		}
 		incoming = prepend(early, incoming)
 	}
+	// Package caches shared by the repository's runs, when the host mounts
+	// them; set before anything starts that installs packages.
+	if dir := os.Getenv("FACTORY_CACHE"); dir != "" && !useCache(dir) {
+		fmt.Fprintln(errw, "runner: the package cache at", dir, "cannot be written; going without")
+	}
 	// A run with a repository works in a clone of it, made before the
 	// snapshot so the diff shows only what the run changes. Without the
 	// clone there is nothing to work on.
@@ -167,8 +172,9 @@ func Run(ctx context.Context, in io.Reader, out, errw io.Writer) error {
 	agents := &pidSet{}
 	agents.add(client.Pid())
 	s := &session{ctx: ctx, em: em, client: client, requests: map[string]*request{}, agents: agents,
-		services: &serviceSet{ctx: ctx, em: em, cwd: start.Cwd, logDir: serviceLogs, after: composed, envs: envs},
-		compose:  comp}
+		services: &serviceSet{ctx: ctx, em: em, cwd: start.Cwd, logDir: serviceLogs, after: composed, envs: envs,
+			stop: &stopper{proc: procFS{root: "/proc"}, agents: agents, self: os.Getpid()}, compose: comp},
+		compose: comp}
 	s.adv = &advisor{ctx: ctx, em: em, errw: errw, cwd: start.Cwd, agents: agents}
 	defer s.adv.close()
 	s.asides = &asides{ctx: ctx, em: em, errw: errw, cwd: start.Cwd, agent: start.Agent, agents: agents}
@@ -369,6 +375,10 @@ func (s *session) serve(cmds <-chan event.Command) error {
 				go s.asides.ask(c)
 			case "service":
 				s.services.start(c)
+			case "app":
+				s.services.app(c)
+			case "app-stop":
+				s.services.stopApp()
 			case "session":
 				// The host hands the worker's context over: the run goes on
 				// in a fresh session of the same agent. Without one the

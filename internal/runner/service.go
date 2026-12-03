@@ -31,6 +31,24 @@ type serviceSet struct {
 
 	mu      sync.Mutex
 	running map[int]bool // ports whose service this runner started and that still runs
+	// appBusy is set while the app is being set up and started, appRunning
+	// counts its start commands that still run.
+	appBusy    bool
+	appRunning int
+	// groups are the process groups the runner started for the app, with
+	// their commands; halted are those ended by stopping the app, whose end
+	// is no news. setupCancel stops a setup in progress, and setupHalted
+	// says it was.
+	groups      map[int]string
+	halted      map[int]bool
+	setupCancel context.CancelFunc
+	setupHalted bool
+	// stop finds servers started outside the runner, compose holds the
+	// repository's Compose services, and ports, when set, replaces reading
+	// the listening ports; all may be nil.
+	stop    *stopper
+	compose *composer
+	ports   func() []int
 }
 
 // outputTail is how much of a service's output its exit event carries.
@@ -104,6 +122,8 @@ func (s *serviceSet) startNow(c event.Command) {
 	s.mu.Lock()
 	s.running[svc.Port] = true
 	s.mu.Unlock()
+	pgid := cmd.Process.Pid
+	s.track(pgid, svc.Command)
 	s.em.emit(event.ServiceStarted, svc)
 
 	go func() {
@@ -112,8 +132,8 @@ func (s *serviceSet) startNow(c event.Command) {
 		s.mu.Lock()
 		delete(s.running, svc.Port)
 		s.mu.Unlock()
-		if s.ctx.Err() != nil {
-			return // the sandbox is going to sleep; that ends every server
+		if s.untrack(pgid) || s.ctx.Err() != nil {
+			return // the app was stopped, or the sandbox is going to sleep
 		}
 		var exit *exec.ExitError
 		switch {

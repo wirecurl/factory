@@ -200,6 +200,83 @@ func TestPreviewWhileTheSandboxSleepsOrWakes(t *testing.T) {
 	}
 }
 
+func TestAVisitorStartsTheAppWithAButton(t *testing.T) {
+	started := 0
+	p := &Preview{Domain: "preview.example",
+		Dial: func(ctx context.Context, key string, port int) (net.Conn, error) {
+			switch port {
+			case 5000:
+				return nil, fmt.Errorf("%w (%w)", host.ErrAsleep, host.ErrCanStart)
+			case 5001:
+				return nil, fmt.Errorf("%w: The sandbox ran out of memory: it needed more than its limit of 2 GB.", host.ErrCrashed)
+			default:
+				return nil, fmt.Errorf("%w (%w)", &host.PortError{Msg: "nothing listens"}, host.ErrCanStart)
+			}
+		},
+		Start: func(ctx context.Context, key string, port int) error {
+			started++
+			if port == 5001 {
+				return fmt.Errorf("%w: The sandbox ran out of memory.", host.ErrCrashed)
+			}
+			return host.ErrWaking
+		},
+		WakeLink: func(key string, port int) string { return "https://factory.example/wake" }}
+	ts := httptest.NewServer(p)
+	t.Cleanup(ts.Close)
+	at := func(port int) string { return fmt.Sprintf("%d-%s.preview.example", port, testKey) }
+
+	res := get(t, ts, at(5000), "/shop?x=1", nil)
+	body, _ := io.ReadAll(res.Body)
+	if res.StatusCode != 503 || !strings.Contains(string(body), `action="/.factory/start"`) || !strings.Contains(string(body), `value="/shop?x=1"`) {
+		t.Fatalf("asleep: %d %s", res.StatusCode, body)
+	}
+	if started != 0 {
+		t.Fatal("opening the page started the app")
+	}
+
+	post := func(port int, back string) *http.Response {
+		req, _ := http.NewRequest("POST", ts.URL+"/.factory/start", strings.NewReader("back="+back))
+		req.Host = at(port)
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		res, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { res.Body.Close() })
+		return res
+	}
+	res = post(5000, "%2Fshop%3Fx%3D1")
+	if res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/shop?x=1" || started != 1 {
+		t.Fatalf("start: %d to %q, started %d", res.StatusCode, res.Header.Get("Location"), started)
+	}
+	// It leads back only to a path of the preview itself.
+	if res = post(5000, "%2F%2Fevil.example"); res.Header.Get("Location") != "/" {
+		t.Fatalf("start with a foreign address went to %q", res.Header.Get("Location"))
+	}
+	if code := get(t, ts, at(5000), "/.factory/start", nil).StatusCode; code != http.StatusMethodNotAllowed {
+		t.Fatalf("GET of the start address = %d", code)
+	}
+
+	// Nothing listening: the button, and the page keeps trying.
+	res = get(t, ts, at(5002), "/", nil)
+	body, _ = io.ReadAll(res.Body)
+	if !strings.Contains(string(body), "Start the app") || !strings.Contains(string(body), "refresh") {
+		t.Fatalf("nothing listening: %s", body)
+	}
+
+	// After a crash, no button: the reason and the way into Factory.
+	res = get(t, ts, at(5001), "/", nil)
+	body, _ = io.ReadAll(res.Body)
+	if strings.Contains(string(body), "<form") || !strings.Contains(string(body), "ran out of memory") || !strings.Contains(string(body), "https://factory.example/wake") {
+		t.Fatalf("crashed: %s", body)
+	}
+	res = post(5001, "%2F")
+	body, _ = io.ReadAll(res.Body)
+	if res.StatusCode != 503 || !strings.Contains(string(body), "ran out of memory") {
+		t.Fatalf("start after a crash: %d %s", res.StatusCode, body)
+	}
+}
+
 func TestAsleepPageWithoutAWakeLink(t *testing.T) {
 	ts, _ := previewTo(t, http.NotFoundHandler())
 	res := get(t, ts, "5000-"+testKey+".preview.example:8081", "/", nil)

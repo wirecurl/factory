@@ -27,6 +27,10 @@ type Preview struct {
 	// can change while the server runs.
 	DomainFunc func() string
 	Dial       func(ctx context.Context, key string, port int) (net.Conn, error)
+	// Start, when set, starts the run's app for a visitor who asked for it
+	// with the button on the page a sleeping preview shows, waking its
+	// sandbox; it returns what Dial would.
+	Start func(ctx context.Context, key string, port int) error
 	// WakeLink, when set, is the address in Factory's interface where a
 	// signed-in person wakes a sleeping run and starts its services; "" when
 	// there is none.
@@ -78,9 +82,18 @@ func (p *Preview) target(hostport string) (port int, key string, ok bool) {
 	return port, m[2], true
 }
 
+// startPath is where the button on a preview's page asks to start the app.
+// Apps cannot use it.
+const startPath = "/.factory/start"
+
 func (p *Preview) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if _, _, ok := p.target(r.Host); !ok {
-		previewPage(w, http.StatusNotFound, "Unknown address", "This address does not belong to any run.", false, "")
+	port, key, ok := p.target(r.Host)
+	if !ok {
+		previewPage(w, http.StatusNotFound, "Unknown address", "This address does not belong to any run.", pageOpts{})
+		return
+	}
+	if r.URL.Path == startPath && p.Start != nil {
+		p.start(w, r, key, port)
 		return
 	}
 	p.once.Do(p.build)
@@ -150,39 +163,104 @@ func (p *Preview) build() {
 		},
 		// The error handler gets the outgoing request, addressed to localhost.
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			port := strings.TrimPrefix(r.Host, "localhost:")
-			var pe *host.PortError
-			switch {
-			case errors.Is(err, context.Canceled):
+			if errors.Is(err, context.Canceled) {
 				return
-			case errors.Is(err, host.ErrNoPreview):
-				previewPage(w, http.StatusNotFound, "Unknown address", "No run is published at this address.", false, "")
-			case errors.Is(err, host.ErrWaking):
-				previewPage(w, http.StatusServiceUnavailable, "Waking the sandbox",
-					"The sandbox was asleep. It is starting again with its server, which takes a few seconds. This page reloads by itself.", true, "")
-			case errors.Is(err, host.ErrStarting):
-				previewPage(w, http.StatusServiceUnavailable, "The sandbox is starting",
-					"It takes a few seconds until its server answers. This page reloads by itself.", true, "")
-			case errors.Is(err, host.ErrWakeFailed):
-				previewPage(w, http.StatusBadGateway, "The sandbox could not be woken",
-					strings.TrimPrefix(err.Error(), host.ErrWakeFailed.Error()+": ")+". Try again in a minute.", false, "")
-			case errors.Is(err, host.ErrAsleep):
-				link := ""
-				if key, n, ok := upstreamTarget(r.URL.Host); ok && p.WakeLink != nil {
-					link = p.WakeLink(key, n)
-				}
-				text := "Its processes ended when it went to sleep. Whoever works on the run can wake it in Factory."
-				if link != "" {
-					text = "Its processes ended when it went to sleep. If you work on the run in Factory, you can wake it and start its server again."
-				}
-				previewPage(w, http.StatusServiceUnavailable, "The sandbox is asleep", text, false, link)
-			case errors.As(err, &pe):
-				previewPage(w, http.StatusBadGateway, "Nothing is listening on port "+port,
-					"The server in the sandbox is not running (yet). This page tries again every few seconds.", true, "")
-			default:
-				previewPage(w, http.StatusBadGateway, "The preview is not available", err.Error(), true, "")
 			}
+			key, port, _ := upstreamTarget(r.URL.Host)
+			p.explain(w, err, key, port, r.URL.RequestURI())
 		},
+	}
+}
+
+// start answers the button that asks to start a run's app: it starts it
+// and sends the visitor back to the page they were on, which shows the
+// app or how far it got.
+func (p *Preview) start(w http.ResponseWriter, r *http.Request, key string, port int) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		http.Error(w, "use the button on the preview's page", http.StatusMethodNotAllowed)
+		return
+	}
+	back := r.PostFormValue("back")
+	if !strings.HasPrefix(back, "/") || strings.HasPrefix(back, "//") || strings.HasPrefix(back, "/\\") || strings.HasPrefix(back, startPath) {
+		back = "/"
+	}
+	err := p.Start(r.Context(), key, port)
+	if err == nil || errors.Is(err, host.ErrWaking) || errors.Is(err, host.ErrAppStarting) {
+		w.Header().Set("Cache-Control", "no-store")
+		http.Redirect(w, r, back, http.StatusSeeOther)
+		return
+	}
+	p.explain(w, err, key, port, back)
+}
+
+// explain answers for a preview that cannot be shown, with what err says;
+// back is the page the visitor asked for, where the button to start the
+// app leads back to.
+func (p *Preview) explain(w http.ResponseWriter, err error, key string, port int, back string) {
+	ps := strconv.Itoa(port)
+	var start string
+	if errors.Is(err, host.ErrCanStart) {
+		start = back
+	}
+	detail := func(sentinel error) string {
+		s := strings.TrimPrefix(err.Error(), sentinel.Error()+": ")
+		return strings.TrimSuffix(s, " ("+host.ErrCanStart.Error()+")")
+	}
+	wakeLink := func() string {
+		if p.WakeLink != nil && key != "" {
+			return p.WakeLink(key, port)
+		}
+		return ""
+	}
+	var pe *host.PortError
+	switch {
+	case errors.Is(err, host.ErrNoPreview):
+		previewPage(w, http.StatusNotFound, "Unknown address", "No run is published at this address.", pageOpts{})
+	case errors.Is(err, host.ErrWaking):
+		previewPage(w, http.StatusServiceUnavailable, "Waking the sandbox",
+			"The sandbox was asleep. It is starting again with its app, which takes a few seconds. This page reloads by itself.", pageOpts{retry: true})
+	case errors.Is(err, host.ErrStarting):
+		previewPage(w, http.StatusServiceUnavailable, "The sandbox is starting",
+			"It takes a few seconds until its server answers. This page reloads by itself.", pageOpts{retry: true})
+	case errors.Is(err, host.ErrAppStarting):
+		previewPage(w, http.StatusServiceUnavailable, "Starting the app",
+			"Factory sets up the app and starts it, which can take a while the first time. This page reloads by itself.", pageOpts{retry: true})
+	case errors.Is(err, host.ErrAppFailed):
+		previewPage(w, http.StatusBadGateway, "The app did not start", detail(host.ErrAppFailed)+".",
+			pageOpts{start: start, startLabel: "Try again"})
+	case errors.Is(err, host.ErrWakeFailed):
+		previewPage(w, http.StatusBadGateway, "The sandbox could not be woken",
+			detail(host.ErrWakeFailed)+". Try again in a minute.", pageOpts{})
+	case errors.Is(err, host.ErrCrashed):
+		title := "The sandbox crashed"
+		if strings.Contains(err.Error(), "out of memory") {
+			title = "The sandbox ran out of memory"
+		}
+		link := wakeLink()
+		text := detail(host.ErrCrashed) + " A visit does not start it again; whoever works on the run can, in Factory."
+		previewPage(w, http.StatusServiceUnavailable, title, text, pageOpts{link: link, linkLabel: "Open the run in Factory"})
+	case errors.Is(err, host.ErrAsleep):
+		if start != "" {
+			previewPage(w, http.StatusServiceUnavailable, "The sandbox is asleep",
+				"Its processes ended when it went to sleep. Starting the app wakes it again, which takes a few seconds, longer the first time.",
+				pageOpts{start: start, startLabel: "Wake it and start the app"})
+			return
+		}
+		link := wakeLink()
+		text := "Its processes ended when it went to sleep. Whoever works on the run can wake it in Factory."
+		if link != "" {
+			text = "Its processes ended when it went to sleep. If you work on the run in Factory, you can wake it and start its server again."
+		}
+		previewPage(w, http.StatusServiceUnavailable, "The sandbox is asleep", text, pageOpts{link: link, linkLabel: "Wake and start the server"})
+	case errors.As(err, &pe):
+		text := "The server in the sandbox is not running (yet). This page tries again every few seconds."
+		if start != "" {
+			text = "The app is not running. Start it here, or wait: this page tries again every few seconds."
+		}
+		previewPage(w, http.StatusBadGateway, "Nothing is listening on port "+ps, text, pageOpts{retry: true, start: start, startLabel: "Start the app"})
+	default:
+		previewPage(w, http.StatusBadGateway, "The preview is not available", err.Error(), pageOpts{retry: true})
 	}
 }
 
@@ -227,22 +305,34 @@ func upstreamTarget(addr string) (key string, port int, ok bool) {
 	return name[:i], port, true
 }
 
-// previewPage answers for a preview that cannot be shown. retry reloads it
-// every few seconds; link, when set, adds a button to wake the run.
-func previewPage(w http.ResponseWriter, status int, title, text string, retry bool, link string) {
+// pageOpts are the extras of a preview's page: retry reloads it every few
+// seconds; link adds a button to the run in Factory; start adds a button
+// that starts the app and returns to that path.
+type pageOpts struct {
+	retry             bool
+	link, linkLabel   string
+	start, startLabel string
+}
+
+// previewPage answers for a preview that cannot be shown.
+func previewPage(w http.ResponseWriter, status int, title, text string, o pageOpts) {
 	refresh := ""
-	if retry {
+	if o.retry {
 		refresh = `<meta http-equiv="refresh" content="4">`
 	}
 	action := ""
-	if link != "" {
-		action = fmt.Sprintf(`<p><a class="button" href="%s">Wake and start the server</a></p>`, html.EscapeString(link))
+	if o.start != "" {
+		action += fmt.Sprintf(`<form method="post" action="%s"><input type="hidden" name="back" value="%s"><button class="button">%s</button></form>`,
+			startPath, html.EscapeString(o.start), html.EscapeString(o.startLabel))
+	}
+	if o.link != "" {
+		action += fmt.Sprintf(`<p><a class="button" href="%s">%s</a></p>`, html.EscapeString(o.link), html.EscapeString(o.linkLabel))
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	fmt.Fprintf(w, `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">%s<title>%s</title>
-<style>body{font:15px/1.5 system-ui,sans-serif;max-width:36rem;margin:15vh auto;padding:0 1.5rem;color:#333}h1{font-size:1.2rem}p{color:#666}a.button{display:inline-block;padding:.5rem 1.1rem;border-radius:999px;background:#222;color:#fff;text-decoration:none;font-weight:500}@media(prefers-color-scheme:dark){body{background:#111;color:#ddd}p{color:#999}a.button{background:#eee;color:#111}}</style>
+<style>body{font:15px/1.5 system-ui,sans-serif;max-width:36rem;margin:15vh auto;padding:0 1.5rem;color:#333}h1{font-size:1.2rem}p{color:#666}.button{display:inline-block;padding:.5rem 1.1rem;border:0;border-radius:999px;background:#222;color:#fff;text-decoration:none;font:inherit;font-weight:500;cursor:pointer}@media(prefers-color-scheme:dark){body{background:#111;color:#ddd}p{color:#999}.button{background:#eee;color:#111}}</style>
 </head><body><h1>%s</h1><p>%s</p>%s<p><small>Factory preview</small></p></body></html>`,
 		refresh, html.EscapeString(title), html.EscapeString(title), html.EscapeString(text), action)
 }

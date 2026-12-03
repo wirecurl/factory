@@ -27,7 +27,7 @@ export function BackToSettings({ to, label }: { to?: string; label?: string }) {
   )
 }
 
-const lifetimes: { key: Exclude<keyof Settings, "wakeOnVisit" | "compactAt" | "handOverAt">; label: string; help: string }[] = [
+const lifetimes: { key: Exclude<keyof Settings, "compactAt" | "handOverAt">; label: string; help: string }[] = [
   { key: "idleTimeout", label: "Idle timeout", help: "How long a sandbox waits for the next message before it sleeps. 0s sleeps right away, never stays awake." },
   { key: "maxLifetime", label: "Longest sandbox life", help: "A sandbox is replaced after this long, even while it works." },
   { key: "maxTurnRuntime", label: "Longest turn", help: "A turn that runs longer is stopped. Time spent waiting for an answer does not count." },
@@ -99,24 +99,6 @@ export function LifetimesPage() {
                 onKeyDown={(e) => e.key === "Enter" && changed && save()}
               />
             </Row>
-          </ListCard>
-        </section>
-      )}
-      {settings && (
-        <section className="flex flex-col gap-2.5">
-          <SectionLabel className="px-1">Previews after sleep</SectionLabel>
-          <ListCard>
-            <label className="flex min-h-(--row-h) items-center gap-3 px-4 py-2.5">
-              <RowText
-                title="Wake a sleeping sandbox when its preview is opened"
-                sub={<span className="whitespace-normal">It starts again with the servers the run remembers, at most once a minute. Anyone who has a preview's address can then wake its sandbox. A run can choose otherwise in its preview.</span>}
-              />
-              <Switch
-                checked={draft.wakeOnVisit ?? settings.wakeOnVisit}
-                onCheckedChange={(wakeOnVisit) => setDraft((d) => ({ ...d, wakeOnVisit }))}
-                aria-label="Wake a sleeping sandbox when its preview is opened"
-              />
-            </label>
           </ListCard>
         </section>
       )}

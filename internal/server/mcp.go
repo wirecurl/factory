@@ -69,6 +69,7 @@ var mcpTools = []mcpTool{
 			"source":  obj(map[string]any{"name": str("System the task comes from, e.g. a ticket tracker"), "ref": str("Its item, e.g. OP-037"), "url": str("Link to the item")}),
 			"repo":    str("GitHub repository to work in, as owner/name. The agent works on a branch of its own; open_pull_request makes a pull request from it."),
 			"base":    str("Branch to start from; the repository's default branch when left out."),
+			"app":     map[string]any{"type": "boolean", "description": "Set up and start the repository's app whenever the run's sandbox starts, as its factory.yml says, so the agent can use it, e.g. for screenshots. Left out: the app starts only when asked for."},
 		}, "prompt")},
 	{Name: "list_runs", Title: "List runs", Annotations: readOnly,
 		Description: "List recent runs with their state: running, waiting (for a person), idle (done for now), failed.",
@@ -259,6 +260,7 @@ func (s *Server) mcpTool(r *http.Request, name string, args json.RawMessage) (st
 		Body    string            `json:"body"`
 		Draft   *bool             `json:"draft"`
 		Issue   string            `json:"issue"`
+		App     bool              `json:"app"`
 	}
 	if len(args) > 0 && json.Unmarshal(args, &a) != nil {
 		return "", fmt.Errorf("the arguments are not an object")
@@ -270,7 +272,7 @@ func (s *Server) mcpTool(r *http.Request, name string, args json.RawMessage) (st
 		if u, ok := UserFrom(r.Context()); ok {
 			owner = u.Name
 		}
-		body := map[string]any{"prompt": a.Prompt, "owner": owner, "profile": a.Profile, "source": a.Source, "repo": a.Repo, "base": a.Base}
+		body := map[string]any{"prompt": a.Prompt, "owner": owner, "profile": a.Profile, "source": a.Source, "repo": a.Repo, "base": a.Base, "app": a.App}
 		if a.Advisor != nil {
 			if *a.Advisor {
 				id := ""
@@ -464,6 +466,12 @@ func (s *Server) runSummary(id string) (string, error) {
 	out := map[string]any{"id": x.ID, "title": x.Title, "state": x.State, "owner": x.Owner, "turns": x.Turns, "source": x.Source}
 	if x.Repo != nil {
 		out["repo"] = map[string]any{"name": x.Repo.Name, "base": x.Repo.Base, "branch": x.Repo.Branch, "pullRequest": x.Repo.PullRequest}
+	}
+	// The last sandbox ended without being asked to, as when it ran out of
+	// memory: the run goes on with the next message, but the caller should
+	// know why it stopped.
+	if c := x.Crash; c != nil {
+		out["crash"] = map[string]any{"cause": c.Cause, "message": c.Message, "time": c.Time}
 	}
 	f, err := os.Open(s.Store.EventsPath(id))
 	if err == nil {

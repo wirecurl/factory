@@ -72,6 +72,11 @@ type TurnOptions struct {
 	// Repo, for a new run, is the repository to clone and the branch to
 	// work on.
 	Repo *Repo
+	// StartApp, for a new run, starts the repository's app whenever its
+	// sandbox starts. AppQuiet keeps it from asking what to do when the
+	// repository has no factory.yml.
+	StartApp bool
+	AppQuiet bool
 }
 
 // Manager owns the live sandboxes of this process. A sandbox serves any
@@ -164,6 +169,8 @@ type sandbox struct {
 	// veth is the sandbox's port on the bridge while it is locked to the
 	// sandbox's own addresses; only sandboxes with Docker inside are.
 	veth string
+	// mem is what was last seen of the sandbox's memory.
+	mem memState
 }
 
 type turn struct {
@@ -280,6 +287,7 @@ func (m *Manager) acquire(ctx context.Context, o TurnOptions) (*sandbox, error) 
 			}
 			run = &Run{
 				ID: id, Owner: o.Owner, Image: o.Image, Runtime: o.Runtime, Keep: m.settings().Keep, Source: o.Source, Repo: o.Repo.clone(),
+				StartApp: o.StartApp, AppQuiet: o.AppQuiet,
 				WorkVolume: "factory-" + id + "-work", HomeVolume: "factory-" + id + "-home",
 				Created: time.Now().UTC(),
 			}
@@ -737,6 +745,18 @@ func (m *Manager) startSandbox(run *Run, o TurnOptions, created bool) (*sandbox,
 		"-v", run.HomeVolume+":/home/node",
 		"-v", self+":/factory/factory:ro",
 	)
+	// A run of a repository shares the package caches of its other runs
+	// on this host. Without the volume it still works, only slower.
+	if run.Repo != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		cache, err := m.ensureCache(ctx, run.Repo.Name, run.Image, run.Runtime)
+		cancel()
+		if err != nil {
+			fmt.Fprintf(logf, "factory: the package cache of %s: %v\n", run.Repo.Name, err)
+		} else {
+			args = append(args, "-v", cache+":"+CacheMount, "-e", "FACTORY_CACHE="+CacheMount)
+		}
+	}
 	kit, err := m.writeKit(run)
 	if err != nil {
 		events.Close()
@@ -783,11 +803,31 @@ func (m *Manager) startSandbox(run *Run, o TurnOptions, created bool) (*sandbox,
 		start.Repo = &repo.Spec{URL: repo.URL(run.Repo.Name), Base: run.Repo.Base, Branch: run.Repo.Branch}
 	}
 	sb.send(start)
+	if run.App != nil && run.App.State == "starting" {
+		// The last sandbox ended before the app was up.
+		run.App.State = "stopped"
+	}
+	// After the last sandbox ran out of memory, the app waits until it is
+	// asked for, so the run does not fall over again by itself.
+	held := run.Crash != nil && run.Crash.Cause == "memory"
+	run.Crash = nil
+	if run.StartApp {
+		if held {
+			sb.record(event.New(event.AppHeld, map[string]string{
+				"message": "The app was not started with the sandbox, because the last one ran out of memory. It starts when someone opens the preview or starts it.",
+			}))
+		} else {
+			sb.startAppLocked()
+		}
+	}
 	sb.lifeTimer = time.AfterFunc(lifetime, func() {
 		sb.kill(fmt.Sprintf("sandbox reached its maximum lifetime of %s", Duration(lifetime)))
 	})
 	sb.mu.Unlock()
 	go sb.readLoop(stdout, logf)
+	if m.spawn == nil {
+		go sb.watchMemory(run.Container)
+	}
 	if withDocker {
 		go sb.lockNetwork()
 	}
@@ -849,8 +889,14 @@ func (sb *sandbox) readLoop(stdout io.Reader, logf *os.File) {
 	}
 	sb.stopClockLocked()
 	reason := sb.stopReason
+	var crash *Crash
 	if reason == "" {
-		reason = fmt.Sprintf("sandbox ended unexpectedly (%v), see %s", waitErr, sb.m.Store.LogPath(sb.run.ID))
+		crash = sb.crashLocked(waitErr)
+		reason = crash.Message
+		if crash.Cause != "memory" {
+			reason += " See " + sb.m.Store.LogPath(sb.run.ID) + "."
+		}
+		sb.run.Crash = crash
 	}
 	for _, id := range sortedKeys(sb.open) {
 		sb.record(event.New(event.RequestResolved, event.Resolved{ID: id, Outcome: "withdrawn"}))
@@ -875,7 +921,14 @@ func (sb *sandbox) readLoop(stdout io.Reader, logf *os.File) {
 	}
 	expires := time.Now().UTC().Add(time.Duration(sb.run.Keep))
 	sb.run.ExpiresAt = &expires
-	sb.record(event.New(event.SandboxStopped, map[string]any{"reason": reason, "state": sb.run.State, "expiresAt": expires}))
+	stopped := map[string]any{"reason": reason, "state": sb.run.State, "expiresAt": expires}
+	if crash != nil {
+		stopped["cause"] = crash.Cause
+		if crash.Limit > 0 {
+			stopped["memory"] = map[string]int64{"limit": crash.Limit, "peak": crash.Peak}
+		}
+	}
+	sb.record(event.New(event.SandboxStopped, stopped))
 	_ = sb.m.Store.Save(sb.run)
 	sb.events.Close()
 	sb.closed = true
@@ -953,6 +1006,11 @@ func (sb *sandbox) handle(e event.Event) {
 			save = true
 		}
 		e.Data = sb.withURLs(e.Data)
+	case event.AppStarted, event.AppFailed, event.AppMissing, event.AppExited, event.AppStopped:
+		save = sb.noteAppLocked(e)
+		if e.Type == event.AppMissing {
+			e.Data = missingData(e.Data, sb.run)
+		}
 	case event.GitCloned:
 		var d repo.Cloned
 		_ = json.Unmarshal(e.Data, &d)

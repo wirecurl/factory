@@ -52,7 +52,7 @@ func (f *Front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.Preview.ServeHTTP(w, r)
 		return
 	}
-	previewPage(w, http.StatusNotFound, "Unknown address", "This address does not belong to anything on this server.", false, "")
+	previewPage(w, http.StatusNotFound, "Unknown address", "This address does not belong to anything on this server.", pageOpts{})
 }
 
 func toHTTPS(w http.ResponseWriter, r *http.Request) {

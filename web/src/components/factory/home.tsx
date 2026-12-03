@@ -96,14 +96,10 @@ function NewRun({ catalog, profileData }: { catalog?: Catalog; profileData?: Pro
   // defaults.
   const chosen = () => Object.fromEntries(config.options.map((o) => [o.id, o.currentValue]))
   return (
-    // The composer is shared with the run page; here it sits as one line of
-    // the page, so its task text is the size of the page's text. Its frame
-    // fades whenever anything in it is disabled, which includes the send
-    // button while the task is empty; it fades here only when it really is.
-    <section
-      aria-label="New run"
-      className="[&_textarea]:min-h-8 [&_textarea]:text-[15px] [&_textarea]:tracking-normal"
-    >
+    // The composer is shared with the run page. Its frame fades whenever
+    // anything in it is disabled, which includes the send button while the
+    // task is empty; it fades here only when it really is.
+    <section aria-label="New run">
       <Composer
         variant="home"
         autoFocus={!phone}

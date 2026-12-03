@@ -12,9 +12,11 @@ import (
 // Event types. The runner produces the agent, tool and turn events;
 // the host produces the run events and assigns Seq.
 const (
-	RunCreated      = "run.created"
-	SandboxStarted  = "sandbox.started"
-	SandboxStopped  = "sandbox.stopped"
+	RunCreated     = "run.created"
+	SandboxStarted = "sandbox.started"
+	SandboxStopped = "sandbox.stopped"
+	// The sandbox runs short of memory, or no longer does.
+	SandboxMemory   = "sandbox.memory"
 	TurnStarted     = "turn.started"
 	UserMessage     = "user.message"
 	SessionStarted  = "session.started"
@@ -41,9 +43,24 @@ const (
 	// The repository's Compose services, in a sandbox with Docker inside.
 	ComposeStarted = "compose.started"
 	ComposeFailed  = "compose.failed"
-	TurnCompleted  = "turn.completed"
-	TurnFailed     = "turn.failed"
-	Unknown        = "agent.unknown"
+	// The repository's app, as its factory.yml says: set up and started,
+	// a failure of either, a start command that ended, and a start asked
+	// for in a repository without the file nor known servers.
+	AppStarted = "app.started"
+	AppFailed  = "app.failed"
+	AppExited  = "app.exited"
+	AppMissing = "app.missing"
+	// The app did not start with the sandbox, because the last one ran
+	// out of memory.
+	AppHeld = "app.held"
+	// The app was stopped on request: its servers ended and its Compose
+	// services stopped, while the sandbox goes on.
+	AppStopped = "app.stopped"
+	// A person answered what to do about a missing factory.yml.
+	AppDecided    = "app.decided"
+	TurnCompleted = "turn.completed"
+	TurnFailed    = "turn.failed"
+	Unknown       = "agent.unknown"
 	// The advisor: a second, read-only session that reviews the work.
 	AdvisorStarted = "advisor.started"
 	AdvisorNotes   = "advisor.notes"
@@ -270,13 +287,55 @@ type Compose struct {
 	Output string `json:"output,omitempty"`
 }
 
+// Memory is a sandbox's memory in sandbox.memory: level "high" when it
+// uses most of its limit, "ok" when no longer; used and limit in bytes.
+type Memory struct {
+	Level   string `json:"level"`
+	Used    int64  `json:"used"`
+	Limit   int64  `json:"limit"`
+	Message string `json:"message,omitempty"`
+}
+
+// App is the start of a repository's app: in app.started, app.failed,
+// app.exited and app.missing.
+type App struct {
+	// File is the file that says how the app starts, "factory.yml"; empty
+	// when the run's known servers were started instead.
+	File string `json:"file,omitempty"`
+	// Setup and Start are the commands from the file.
+	Setup string   `json:"setup,omitempty"`
+	Start []string `json:"start,omitempty"`
+	// AlreadyRunning, in app.started, means the app's commands still ran,
+	// so nothing was started.
+	AlreadyRunning bool `json:"alreadyRunning,omitempty"`
+	// Seconds the setup took, in app.started.
+	Seconds int `json:"seconds,omitempty"`
+	// Stage, in app.failed, is what failed: "file" (reading factory.yml),
+	// "setup" or "start"; in app.exited Command is the start command that
+	// ended.
+	Stage   string `json:"stage,omitempty"`
+	Command string `json:"command,omitempty"`
+	// Code and Output, in app.failed and app.exited: the exit code, -1
+	// when it could not run, and the end of what it printed.
+	Code   int    `json:"code,omitempty"`
+	Output string `json:"output,omitempty"`
+	// Stopped, in app.stopped, are the commands of the servers that were
+	// ended; Compose says the Compose services were stopped too.
+	Stopped []string `json:"stopped,omitempty"`
+	Compose bool     `json:"compose,omitempty"`
+	// Quiet, in app.missing, means the repository's runs do not ask what
+	// to do about it; Repo is the run's repository.
+	Quiet bool   `json:"quiet,omitempty"`
+	Repo  string `json:"repo,omitempty"`
+}
+
 // ForwardPort is where the runner accepts the host's connections to ports
 // inside the sandbox. It is not itself listed as a port.
 const ForwardPort = 47100
 
 // Command is what the host sends to the runner on stdin, one JSON per line.
 type Command struct {
-	Type      string            `json:"type"` // start, prompt, cancel, answer, config, service, session, aside, close
+	Type      string            `json:"type"` // start, prompt, cancel, answer, config, service, app, session, aside, close
 	SessionID string            `json:"sessionId,omitempty"`
 	Cwd       string            `json:"cwd,omitempty"`
 	Agent     []string          `json:"agent,omitempty"`
@@ -297,6 +356,9 @@ type Command struct {
 	// Port, in service, is the port the server listens on; Text is its
 	// command line and Cwd its directory.
 	Port int `json:"port,omitempty"`
+	// Services, in app, are the servers the run knows, started when the
+	// repository has no factory.yml.
+	Services []Service `json:"services,omitempty"`
 	// Aside, in aside, is the question; Text is what the session reads for
 	// it, and Preface what a session new to the thread reads first.
 	Aside   *Aside `json:"aside,omitempty"`

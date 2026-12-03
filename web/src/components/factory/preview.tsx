@@ -1,21 +1,23 @@
 import { useState } from "react"
 import { toast } from "sonner"
-import { ExternalLinkIcon, PencilIcon, RotateCwIcon } from "lucide-react"
+import { ExternalLinkIcon, PencilIcon, RotateCwIcon, SquareIcon } from "lucide-react"
 import { Link } from "wouter"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
-import { usePolled } from "@/hooks/use-run"
-import { api, type Port, type Run, type Service } from "@/lib/api"
+import { useOwner } from "@/hooks/use-run"
+import { api, type AppState, type Crash, type Port, type Run, type Service } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
 import { Empty, Segmented, Tag } from "./bits"
+import { AppChoice } from "./app-request"
 import { PreviewLogs } from "./preview-logs"
 
 // Preview shows what servers in the sandbox serve, at the address anyone
-// with the link can open. It also keeps how each server is started, so the
-// preview works again after the sandbox slept.
+// with the link can open. It starts the app, as the repository's
+// factory.yml says or with the servers the run knows, and keeps how each
+// server is started, so the preview works again after the sandbox slept.
 export function Preview({ ports, awake, run, onChange }: { ports: Port[]; awake: boolean; run?: Run; onChange: () => void }) {
   const [chosen, setChosen] = useState<number>()
   const [reload, setReload] = useState(0)
@@ -27,11 +29,22 @@ export function Preview({ ports, awake, run, onChange }: { ports: Port[]; awake:
   const services = run?.services ?? []
   const expired = run?.state === "expired"
 
-  const wake = () => {
+  // wake wakes the sandbox; with app it also starts the app.
+  const wake = (app: boolean) => {
     if (!run) return
     setWaking(true)
-    api.wake(run.id, true).then(
-      () => { toast.success(services.length ? "The sandbox is awake and its servers are starting" : "The sandbox is awake"); onChange() },
+    api.wake(run.id, app).then(
+      () => { toast.success(app ? "The app is starting" : "The sandbox is awake"); onChange() },
+      (e) => toast.error(e.message),
+    ).finally(() => setWaking(false))
+  }
+  // stop ends the app's servers and stops its Compose services, to free
+  // the memory they hold; the sandbox and the agent go on.
+  const stop = () => {
+    if (!run) return
+    setWaking(true)
+    api.stopApp(run.id).then(
+      () => { toast.success("The app is stopping"); onChange() },
       (e) => toast.error(e.message),
     ).finally(() => setWaking(false))
   }
@@ -41,18 +54,19 @@ export function Preview({ ports, awake, run, onChange }: { ports: Port[]; awake:
       <div className="flex flex-col">
         <Empty title={expired ? "The work state is gone" : "The sandbox is asleep"}>
           {expired
-            ? "The run's files were removed, so its servers cannot start again."
-            : services.length
-              ? "Its servers ended when it went to sleep. Waking it starts them again with the commands below."
-              : "Its servers ended when it went to sleep. Wake it and start the server again, or ask the agent to."}
+            ? "The run's files were removed, so its app cannot start again."
+            : "Its processes ended when it went to sleep. Starting the app wakes it, then sets the app up and starts it, as the repository's factory.yml says or with the commands below."}
         </Empty>
         {run && !expired && (
           <div className="flex flex-col gap-3 px-3 pb-3">
-            <div className="flex justify-center">
-              <Button onClick={wake} disabled={waking}>{services.length ? "Wake and start servers" : "Wake"}</Button>
+            {run.crash && <CrashNote crash={run.crash} />}
+            <div className="flex justify-center gap-1.5">
+              <Button onClick={() => wake(true)} disabled={waking}>Wake and start the app</Button>
+              <Button variant="secondary" onClick={() => wake(false)} disabled={waking}>Only wake</Button>
             </div>
+            <AppStatus run={run} onStart={() => wake(true)} busy={waking} onChange={onChange} />
             {services.length > 0 && <ServiceList run={run} services={services} onChange={onChange} />}
-            <WakeOnVisit run={run} onChange={onChange} />
+            <AppOptions run={run} onChange={onChange} />
           </div>
         )}
       </div>
@@ -62,15 +76,25 @@ export function Preview({ ports, awake, run, onChange }: { ports: Port[]; awake:
     return (
       <div className="flex flex-col">
         <Empty title="Nothing is listening yet">
-          When a server in the sandbox listens on a port, it shows up here with an address of its own. Ask the agent, for
-          example: “Start the dev server.”
+          Start the app: Factory sets it up and starts it as the repository's factory.yml says, or with the commands the
+          run knows. Without either, the agent can start it. Each server that listens on a port shows up here with an
+          address of its own.
         </Empty>
-        {run && services.length > 0 && (
+        {run && (
           <div className="flex flex-col gap-3 px-3 pb-3">
-            <div className="flex justify-center">
-              <Button variant="secondary" onClick={wake} disabled={waking}>Start servers</Button>
-            </div>
-            <ServiceList run={run} services={services} onChange={onChange} />
+            {run.app?.state !== "missing" && (
+              <div className="flex justify-center gap-1.5">
+                <Button onClick={() => wake(true)} disabled={waking || run.app?.state === "starting"}>
+                  {run.app?.state === "starting" ? "Starting…" : "Start app"}
+                </Button>
+                {(run.app?.state === "starting" || run.app?.state === "started") && (
+                  <Button variant="secondary" onClick={stop} disabled={waking}>Stop app</Button>
+                )}
+              </div>
+            )}
+            <AppStatus run={run} onStart={() => wake(true)} busy={waking} onChange={onChange} />
+            {services.length > 0 && <ServiceList run={run} services={services} onChange={onChange} />}
+            <AppOptions run={run} onChange={onChange} />
           </div>
         )}
         {run && <PreviewLogs run={run.id} quiet />}
@@ -123,9 +147,17 @@ export function Preview({ ports, awake, run, onChange }: { ports: Port[]; awake:
                 <ExternalLinkIcon />
               </a>
             </Button>
+            {run && (
+              <Button variant="ghost" size="icon" aria-label="Stop the app" title="Stop the app: its servers end and its Compose services stop, the agent goes on" onClick={stop} disabled={waking}>
+                <SquareIcon />
+              </Button>
+            )}
           </div>
           {run && (
-            <div className="px-3 pb-2.5">
+            <div className="flex flex-col gap-2 px-3 pb-2.5">
+              {(run.app?.state === "failed" || run.app?.state === "exited") && (
+                <AppStatus run={run} onStart={() => wake(true)} busy={waking} onChange={onChange} />
+              )}
               <StartCommand run={run} port={current} service={service} services={services} onChange={onChange} />
             </div>
           )}
@@ -218,7 +250,7 @@ function StartCommand({ run, port, service, services, onChange }: {
         </Button>
         <Button variant="ghost" size="sm" aria-expanded={open} onClick={() => setOpen((o) => !o)}>After sleep</Button>
       </div>
-      {open && <WakeOnVisit run={run} onChange={onChange} />}
+      {open && <AppOptions run={run} onChange={onChange} />}
     </div>
   )
 }
@@ -297,29 +329,124 @@ function ServiceForm({ initial, onSave, onCancel, onRemove }: {
   )
 }
 
-// WakeOnVisit lets opening the preview wake the sleeping sandbox.
-function WakeOnVisit({ run, onChange }: { run: Run; onChange: () => void }) {
-  const { data: settings } = usePolled(api.settings, 60000)
-  const hostDefault = settings?.wakeOnVisit ?? false
-  const on = run.wakeOnVisit ?? hostDefault
-  const set = (v: boolean | "default") => api.update(run.id, { wakeOnVisit: v }).then(onChange, (e) => toast.error(e.message))
+// AppOptions say when the app starts by itself: when someone opens the
+// preview, and with every sandbox of the run.
+function AppOptions({ run, onChange }: { run: Run; onChange: () => void }) {
+  const set = (body: { wakeOnVisit?: boolean | "default"; startApp?: boolean }) =>
+    api.update(run.id, body).then(onChange, (e) => toast.error(e.message))
   return (
-    <div className="flex flex-col gap-1.5 rounded-box bg-card px-3.5 py-2.5 text-sm">
+    <div className="flex flex-col gap-2.5 rounded-box bg-card px-3.5 py-2.5 text-sm">
       <label className="flex items-center gap-3">
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="font-medium">Wake when someone opens the preview</span>
+          <span className="font-medium">Start the app when someone opens the preview</span>
           <span className="text-muted-foreground">
-            Anyone with the address wakes the sandbox and starts its servers, at most once a minute.
-            {run.wakeOnVisit === undefined ? ` Host default: ${hostDefault ? "on" : "off"}.` : ""}
+            A sleeping sandbox wakes; in an awake one the app starts when nothing listens. Anyone with the address can
+            cause that, at most once a minute.
           </span>
         </span>
-        <Switch checked={on} onCheckedChange={(v) => set(v)} aria-label="Wake when someone opens the preview" />
+        <Switch
+          checked={run.wakeOnVisit !== false}
+          onCheckedChange={(v) => set({ wakeOnVisit: v ? "default" : false })}
+          aria-label="Start the app when someone opens the preview"
+        />
       </label>
-      {run.wakeOnVisit !== undefined && (
-        <button type="button" className="self-start text-muted-foreground underline-offset-2 hover:text-foreground hover:underline" onClick={() => set("default")}>
-          Use the host default ({hostDefault ? "on" : "off"})
+      <label className="flex items-center gap-3">
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="font-medium">Start the app with every sandbox</span>
+          <span className="text-muted-foreground">
+            For runs that need the app themselves, such as for screenshots: it starts beside the agent whenever the
+            sandbox starts.
+          </span>
+        </span>
+        <Switch checked={!!run.startApp} onCheckedChange={(v) => set({ startApp: v })} aria-label="Start the app with every sandbox" />
+      </label>
+    </div>
+  )
+}
+
+// fixPrompt hands a failed start of the app to the agent.
+function fixPrompt(app: AppState) {
+  const out = (app.output ?? "").trim()
+  return `The app did not start: ${appTrouble(app)}.${out ? `\n\nWhat it printed last:\n\n\`\`\`\n${out}\n\`\`\`` : ""}
+
+Find the cause and fix it, in the project or in factory.yml. Then run the setup and the start commands as factory.yml says and check that the app answers.`
+}
+
+// appTrouble says what went wrong with the app's last start.
+function appTrouble(app: AppState) {
+  if (app.state === "exited") return `${app.command} ended with exit code ${app.code ?? 0}`
+  switch (app.stage) {
+    case "file":
+      return "factory.yml cannot be read"
+    case "setup":
+      return `the setup (${app.setup}) ended with exit code ${app.code ?? 0}`
+    default:
+      return `${app.command} could not start`
+  }
+}
+
+// CrashNote tells why the last sandbox ended when nobody stopped it.
+// Visitors of the preview cannot wake the run until someone here does.
+function CrashNote({ crash }: { crash: Crash }) {
+  const memory = crash.cause === "memory"
+  return (
+    <div className="flex flex-col gap-1 rounded-box bg-card px-3.5 py-3 text-sm">
+      <span className="font-medium">{memory ? "The last sandbox ran out of memory" : "The last sandbox crashed"}</span>
+      <span className="text-muted-foreground">
+        {crash.message}{" "}
+        {memory
+          ? "Started the same way, it will likely end the same way: start only what you need, or only wake it and let the agent work without the app."
+          : ""}{" "}
+        Until a sandbox starts again, visitors of the preview cannot wake it.
+      </span>
+    </div>
+  )
+}
+
+// AppStatus tells how the last start of the app went, and offers what
+// helps from there: starting again, or handing it to the agent.
+function AppStatus({ run, onStart, busy, onChange }: { run: Run; onStart: () => void; busy: boolean; onChange: () => void }) {
+  const [owner] = useOwner()
+  const [asking, setAsking] = useState(false)
+  const app = run.app
+  if (!app || app.state === "started" || app.state === "stopped") return null
+  const ask = (text: string) => {
+    setAsking(true)
+    api.send(run.id, text, owner).then(
+      () => toast.success("Asked the agent"),
+      (e) => toast.error(e.message),
+    ).finally(() => setAsking(false))
+  }
+  if (app.state === "starting") {
+    return (
+      <div className="rounded-box bg-card px-3.5 py-2.5 text-sm text-muted-foreground">
+        {app.file
+          ? "Factory sets up the app and starts it as factory.yml says. The first setup can take a while; the logs below show how far it is."
+          : "Factory starts the servers the run knows."}
+      </div>
+    )
+  }
+  if (app.state === "missing") {
+    return (
+      <div className="flex flex-col gap-1.5">
+        <AppChoice run={run.id} repo={run.repo?.name} onDone={onChange} />
+        <button type="button" className="self-start px-1 text-muted-foreground text-sm underline-offset-2 hover:text-foreground hover:underline" onClick={onStart} disabled={busy}>
+          Try again, after a factory.yml was added
         </button>
+      </div>
+    )
+  }
+  return (
+    <div className="flex flex-col gap-2 rounded-box bg-card px-3.5 py-3 text-sm">
+      <span className="font-medium">The app did not start</span>
+      <span className="text-muted-foreground">{appTrouble(app)[0].toUpperCase() + appTrouble(app).slice(1)}.</span>
+      {app.output?.trim() && (
+        <pre className="mono max-h-48 overflow-auto rounded-md bg-muted px-3 py-2 text-xs whitespace-pre-wrap">{app.output.trim()}</pre>
       )}
+      <div className="flex flex-wrap gap-1.5">
+        <Button size="sm" onClick={() => ask(fixPrompt(app))} disabled={asking}>Ask the agent to fix it</Button>
+        <Button size="sm" variant="secondary" onClick={onStart} disabled={busy}>Start again</Button>
+      </div>
     </div>
   )
 }

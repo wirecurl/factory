@@ -54,7 +54,8 @@ Every port something listens on inside the sandbox appears here by itself, usual
 
 **Logs**, beside the ports, shows what the sandbox's servers print, the end of it, updated every two seconds while you read:
 
-- **Ports:** the server on a port, when its output goes to a file. That is so for the servers Factory starts after sleep, and for those the agent starts in the background with their output in a file, as its instructions ask. A server whose output went to the agent's command is not there.
+- **Ports:** the server on a port, when its output goes to a file. That is so for the servers Factory starts, and for those the agent starts in the background with their output in a file, as its instructions ask. A server whose output went to the agent's command is not there.
+- **App setup** and **App start 1, 2, …:** what the setup and the start commands of the repository's `factory.yml` printed.
 - **Compose services:** each service, such as `postgres` or `redis`, also those that show no port, and **Compose start**, how the sandbox started them.
 
 Logs live in the sandbox, so they can be read while it is awake.
@@ -66,11 +67,47 @@ Servers end when the sandbox goes to sleep. So that a preview works again withou
 - **Detected:** when a port starts listening, the runner finds the process behind it and the command that started it, for example `npm run dev` in `/work/app`. The preview shows it under the address. The runner also keeps what the command had in its environment beyond the sandbox's, such as a `PATH` the agent extended to tools it installed, and starts it with that again.
 - **Set by hand:** **Edit** or **Set command** changes it, for example to `PORT=3000 npm start`, or adds one when nothing could be detected. A command you set is never replaced by detection. **Forget** removes it.
 
-**Wake and start servers** wakes the sandbox and runs these commands in the background, in the agent's environment, without the agent and without using your subscription. A command that serves several ports starts once. What the server prints goes into the conversation if it ends.
+**Stop** (the square beside the address) ends the app's servers, also those the agent started itself, and stops its Compose services, keeping their data; the sandbox and the agent go on. Use it to free the memory the app holds when nobody looks at it. Starting the app again brings the Compose services back first. The preview in Factory never starts the app by itself, only its buttons do.
 
-**Wake when someone opens the preview** goes one step further: opening the preview of a sleeping sandbox wakes it and starts its servers. Visitors see a page that reloads by itself until the server answers. Anyone with the address can do that, so it is off by default and happens at most once a minute per run. The default for all runs is in **Settings → Lifetime defaults**; each run can choose otherwise.
+**Start app** runs these commands in the background, in the agent's environment, without the agent and without using your subscription; for a sleeping sandbox it is **Wake and start the app**. A command that serves several ports starts once. What the server prints goes into the conversation if it ends. When the repository has a [`factory.yml`](#the-app-factoryyml), Factory starts the app as it says instead.
 
-Without it, the preview of a sleeping sandbox says so. When the interface has its own HTTPS domain, the page has a button **Wake and start the server**, which works for people signed in to Factory.
+Visitors of the preview can start the app too: when the sandbox sleeps, or nothing listens on the port in an awake one, the preview shows a button that wakes the sandbox and starts the app, then a page that reloads by itself until the app answers. Opening the address alone starts nothing, so link previews and tabs left open do not. Anyone with the address can press it, at most once a minute per run, and not after the run's last sandbox crashed; **Start the app when someone opens the preview** turns it off for a run. See [Previews](../operate/previews.md#when-the-sandbox-sleeps).
+
+When a sandbox runs out of memory, the kernel ends it and the run says so in its conversation. The next sandbox, with your next message, does not start the app by itself then; start it when you need it.
+
+When it is off, the preview of a sleeping sandbox says so. When the interface has its own HTTPS domain, the page has a button **Wake and start the server**, which works for people signed in to Factory.
+
+### The app: factory.yml
+
+A run often needs the app itself, for example to take screenshots for a ticket, and every run starts from a fresh clone and an empty database. How the app is set up and started therefore lives in the repository, versioned with the code, in a `factory.yml` in its root:
+
+```yaml
+app:
+  setup: mise run setup     # before every start; safe to run again, asks nothing
+  start:                    # each runs in the background; Factory finds their ports
+    - mise run dev:api
+    - mise run dev:web
+```
+
+- `setup` runs in the work directory once the Compose services are up: installing dependencies, migrating the database, creating a test user when it is missing. It must not wait for input, and it runs before every start, so it must be safe to run again. A block (`setup: |`) holds several lines.
+- `start` is one command or a list. Each runs in the background in a session of its own; the ports they listen on appear in the preview by themselves. A failed setup stops the start.
+- Point the commands at the project's own entry points, such as a mise task, a Makefile target, an npm or composer script or `bin/setup`, so they serve developers too and change with the code. Factory knows nothing about frameworks; it only runs these commands.
+
+The app starts when someone presses **Start app** or opens the preview, or, for a run started with `"app": true` through the API or MCP, with every sandbox, beside the agent's work. **Start the app with every sandbox** in the preview turns that on or off for a run. The agent learns from its instructions where the logs are and that it should not start the app a second time.
+
+When the setup or a start command fails, the preview shows what it printed, with **Ask the agent to fix it**.
+
+When the app is to start but the repository has no `factory.yml` and the run knows no server, the run asks in the conversation, as it does about destinations off the allowlist:
+
+- **Set it up in its own run** (recommended): a new run of the repository, on the same base branch, finds out how the app is set up and started, whatever the stack. It adds entry points in the tool the project uses, writes the `factory.yml`, checks both from a fresh start with a screenshot, notes how to sign in in `AGENTS.md`, and asks you with a form when it needs a decision, such as the test user's password. When a turn of it ends with commits, Factory opens the pull request. Once that is merged, every run starts the app by itself.
+- **Start it in this run only:** the agent of this run sets the app up and starts it, without a `factory.yml`.
+- **Don't ask for this repository:** runs of the repository no longer ask, until someone chooses **Ask again**.
+
+The same choice shows in the preview.
+
+### Package caches
+
+The runs of a repository on a host share a volume of package caches, mounted at `/cache`, so setting the app up from a fresh clone does not download every dependency again. Factory points uv, pip, Poetry, npm, pnpm, Yarn, Bun, Composer, Bundler, Go, Deno and mise there, unless the image sets their cache otherwise. Runs of the same repository see what others put there; runs of other repositories do not. The volume goes once no run of the repository is left on the host.
 
 ### Compose services
 

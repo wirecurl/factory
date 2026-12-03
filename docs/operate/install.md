@@ -11,7 +11,7 @@
 | Ports in | `7443` from hosts; `80` for previews if you want them public | none |
 | Ports out | the model providers and whatever sandboxes may reach | the server's port `7443` |
 
-A server is a host of its own unless started with `--local-host=false`. Two CPUs and 4 GB of memory carry a few sandboxes at once; each sandbox gets 2 CPUs and 2 GB by default.
+A server is a host of its own unless started with `--local-host=false`. Two CPUs and 4 GB of memory carry a few sandboxes at once; each sandbox gets 2 CPUs and 2 GB by default (`--memory` and `--cpus` of `factory serve` and `factory host`). Everything in a sandbox counts towards its memory: the agent, the app with its dev servers, the Compose services and, under gVisor, its file cache. A sandbox that needs more is ended by the kernel; the run says so ("The sandbox ran out of memory"). On a machine without swap the installer sets up compressed swap in memory (zram), so that a sandbox that briefly needs more is slowed down instead.
 
 Factory runs as root, because it manages Docker, network and firewall.
 
@@ -188,6 +188,6 @@ On a host where Docker knows the runtime `runsc-docker`, new runs get a Docker e
 - Images, containers and their data live on a third volume of the run, `factory-<run>-docker`, which goes with the run's other volumes.
 - Images are pulled through the egress gateway, so the registries must be on the allowlist: for Docker Hub `registry-1.docker.io` and `auth.docker.io` plus the hosts it sends the layers from, `production.cloudfront.docker.com`, `production.cloudflare.docker.com` and `docker-images-prod.6aa30f8b08e16409b46e0173d6de2f56.r2.cloudflarestorage.com`; for GitHub's registry `ghcr.io`. The package mirrors Dockerfiles install from, `dl-cdn.alpinelinux.org`, `deb.debian.org` and `security.debian.org`, are allowed too. So are `mise-versions.jdx.dev` and `nodejs.org`, from which the sandbox's `mise` installs the language versions a repository pins. New servers allow them; a server whose allowlist was saved before needs them added in Settings, Network.
 - When a sandbox is refused a destination off the allowlist, such as `quay.io` or `mcr.microsoft.com`, the run asks in its conversation whether it may reach it: for this run alone, always (only admins may, as it puts the destination on the server's allowlist), or not. A run asks for each destination once, for at most ten at a time. Once allowed, the sandbox starts its Compose services again if they did not start. Allow only what you know: a run that read something untrusted could try to send data out.
-- The services count towards the sandbox's memory limit.
+- The services and the sandbox's Docker count towards the sandbox's memory limit.
 
 To register the runtime by hand: `runsc install --runtime=runsc-docker -- --net-raw && systemctl reload docker`. Runs that exist keep the runtime they started with.

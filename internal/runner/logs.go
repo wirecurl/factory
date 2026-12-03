@@ -17,8 +17,9 @@ import (
 // People read what the sandbox's servers print through the host, which
 // asks the runner on its forward listener with "<key> logs <source>". A
 // source is "list", for what there is to read, "port:<n>" for the server
-// on a port, "compose:<service>" for a Compose service, or "compose" for
-// how the runner started the Compose services.
+// on a port, "compose:<service>" for a Compose service, "compose" for how
+// the runner started the Compose services, "app:setup" for the app's setup
+// and "app:<n>" for its n-th start command.
 
 // LogSource is something whose output can be read.
 type LogSource struct {
@@ -69,11 +70,29 @@ func (b *logBook) sources(ctx context.Context) []LogSource {
 		}
 	}
 	slices.SortStableFunc(out, func(a, c LogSource) int { return strings.Compare(a.ID, c.ID) })
+	out = append(out, b.appSources()...)
 	for _, c := range b.composeContainers(ctx) {
 		out = append(out, LogSource{ID: "compose:" + c.service, Label: c.service, Ended: c.state != "running"})
 	}
 	if _, err := os.Stat(filepath.Join(b.serviceDir, "compose.log")); err == nil {
 		out = append(out, LogSource{ID: "compose", Label: "Compose start"})
+	}
+	return out
+}
+
+// appSources are the logs of the app's setup and start commands.
+func (b *logBook) appSources() []LogSource {
+	var out []LogSource
+	path := filepath.Join(b.serviceDir, "app-setup.log")
+	if _, err := os.Stat(path); err == nil {
+		out = append(out, LogSource{ID: "app:setup", Label: "App setup", Ended: !b.writing(path)})
+	}
+	for n := 1; ; n++ {
+		path := filepath.Join(b.serviceDir, "app-"+strconv.Itoa(n)+".log")
+		if _, err := os.Stat(path); err != nil {
+			break
+		}
+		out = append(out, LogSource{ID: "app:" + strconv.Itoa(n), Label: "App start " + strconv.Itoa(n), Ended: !b.writing(path)})
 	}
 	return out
 }
@@ -90,6 +109,15 @@ func (b *logBook) read(ctx context.Context, source string) ([]byte, bool) {
 			return []byte(tail(path, logTail)), true
 		}
 		path := filepath.Join(b.serviceDir, strconv.Itoa(port)+".log")
+		if _, err := os.Stat(path); err != nil {
+			return nil, false
+		}
+		return []byte(tail(path, logTail)), true
+	case "app":
+		if n, err := strconv.Atoi(arg); arg != "setup" && (err != nil || n < 1) {
+			return nil, false
+		}
+		path := filepath.Join(b.serviceDir, "app-"+arg+".log")
 		if _, err := os.Stat(path); err != nil {
 			return nil, false
 		}

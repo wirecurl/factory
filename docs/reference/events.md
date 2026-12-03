@@ -14,7 +14,8 @@ Every run has an event log: one JSON object per event, in order, never changed a
 |---|---|---|
 | `run.created` | The run was made. | `owner`, `image` |
 | `sandbox.started` | A sandbox started for the run. | `container`, `runtime`, `resumed`, `kit` (what the profile gave the agent: `instructions`, `rules`, `skills`, `helpers`) |
-| `sandbox.stopped` | The sandbox ended. | `reason`, the run's `state` afterwards, `expiresAt` |
+| `sandbox.stopped` | The sandbox ended. | `reason`, the run's `state` afterwards, `expiresAt`; when nobody stopped it, `cause`: `memory` (it ran out of memory, with `memory`: `limit` and `peak` in bytes), `killed` (killed from outside) or `exited` (it ended by itself) |
+| `sandbox.memory` | The sandbox uses most of its memory limit (`level` `high`), or no longer does (`ok`). When it needs more than the limit, the kernel ends it. | `level`, `used`, `limit` (bytes), `message` |
 | `session.started` | The agent's session is ready. | `sessionId`, `resumed`, `fresh` (a new session after a handover, in the same sandbox), `steering` (whether messages can join a turn), `agent` (`name`, `version`) |
 | `session.info` | The agent named the session. | `title` |
 | `session.config` | The agent's options and their current values. | `options` |
@@ -24,6 +25,13 @@ Every run has an event log: one JSON object per event, in order, never changed a
 | `credential.changed` | The run's credential was switched. | `credential` and `from` (names), `by`; `restart`: `now` or `after the turn` when it needs a new sandbox |
 | `service.started` | A woken sandbox started a server the run remembers. | `port`, `command`, `dir`; `alreadyRunning` when something listened there already |
 | `service.exited` | Such a server ended, or could not start. | `port`, `command`, `dir`, `code` (`-1`: did not start), `output` (the end of what it printed) |
+| `app.started` | The app was set up and started as `factory.yml` says, or, without one, the servers the run knows were started. | `file`, `setup`, `start`, `seconds` (the setup); `alreadyRunning` when it still ran |
+| `app.failed` | Reading `factory.yml`, the setup or a start command failed; nothing more starts. | `stage` (`file`, `setup`, `start`), `command`, `code`, `output` |
+| `app.exited` | A start command of `factory.yml` ended. | `command`, `code`, `output` |
+| `app.stopped` | The app was stopped on request: its servers ended, also those the agent started, and its Compose services were stopped (not removed). The sandbox and the agent go on. | `stopped` (the commands of the servers ended), `compose` |
+| `app.held` | The run starts its app with every sandbox, but this one did not: the last ran out of memory. It starts when someone opens the preview or starts it. | `message` |
+| `app.missing` | The app was to start, but the repository has no `factory.yml` and the run knows no server. The run asks what to do. | `repo`; `quiet` when the repository's runs do not ask |
+| `app.decided` | Someone answered that question. | `decision` (`setup`, `here`, `never`, `ask`), `by`, `run` (the run that sets the app up) |
 
 ## Repository
 

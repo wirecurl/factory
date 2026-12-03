@@ -80,9 +80,23 @@ type Run struct {
 	// Services are how to start the servers whose ports the run publishes,
 	// so a woken sandbox can serve its preview again.
 	Services []Service `json:"services,omitempty"`
-	// WakeOnVisit overrides the host setting for this run when set: opening
-	// a preview of the sleeping sandbox wakes it and starts its services.
+	// WakeOnVisit, when false, keeps a visit to the run's preview from
+	// starting its app: from waking the sleeping sandbox, or from starting
+	// the app in the awake one when nothing listens. Unset means it does.
 	WakeOnVisit *bool `json:"wakeOnVisit,omitempty"`
+	// StartApp starts the repository's app whenever the run's sandbox
+	// starts, as when a ticket system starts runs that need it.
+	StartApp bool `json:"startApp,omitempty"`
+	// App is how the last start of the app went.
+	App *AppState `json:"app,omitempty"`
+	// AppQuiet: the run does not ask what to do when the repository has
+	// no factory.yml, as people said for the repository.
+	AppQuiet bool `json:"appQuiet,omitempty"`
+	// Crash, when set, is how the run's last sandbox ended without being
+	// asked to: until a person starts a new one, a preview visit does not
+	// wake it, and the next one does not start the app by itself after it
+	// ran out of memory.
+	Crash *Crash `json:"crash,omitempty"`
 	// Reach is what the run's sandbox tried to reach off the server's
 	// allowlist, and what people decided about it.
 	Reach          *Reach     `json:"reach,omitempty"`
@@ -126,6 +140,20 @@ type Repo struct {
 	Author *Author `json:"author,omitempty"`
 	// PullRequest is the one opened from the run's branch.
 	PullRequest *PullRequest `json:"pullRequest,omitempty"`
+}
+
+// Crash is how a sandbox ended that nobody stopped.
+type Crash struct {
+	// Cause is "memory" when it ran out of memory, "killed" when something
+	// else killed it, or "exited" when it ended by itself.
+	Cause string `json:"cause"`
+	// Message says so in a sentence for people.
+	Message string `json:"message"`
+	// Limit and Peak, for a sandbox that ran out of memory, are its limit
+	// and the most it was seen to use, in bytes.
+	Limit int64     `json:"limit,omitempty"`
+	Peak  int64     `json:"peak,omitempty"`
+	Time  time.Time `json:"time"`
 }
 
 // Author is a name and address for commits.
@@ -186,6 +214,11 @@ func (r *Run) copy() Run {
 	}
 	if r.Reach != nil {
 		c.Reach = r.Reach.clone()
+	}
+	if r.App != nil {
+		a := *r.App
+		a.Start = slices.Clone(r.App.Start)
+		c.App = &a
 	}
 	if r.Advisor != nil {
 		a := *r.Advisor

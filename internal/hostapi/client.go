@@ -152,6 +152,11 @@ func (c *Client) Sleep(ctx context.Context, id, reason string) error {
 	return c.do(ctx, "DELETE", runPath(id, "/sandbox?reason="+url.QueryEscape(reason)), nil, nil)
 }
 
+// StopApp stops the run's app in its live sandbox.
+func (c *Client) StopApp(ctx context.Context, id string) error {
+	return c.do(ctx, "POST", runPath(id, "/app/stop"), nil, nil)
+}
+
 func (c *Client) Inspect(ctx context.Context, id string, args ...string) ([]byte, error) {
 	var out []byte
 	return out, c.do(ctx, "POST", runPath(id, "/inspect"), args, &out)

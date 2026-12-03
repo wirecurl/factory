@@ -40,6 +40,9 @@ type Config struct {
 	// Setups are what repositories' images add to the sandbox image, by
 	// repository (owner/name, in lower case).
 	Setups map[string]images.Setup `json:"setups,omitempty"`
+	// AppQuiet are the repositories (owner/name, in lower case) whose runs
+	// do not ask what to do when the repository has no factory.yml.
+	AppQuiet map[string]bool `json:"appQuiet,omitempty"`
 }
 
 // UpdatesConfig is how the server follows Factory's releases.

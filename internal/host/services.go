@@ -7,6 +7,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 
 	"factory/internal/event"
 )
@@ -100,8 +101,26 @@ func (sb *sandbox) noteServicesLocked(data json.RawMessage) bool {
 	return changed
 }
 
-// StartServices starts the run's services in its live sandbox. A command
-// that serves several ports is started once.
+// AppState is how the last start of a run's app went.
+type AppState struct {
+	// State is starting, started, failed (setup or start), exited (a start
+	// command ended), missing (no factory.yml and no known servers), or
+	// stopped (the sandbox ended while it started).
+	State string `json:"state"`
+	// File is "factory.yml" when the app started from it.
+	File  string   `json:"file,omitempty"`
+	Setup string   `json:"setup,omitempty"`
+	Start []string `json:"start,omitempty"`
+	// Stage, Command, Code and Output tell what failed or ended.
+	Stage   string    `json:"stage,omitempty"`
+	Command string    `json:"command,omitempty"`
+	Code    int       `json:"code,omitempty"`
+	Output  string    `json:"output,omitempty"`
+	Time    time.Time `json:"time"`
+}
+
+// StartServices starts the run's app in its live sandbox: as the
+// repository's factory.yml says, or else the servers the run knows.
 func (m *Manager) StartServices(runID string) error {
 	sb := m.liveSandbox(runID)
 	if sb == nil {
@@ -112,6 +131,31 @@ func (m *Manager) StartServices(runID string) error {
 	if sb.stopping {
 		return ErrAsleep
 	}
+	sb.startAppLocked()
+	return m.Store.Save(sb.run)
+}
+
+// StopApp stops the run's app in its live sandbox: its servers end, also
+// those the agent started, and its Compose services stop, while the
+// sandbox and the agent go on. A sleeping run has nothing running.
+func (m *Manager) StopApp(runID string) error {
+	sb := m.liveSandbox(runID)
+	if sb == nil {
+		return nil
+	}
+	sb.mu.Lock()
+	defer sb.mu.Unlock()
+	if sb.stopping {
+		return nil
+	}
+	sb.send(event.Command{Type: "app-stop"})
+	return nil
+}
+
+// startAppLocked asks the runner to start the app. Of servers that share
+// a command, only the first is passed on, so the command starts once.
+func (sb *sandbox) startAppLocked() {
+	var known []event.Service
 	started := map[[2]string]bool{}
 	for _, s := range sb.run.Services {
 		key := [2]string{s.Command, s.Dir}
@@ -119,18 +163,54 @@ func (m *Manager) StartServices(runID string) error {
 			continue
 		}
 		started[key] = true
-		sb.send(event.Command{Type: "service", Port: s.Port, Text: s.Command, Cwd: s.Dir})
+		known = append(known, event.Service{Port: s.Port, Command: s.Command, Dir: s.Dir})
 	}
-	return nil
+	prev := sb.run.App
+	next := &AppState{State: "starting", Time: time.Now().UTC()}
+	if prev != nil {
+		next.File, next.Setup, next.Start = prev.File, prev.Setup, slices.Clone(prev.Start)
+	}
+	sb.run.App = next
+	sb.send(event.Command{Type: "app", Services: known})
 }
 
-// PreviewChange changes how a run's previews come back after sleep. Nil
-// fields stay as they are; SetWake with a nil WakeOnVisit hands the run back
-// to the host setting.
+// noteAppLocked keeps what the runner said about the app's start.
+func (sb *sandbox) noteAppLocked(e event.Event) bool {
+	var d event.App
+	if json.Unmarshal(e.Data, &d) != nil {
+		return false
+	}
+	st := &AppState{File: d.File, Setup: d.Setup, Start: d.Start, Stage: d.Stage, Command: d.Command, Code: d.Code, Output: d.Output, Time: e.Time}
+	switch e.Type {
+	case event.AppStarted:
+		st.State = "started"
+	case event.AppFailed:
+		st.State = "failed"
+	case event.AppMissing:
+		st.State = "missing"
+	case event.AppExited:
+		st.State = "exited"
+		if prev := sb.run.App; prev != nil {
+			st.Setup, st.Start = prev.Setup, prev.Start
+		}
+	case event.AppStopped:
+		st.State = "stopped"
+		if prev := sb.run.App; prev != nil {
+			st.File, st.Setup, st.Start = prev.File, prev.Setup, prev.Start
+		}
+	}
+	sb.run.App = st
+	return true
+}
+
+// PreviewChange changes how a run's app and previews come back. Nil fields
+// stay as they are; SetWake with a nil WakeOnVisit goes back to the
+// default, which starts the app on a visit.
 type PreviewChange struct {
 	Services    *[]Service
 	SetWake     bool
 	WakeOnVisit *bool
+	StartApp    *bool
 }
 
 // SetPreview applies a change to the run's services and wake-on-visit.
@@ -148,6 +228,9 @@ func (m *Manager) SetPreview(runID string, c PreviewChange) (Run, error) {
 		}
 		if c.SetWake {
 			r.WakeOnVisit = c.WakeOnVisit
+		}
+		if c.StartApp != nil {
+			r.StartApp = *c.StartApp
 		}
 	}
 	if sb := m.liveSandbox(runID); sb != nil {
@@ -167,15 +250,12 @@ func (m *Manager) SetPreview(runID string, c PreviewChange) (Run, error) {
 	return run.copy(), m.Store.Save(run)
 }
 
-// WakesOnVisit tells whether opening a preview of the run while it sleeps
-// should wake it: the run's own choice or the host setting, and only when
-// there is something to start.
-func WakesOnVisit(r *Run, set Settings) bool {
-	if r == nil || r.State == StateExpired || len(r.Services) == 0 {
+// StartsOnVisit tells whether opening a preview of the run should start its
+// app, waking the sandbox when it sleeps: unless the run says no, and only
+// when there is something to start.
+func StartsOnVisit(r *Run) bool {
+	if r == nil || r.State == StateExpired || (r.WakeOnVisit != nil && !*r.WakeOnVisit) {
 		return false
 	}
-	if r.WakeOnVisit != nil {
-		return *r.WakeOnVisit
-	}
-	return set.WakeOnVisit
+	return len(r.Services) > 0 || r.StartApp || (r.App != nil && r.App.File != "")
 }

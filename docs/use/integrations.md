@@ -13,7 +13,7 @@ claude mcp add --transport http factory https://factory.example.com/mcp \
 
 | Tool | Does |
 |---|---|
-| `start_run` | Starts an agent on a task. Optional: `profile`, `advisor` (true or false), `source` (name, ref, url of the ticket it comes from), `repo` (a GitHub repository, `owner/name`) and `base` (the branch to start from). Returns the run id at once. |
+| `start_run` | Starts an agent on a task. Optional: `profile`, `advisor` (true or false), `source` (name, ref, url of the ticket it comes from), `repo` (a GitHub repository, `owner/name`), `base` (the branch to start from) and `app` (set up and start the repository's app with every sandbox, as its [`factory.yml`](workspace.md#the-app-factoryyml) says, for runs that need it, e.g. for screenshots). Returns the run id at once. |
 | `wait_for_run` | Waits until the run is done, waits for an answer, or failed, at most `timeout` seconds (up to 300). |
 | `get_run` | State, the agent's last message, open requests, the advisor's last notes, the failure if any. |
 | `answer_request` | Answers a permission (`option`) or a question (`answers`, or `decline`). |

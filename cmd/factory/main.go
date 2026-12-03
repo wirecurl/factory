@@ -490,7 +490,7 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 	// previews, and the public ports, all from the settings.
 	cm := &certs.Manager{Dir: filepath.Join(central.Dir, "certs"), Logf: log.Printf}
 	defer cm.Close()
-	preview := &server.Preview{DomainFunc: func() string { return cfg.Get().PreviewDomain }, Dial: fl.DialPort,
+	preview := &server.Preview{DomainFunc: func() string { return cfg.Get().PreviewDomain }, Dial: fl.DialPort, Start: fl.StartPreview,
 		WakeLink: func(key string, port int) string { return wakeLink(cfg.Get(), key, port) },
 		Framer:   func() string { return framer(cfg.Get()) }}
 	web := &server.Web{Ctx: ctx, Config: cfg, Vault: vlt, Certs: cm, PlainPreviews: *previewAddr != ""}
@@ -577,7 +577,12 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 		}
 		return out
 	}
-	fl.OnEvent = hks.Event
+	fl.OnEvent = func(e event.Event) {
+		hks.Event(e)
+		if s := srvRef.Load(); s != nil {
+			s.OnRunEvent(e)
+		}
+	}
 	// The server looks for new releases a few times a day, or for new
 	// development builds every few minutes; admins update from the
 	// interface, or let it update by itself. Only under systemd does it

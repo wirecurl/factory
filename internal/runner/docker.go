@@ -328,6 +328,8 @@ type composer struct {
 	dir, file, logDir   string
 	mu                  sync.Mutex
 	started, inProgress bool
+	// halted: stopping the app stopped the services.
+	halted bool
 }
 
 func (c *composer) start() {

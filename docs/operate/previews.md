@@ -27,14 +27,18 @@ Using a preview keeps the sandbox awake.
 
 ## When the sandbox sleeps
 
-The runner remembers how the server on each port was started: it finds the process that owns the listening socket and walks up to the command that was typed (below the agent's tool shell, or the topmost process for a server started in the background). People can change or add commands in the preview. Waking a run with its services runs them again with `sh -c` in their directory, in a session of their own; the agent is not involved.
+The runner remembers how the server on each port was started: it finds the process that owns the listening socket and walks up to the command that was typed (below the agent's tool shell, or the topmost process for a server started in the background). People can change or add commands in the preview. Starting the app runs the repository's [`factory.yml`](../use/workspace.md#the-app-factoryyml) when it has one, and otherwise these commands, with `sh -c` in their directory, in a session of their own; the agent is not involved.
 
-A request to the preview of a sleeping run then gets one of these answers:
+A visitor starts the app with a button. Opening the address only offers it, so that link previews in chats and mail, crawlers and tabs left open start nothing. A request to the preview of a sleeping run, or to a port nothing listens on in an awake one, gets one of these answers:
 
 | Situation | Answer |
 |---|---|
-| Wake on visit is on for the run (its own choice or **Settings → Lifetime defaults**) and it has services | The server wakes the run and starts its services; the visitor sees "Waking the sandbox", which reloads until the server answers. |
-| A wake for a visit failed in the last minute | Why, for example a missing credential. |
-| Otherwise | "The sandbox is asleep". With the interface on its own HTTPS domain, a button leads there: a signed-in person wakes the run and returns to the preview. |
+| The run has something to start (a `factory.yml` it started from, servers it remembers, or it starts the app with every sandbox), and it did not turn this off | A button: "Wake it and start the app", or "Start the app" when the sandbox is awake. It wakes the run if it sleeps and starts the app; the visitor sees "Waking the sandbox" or "Starting the app", which reload until the app answers, and then the page they asked for. |
+| The run's last sandbox crashed, for example because it ran out of memory | Why, and no button: waking it again would most likely end the same way. With the interface on its own HTTPS domain, a button leads into Factory, where a person decides. |
+| A start for a visit failed in the last minute, or one was asked for less than a minute ago | Why, for example a missing credential. |
+| The app's last start failed | What failed, with the last lines it printed, and a button to try again. |
+| Otherwise, for a sleeping run | "The sandbox is asleep". With the interface on its own HTTPS domain, a button leads there: a signed-in person wakes the run and returns to the preview. |
 
-Wake on visit lets anyone with a preview's address start a sandbox on your host and the servers in it. Factory wakes a run at most once a minute for visits, and the woken sandbox falls asleep again after the idle timeout. It does not start the agent's work: no prompt is sent and no subscription is used. Turn it on for runs whose previews you hand out, not as the default on a server whose previews are widely shared.
+This lets anyone with a preview's address start a sandbox on your host and the app in it. The address holds a random key of 80 bits, so it cannot be guessed; it has to be passed on. Factory starts at most once a minute per run, never after the run's last sandbox crashed, and the woken sandbox falls asleep again after the idle timeout. It does not start the agent's work: no prompt is sent and no subscription is used. A run whose previews are widely shared can turn it off in its preview.
+
+The button posts to `/.factory/start` on the preview's address, which apps cannot use.

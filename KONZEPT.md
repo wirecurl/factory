@@ -195,10 +195,11 @@ Tool-Shell des Agenten, oder den obersten Prozess bei einem im Hintergrund gesta
 Befehl ändern oder ergänzen; ihr Eintrag wird nie von der Erkennung überschrieben. „Wecken und Server starten“
 führt die Befehle in der geweckten Sandbox aus, ohne Agent und ohne Abo-Verbrauch.
 
-Optional weckt das Öffnen der Vorschau einen schlafenden Lauf (Host-Einstellung, pro Lauf überschreibbar,
-standardmäßig aus). Weil jeder mit der Adresse das auslösen kann, höchstens einmal pro Minute und Lauf; Besucher
-sehen eine Seite, die sich neu lädt, bis der Server antwortet. Ohne diese Einstellung führt die Seite „schläft“
-angemeldete Menschen über die Domain der Oberfläche zum Wecken.
+Das Öffnen der Vorschau weckt einen schlafenden Lauf und startet seine Server; ist die Sandbox wach und lauscht auf
+dem Port nichts, startet es die Server (seit 2026-12-02 standardmäßig, vorher eine Host-Einstellung, standardmäßig
+aus). Ein Lauf kann das abschalten. Weil jeder mit der Adresse das auslösen kann, höchstens einmal pro Minute und
+Lauf; Besucher sehen eine Seite, die sich neu lädt, bis der Server antwortet. Ist es abgeschaltet, führt die Seite
+„schläft“ angemeldete Menschen über die Domain der Oberfläche zum Wecken.
 
 Vor dem Löschen eines Arbeitsstands sichert der Host, was davon nicht auf GitHub ist (nicht gepushte Commits und
 nicht committete Änderungen), im Verzeichnis des Laufs und vermerkt es im Event-Log. Gelingt das nicht, bleibt der
@@ -217,6 +218,81 @@ Images und Daten liegen auf einem dritten Volume des Laufs und überstehen den S
 gelten nur gegenüber dem Kernel von gVisor; damit eine Sandbox mit Raw-Sockets nicht im Namen einer anderen senden
 kann, bindet der Host ihren Port an der Bridge per nftables an ihre eigene MAC- und IPv4-Adresse. Pulls gehen über
 den Egress; Ziele außerhalb der Allowlist erfragt der Lauf im Gespräch.
+
+**Die App eines Repos: `factory.yml`** (steht seit 2026-12-02). Ein Lauf braucht die App oft selbst, etwa
+für Screenshots zu einem Todo, und jeder Lauf beginnt mit einem frischen Klon und einer leeren Datenbank. Wie die App
+eingerichtet und gestartet wird, steht deshalb im Repo, versioniert mit dem Code, in einer `factory.yml` im
+Wurzelverzeichnis:
+
+```yaml
+app:
+  setup: mise run setup     # vor jedem Start; darf mehrfach laufen und fragt nichts
+  start:                    # laufen im Hintergrund; die Ports erkennt Factory
+    - mise run dev:api
+    - mise run dev:web
+```
+
+Die Befehle verweisen am besten auf die Einstiegspunkte, die das Projekt ohnehin hat (mise-Task, Makefile-Target,
+npm-Script, `bin/setup`), damit sie auch Entwicklern helfen und mit dem Code gepflegt werden; ändert sich etwa das
+Anlegen eines Test-Users, ändert es derselbe Commit. Factory selbst weiß nichts über Frameworks: Es führt nach den
+Compose-Diensten `setup` aus und startet dann jeden `start`-Befehl, jeweils mit Log; die Ports findet die bekannte
+Erkennung. So funktioniert es für jede Art von Projekt, das Verstehen des Projekts bleibt beim Agenten.
+
+- **Wann die App startet:** nicht von selbst. Über „App starten“ in der Vorschau, beim Aufruf einer Vorschau-Adresse
+  (schläft der Lauf, wird er geweckt; ist er wach und auf dem Port lauscht nichts, startet die App), oder bei jedem
+  Start der Sandbox, wenn der Lauf so gestartet wurde (`app: true`, etwa von einem Ticketsystem für Todo-Läufe). Den
+  Start über die Adresse kann ein Lauf abschalten; höchstens einmal pro Minute.
+- **Ohne `factory.yml`** startet Factory die Befehle, die der Lauf pro Port kennt (vom Agenten gestartet, oder von
+  einem Menschen eingetragen); kennt er keine, meldet der Lauf das, und der Agent kann die App einrichten.
+- **Der Agent** erfährt in seinen Anweisungen, dass es die Datei gibt, wo die Logs liegen, und dass er die App nicht
+  ein zweites Mal startet. Scheitert `setup`, liest er das Log und repariert es im selben Branch.
+- **Fehlt die Datei** und kennt der Lauf keine Server, fragt er im Gespräch (wie bei Netzzielen außerhalb der
+  Allowlist): „In einem eigenen Lauf einrichten“ (empfohlen), „Nur in diesem Lauf starten“, „Für dieses Repo nicht mehr
+  fragen“ (rückgängig zu machen; der Server merkt es sich pro Repo). Einrichten startet einen eigenen Lauf auf
+  demselben Basis-Branch mit festem Auftrag: das Projekt untersuchen, Einstiegspunkte im Werkzeug des Projekts
+  anlegen, ein Setup schreiben, das mehrfach laufen kann und nichts fragt (Abhängigkeiten, Migrationen, Test-User,
+  Seed-Daten), bei Entscheidungen per Formular nachfragen, von frischem Zustand aus prüfen (mit Screenshot), den Login
+  in `AGENTS.md` notieren. Endet ein Zug dieses Laufs mit Commits, öffnet Factory den PR selbst.
+- **Paket-Caches pro Repo und Host:** Die Läufe eines Repos teilen sich ein Volume `factory-cache-<repo>` unter
+  `/cache`; der Runner leitet uv, pip, Poetry, npm, pnpm, Yarn, Bun, Composer, Bundler, Go, Deno und mise dorthin, wenn
+  Image oder Host nichts anderes setzen. Läufe desselben Repos sehen, was andere dort ablegen, fremde Repos nicht; das
+  Volume geht, wenn auf dem Host kein Lauf des Repos mehr übrig ist.
+
+### 4.3 Speicher und viele Läufe (Konzept, 2026-12-03)
+
+Anlass: Ein Lauf mit Postgres, Mailpit, Web-Devserver und Backend brauchte mehr als die 2 GB seiner Sandbox, der
+Kernel beendete sie (Exit 137). Ein offener Vorschau-Tab weckte sie danach jede Minute wieder, und die Oberfläche
+zeigte das als gewöhnliches Schlafen. Unter gVisor zählt alles in der Sandbox in einem Block gegen das Limit: Agent,
+App, Compose-Dienste, Dateicache, tmpfs.
+
+Grundsatz: **Viele Läufe heißt Durchsatz, nicht Gleichzeitigkeit.** Ein schlafender Lauf kostet keinen Speicher,
+ein arbeitender ohne App wenig, ein Lauf mit App viel. Factory verteilt den Speicher, statt Sandboxen sterben zu
+lassen, und sagt überall (Oberfläche, Events, API, MCP), was passiert und warum.
+
+1. **Ehrliche Meldungen (steht, 2026-12-03).** Der Host liest den Speicher jeder Sandbox aus ihrer cgroup.
+   `sandbox.memory` warnt ab 90 % des Limits, ein Ende ohne Auftrag hat eine Ursache (`memory`, `killed`,
+   `exited`) in `sandbox.stopped` und am Lauf (`crash`). Die Oberfläche zeigt das als Fehler, nicht als Schlafen.
+2. **Vorschau startet nur auf Knopfdruck (steht, 2026-12-03).** Das Öffnen der Adresse bietet den Start an; Link-
+   Vorschauen, Crawler und offene Tabs starten nichts. Nach einem Absturz weckt ein Besuch gar nicht mehr, und nach
+   Speichermangel startet die nächste Sandbox die App nicht von selbst.
+3. **zram (steht, 2026-12-03):** Der Installer richtet komprimierten Swap im Speicher ein, wenn die Maschine keinen
+   Swap hat. Eine kurze Spitze macht die Sandbox langsam statt tot.
+4. **App nach Bedarf.** Start und Stopp per Knopf (Stopp steht seit 2026-12-03: beendet die Server der App, auch
+   die vom Agenten gestarteten, und hält die Compose-Dienste an; Sandbox und Agent laufen weiter). Die Vorschau in
+   Factory startet nie von selbst, die externe Adresse nur auf Knopfdruck. Offen: ein Befehl, mit dem der Agent die
+   App anfordert, und automatisches Stoppen, wenn sie eine Weile niemand nutzt.
+5. **Eine Warteschlange über alle Hosts, auf der Zentrale.** Hosts melden ihr Speicherbudget (RAM minus Reserve)
+   und den gemessenen Verbrauch jeder Sandbox; die Zentrale entscheidet, was wo läuft und was wartet, damit alle
+   Maschinen ausgelastet sind. Neue Läufe gehen auf den Host mit dem meisten freien Platz (und warmen Caches des
+   Repos), neue Sandboxen zählen mit einem je Repo gelernten Schätzwert. Reicht es nirgends: erst untätige
+   Sandboxen schlafen legen, dann ungenutzte Apps stoppen, dann den Zug einreihen („wartet auf Platz, Position 3“).
+   Reihenfolge: Antworten an Läufe, auf die jemand wartet, vor neuen Läufen, vor Vorschau-Besuchern; Besucher
+   verdrängen nie arbeitende Läufe. Fehler der API bekommen dafür einen `code` (etwa `queued`, `host_full`) und
+   `retryAfter`, ohne die bisherige Form zu brechen.
+6. **Umzug als Werkzeug der Warteschlange.** Bestehende Läufe hängen an ihrem Host, weil ihre Volumes dort liegen.
+   Ist der voll und ein anderer frei, zieht die Zentrale einen schlafenden Lauf um (Volumes über die
+   Host-Verbindung kopieren), statt ihn warten zu lassen; ebenso, wenn ein Host geräumt wird. Das gilt auch für
+   Läufe, die es heute schon gibt.
 
 ## 5. Agent-Anbindung
 
@@ -542,6 +618,9 @@ Arbeitsstand, Zugangsdaten, Events, Vorschau und MCP-Anbindung in einem Stück.
     Lauf und Zugang, Advisor mit frischer Sitzung und Briefing, Komprimieren vor dem Schlafen und von Hand, Übergabe
     des Workers an eine frische Sitzung (seit 2026-12-02). Offen: Richtlinie pro Rolle, Budget für den Start einer
     Sitzung.
+11. **Speicher und viele Läufe** (Abschnitt 4.3): Meldungen, Start der Vorschau per Knopf, Stopp der App und zram
+    stehen seit 2026-12-03. Offen: Anforderung der App durch den Agenten, automatisches Stoppen, die Warteschlange
+    über alle Hosts mit Umzug.
 
 ## 12. Offene Fragen
 

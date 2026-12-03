@@ -12,6 +12,7 @@ import { Empty, Meter, Reveal } from "./bits"
 import { AgentText, LinkedText, MessageText } from "./code-links"
 import { clock, money, timeSpan, tokens, took } from "./format"
 import { StateGlyph } from "./glyph"
+import { AppRequest } from "./app-request"
 import { ReachRequest } from "./reach-request"
 import { Steps, type StepItem } from "./steps"
 
@@ -237,6 +238,8 @@ function ChatItem({ item, run, animating }: { item: Item; run: string; animating
       return <NoticeLine item={item} />
     case "reach":
       return <ReachRequest item={item} run={run} />
+    case "app":
+      return <AppRequest item={item} run={run} />
     case "turn":
       return <TurnLine item={item} />
     default:

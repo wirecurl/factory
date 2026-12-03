@@ -116,6 +116,19 @@ var (
 	ErrWaking = errors.New("the run's sandbox is waking up")
 	// ErrWakeFailed: the last wake for a visit did not work.
 	ErrWakeFailed = errors.New("the run's sandbox could not be woken")
+	// ErrAppStarting: the sandbox is awake and its app is being set up
+	// and started.
+	ErrAppStarting = errors.New("the run's app is starting")
+	// ErrAppFailed: the app's last start did not work.
+	ErrAppFailed = errors.New("the run's app did not start")
+	// ErrCanStart, alongside ErrAsleep or a PortError: a visitor may start
+	// the app, waking the sandbox when it sleeps, by asking for it. Merely
+	// opening the address does not, so that link previews, crawlers and
+	// tabs left open do not.
+	ErrCanStart = errors.New("the run's app starts when asked for")
+	// ErrCrashed: the run's last sandbox ended without being asked to, so
+	// a visit does not wake it again; a person does, in Factory.
+	ErrCrashed = errors.New("the run's last sandbox crashed")
 )
 
 // PortError is the runner's own reason, such as nothing listening on the
