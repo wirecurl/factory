@@ -314,11 +314,21 @@ func (s Store) Put(r *Run) error {
 		return err
 	}
 	b, _ := json.MarshalIndent(r, "", "  ")
-	tmp := filepath.Join(s.runDir(r.ID), "run.json.tmp")
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+	// A temporary file of its own: the server keeps its copy of a run both
+	// from the host's sync and from answers to its own changes.
+	f, err := os.CreateTemp(s.runDir(r.ID), "run.json.*.tmp")
+	if err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, filepath.Join(s.runDir(r.ID), "run.json")); err != nil {
+	_, err = f.Write(b)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), filepath.Join(s.runDir(r.ID), "run.json"))
+	}
+	if err != nil {
+		os.Remove(f.Name())
 		return err
 	}
 	s.changed(r.ID)
