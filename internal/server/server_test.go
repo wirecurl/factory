@@ -29,7 +29,8 @@ type env struct {
 	srv       *Server
 }
 
-func newEnv(t *testing.T) *env {
+// newEnv starts the env; with sets up the server before it serves.
+func newEnv(t *testing.T, with ...func(*Server)) *env {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	central := host.Store{Dir: t.TempDir()}
@@ -55,6 +56,9 @@ func newEnv(t *testing.T) *env {
 
 	srv := &Server{Fleet: fl, Store: central, Ctx: ctx,
 		Config: LoadConfig(filepath.Join(t.TempDir(), "server.json"), Config{LinkPublic: ln.Addr().String(), PreviewScheme: "http"})}
+	for _, f := range with {
+		f(srv)
+	}
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(func() {
 		ts.Close()

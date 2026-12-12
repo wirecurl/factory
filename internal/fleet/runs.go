@@ -391,14 +391,29 @@ func (f *Fleet) StopApp(ctx context.Context, runID string) error {
 }
 
 func (f *Fleet) Inspect(ctx context.Context, runID string, args ...string) ([]byte, error) {
-	c, run, err := f.hostOf(runID)
+	c, err := f.workHost(runID)
 	if err != nil {
-		if run != nil && run.State == host.StateExpired {
-			return nil, fmt.Errorf("run %s has expired, its work state is gone", runID)
-		}
 		return nil, err
 	}
 	return c.Inspect(ctx, runID, args...)
+}
+
+// ReadRaw reads one file of the run's work state as it is.
+func (f *Fleet) ReadRaw(ctx context.Context, runID, rel string) ([]byte, error) {
+	c, err := f.workHost(runID)
+	if err != nil {
+		return nil, err
+	}
+	return c.ReadRaw(ctx, runID, rel)
+}
+
+// workHost is the host with the run's work state.
+func (f *Fleet) workHost(runID string) (*hostapi.Client, error) {
+	c, run, err := f.hostOf(runID)
+	if err != nil && run != nil && run.State == host.StateExpired {
+		return nil, fmt.Errorf("run %s has expired, its work state is gone", runID)
+	}
+	return c, err
 }
 
 // Git commits or pushes in the run's sandbox, waking it when it sleeps.

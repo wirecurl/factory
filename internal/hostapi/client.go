@@ -176,6 +176,12 @@ func (c *Client) Inspect(ctx context.Context, id string, args ...string) ([]byte
 	return out, c.do(ctx, "POST", runPath(id, "/inspect"), args, &out)
 }
 
+// ReadRaw reads one file of the run's work state as it is.
+func (c *Client) ReadRaw(ctx context.Context, id, rel string) ([]byte, error) {
+	var b []byte
+	return b, c.do(ctx, "GET", runPath(id, "/raw?path="+url.QueryEscape(rel)), nil, &b)
+}
+
 // Git commits or pushes in the run's live sandbox.
 func (c *Client) Git(ctx context.Context, id string, req GitRequest) (repo.Result, error) {
 	var res repo.Result

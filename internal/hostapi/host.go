@@ -23,6 +23,7 @@ import (
 	"factory/internal/event"
 	"factory/internal/host"
 	"factory/internal/images"
+	"factory/internal/inspect"
 	"factory/internal/repo"
 	"factory/internal/update"
 )
@@ -119,6 +120,11 @@ const (
 	CodeConflict  = "conflict"
 	CodeBad       = "bad_request"
 	CodeOccupied  = "occupied"
+	// Refusals of a raw file read, passed on to the API's callers.
+	CodeBadPath  = "bad_path"
+	CodeNoFile   = "no_file"
+	CodeNotFile  = "not_a_file"
+	CodeTooLarge = "file_too_large"
 )
 
 func reply(w http.ResponseWriter, status int, v any) {
@@ -149,6 +155,7 @@ func (h *Host) Handler() http.Handler {
 	mux.HandleFunc("DELETE /v1/runs/{id}/sandbox", h.sleep)
 	mux.HandleFunc("POST /v1/runs/{id}/app/stop", h.stopApp)
 	mux.HandleFunc("POST /v1/runs/{id}/inspect", h.inspect)
+	mux.HandleFunc("GET /v1/runs/{id}/raw", h.raw)
 	mux.HandleFunc("POST /v1/runs/{id}/git", h.git)
 	mux.HandleFunc("PUT /v1/runs/{id}/pull-request", h.pullRequest)
 	mux.HandleFunc("GET /v1/runs/{id}/saved/{name}", h.saved)
@@ -559,6 +566,34 @@ func (h *Host) inspect(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(out)
+}
+
+// raw serves one file of the run's work state as it is, ?path= below /work.
+func (h *Host) raw(w http.ResponseWriter, r *http.Request) {
+	id, ok := runID(w, r)
+	if !ok {
+		return
+	}
+	b, err := h.Manager.ReadRaw(r.Context(), id, r.URL.Query().Get("path"))
+	switch {
+	case errors.Is(err, inspect.ErrBadPath), errors.Is(err, inspect.ErrOutside):
+		fail(w, http.StatusBadRequest, CodeBadPath, err)
+		return
+	case errors.Is(err, inspect.ErrNotFile):
+		fail(w, http.StatusBadRequest, CodeNotFile, err)
+		return
+	case errors.Is(err, inspect.ErrNoFile):
+		fail(w, http.StatusNotFound, CodeNoFile, err)
+		return
+	case errors.Is(err, inspect.ErrTooLarge):
+		fail(w, http.StatusRequestEntityTooLarge, CodeTooLarge, err)
+		return
+	case err != nil:
+		fail(w, http.StatusConflict, CodeConflict, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	_, _ = w.Write(b)
 }
 
 // GitRequest commits (with Message) or pushes in the run's live sandbox.

@@ -4,6 +4,7 @@ package host
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,10 +15,12 @@ import (
 	"os/exec"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"factory/internal/event"
+	"factory/internal/inspect"
 	"factory/internal/repo"
 )
 
@@ -1265,10 +1268,55 @@ func (m *Manager) Shutdown(reason string) {
 func (m *Manager) updateCatalog(change func(*Catalog)) { _ = m.Store.UpdateCatalog(change) }
 
 // Inspect runs "factory inspect" with args on the run's work state and
-// returns its JSON output. It uses the live sandbox when there is one, and
-// otherwise a short-lived helper container that mounts the volumes
-// read-only, without network.
+// returns its JSON output.
 func (m *Manager) Inspect(ctx context.Context, runID string, args ...string) ([]byte, error) {
+	dargs, err := m.inspectCommand(runID)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	out, err := docker(ctx, append(dargs, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	return []byte(out), nil
+}
+
+// ReadRaw returns one file of the run's work state as it is. A refusal
+// wraps one of inspect's errors (inspect.ErrNoFile and the like).
+func (m *Manager) ReadRaw(ctx context.Context, runID, rel string) ([]byte, error) {
+	dargs, err := m.inspectCommand(runID)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "docker", append(dargs, "raw", rel)...)
+	out := &cappedBuffer{max: inspect.MaxRawBytes}
+	var errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = out, &errb
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(errb.String())
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			if kind := inspect.ExitError(ee.ExitCode()); kind != nil {
+				return nil, &rawError{kind: kind, msg: strings.TrimPrefix(msg, "factory: ")}
+			}
+		}
+		if out.over {
+			return nil, &rawError{kind: inspect.ErrTooLarge, msg: "the sandbox sent more than a raw read hands out"}
+		}
+		return nil, fmt.Errorf("docker %s: %w: %s", dargs[0], err, msg)
+	}
+	return out.b, nil
+}
+
+// inspectCommand is the Docker command line up to "factory inspect" for
+// the run: in its live sandbox when there is one, and otherwise in a
+// short-lived helper container that mounts the volumes read-only, without
+// network.
+func (m *Manager) inspectCommand(runID string) ([]string, error) {
 	run, err := m.Store.Load(runID)
 	if err != nil {
 		return nil, err
@@ -1284,37 +1332,54 @@ func (m *Manager) Inspect(ctx context.Context, runID string, args ...string) ([]
 		}
 		sb.mu.Unlock()
 	}
-	var dargs []string
 	if name != "" {
-		dargs = []string{"exec", name, "/factory/factory", "inspect"}
-	} else {
-		self, err := os.Executable()
-		if err != nil {
-			return nil, err
-		}
-		dargs = []string{
-			"run", "--rm", "--network", "none",
-			"--label", LabelManaged + "=true",
-			"--label", LabelRun + "=" + run.ID,
-			"--label", LabelDeadline + "=" + strconv.FormatInt(time.Now().Add(2*time.Minute).Unix(), 10),
-		}
-		dargs = append(dargs, hostLabel(m.HostID)...)
-		dargs = append(dargs,
-			"--runtime", run.Runtime, "--memory", "512m",
-			"--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-			"-v", run.WorkVolume+":/work:ro",
-			"-v", run.HomeVolume+":/home/node:ro",
-			"-v", self+":/factory/factory:ro",
-			run.Image, "/factory/factory", "inspect",
-		)
+		return []string{"exec", name, "/factory/factory", "inspect"}, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
-	defer cancel()
-	out, err := docker(ctx, append(dargs, args...)...)
+	self, err := os.Executable()
 	if err != nil {
 		return nil, err
 	}
-	return []byte(out), nil
+	dargs := []string{
+		"run", "--rm", "--network", "none",
+		"--label", LabelManaged + "=true",
+		"--label", LabelRun + "=" + run.ID,
+		"--label", LabelDeadline + "=" + strconv.FormatInt(time.Now().Add(2*time.Minute).Unix(), 10),
+	}
+	dargs = append(dargs, hostLabel(m.HostID)...)
+	return append(dargs,
+		"--runtime", run.Runtime, "--memory", "512m",
+		"--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+		"-v", run.WorkVolume+":/work:ro",
+		"-v", run.HomeVolume+":/home/node:ro",
+		"-v", self+":/factory/factory:ro",
+		run.Image, "/factory/factory", "inspect",
+	), nil
+}
+
+// rawError is a refusal of "factory inspect raw" with the sandbox's message.
+type rawError struct {
+	kind error
+	msg  string
+}
+
+func (e *rawError) Error() string { return e.msg }
+func (e *rawError) Unwrap() error { return e.kind }
+
+// cappedBuffer takes up to max bytes and fails the write that would pass
+// it, so a sandbox cannot make the host hold more.
+type cappedBuffer struct {
+	b    []byte
+	max  int
+	over bool
+}
+
+func (c *cappedBuffer) Write(p []byte) (int, error) {
+	if len(c.b)+len(p) > c.max {
+		c.over = true
+		return 0, errors.New("output too large")
+	}
+	c.b = append(c.b, p...)
+	return len(p), nil
 }
 
 // Busy is how many sandboxes are in a turn or advising; restarting the

@@ -17,6 +17,7 @@ import (
 	"io/fs"
 	"log"
 	"maps"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
@@ -36,6 +37,7 @@ import (
 	"factory/internal/host"
 	"factory/internal/hostapi"
 	"factory/internal/images"
+	"factory/internal/inspect"
 	"factory/internal/library"
 	"factory/internal/link"
 	"factory/internal/meter"
@@ -1133,27 +1135,90 @@ func (s *Server) inspect(w http.ResponseWriter, r *http.Request, args ...string)
 	}
 	out, err := s.Fleet.Inspect(r.Context(), id, args...)
 	if err != nil {
-		msg := err.Error()
-		if i := strings.LastIndex(msg, "factory: "); i >= 0 {
-			msg = msg[i+len("factory: "):] // the sandbox's own message, without the docker wrapping
-		}
-		fail(w, status(err), msg)
+		failInspect(w, err)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(out)
 }
 
+// failInspect answers with what reading the work state ran into: a raw
+// read's refusal with its code, or else the sandbox's own message.
+func failInspect(w http.ResponseWriter, err error) {
+	var re *hostapi.RemoteError
+	if errors.As(err, &re) {
+		switch re.Code {
+		case hostapi.CodeBadPath, hostapi.CodeNotFile, hostapi.CodeNoFile, hostapi.CodeTooLarge:
+			writeJSON(w, re.Status, map[string]string{"error": re.Msg, "code": re.Code})
+			return
+		}
+	}
+	msg := err.Error()
+	if i := strings.LastIndex(msg, "factory: "); i >= 0 {
+		msg = msg[i+len("factory: "):] // the sandbox's own message, without the docker wrapping
+	}
+	fail(w, status(err), msg)
+}
+
 // listFiles returns the run's work tree. It works while the run sleeps.
 func (s *Server) listFiles(w http.ResponseWriter, r *http.Request) { s.inspect(w, r, "tree") }
 
+// readFile returns one file of the work tree as JSON, or with ?raw=1 the
+// file itself.
 func (s *Server) readFile(w http.ResponseWriter, r *http.Request) {
 	p := r.PathValue("path")
 	if p == "" || strings.HasPrefix(p, "-") {
 		fail(w, http.StatusBadRequest, "invalid path")
 		return
 	}
-	s.inspect(w, r, "file", p)
+	q := r.URL.Query()
+	switch {
+	case !q.Has("raw"):
+		s.inspect(w, r, "file", p)
+	case q.Get("raw") == "1":
+		s.readRaw(w, r, p)
+	default:
+		fail(w, http.StatusBadRequest, "raw must be 1")
+	}
+}
+
+func (s *Server) readRaw(w http.ResponseWriter, r *http.Request, p string) {
+	id, ok := s.runID(w, r)
+	if !ok {
+		return
+	}
+	if err := inspect.CheckPath(p); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "code": hostapi.CodeBadPath})
+		return
+	}
+	b, err := s.Fleet.ReadRaw(r.Context(), id, p)
+	if err != nil {
+		failInspect(w, err)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", rawType(p, b))
+	h.Set("Content-Length", strconv.Itoa(len(b)))
+	h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": path.Base(p)}))
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	_, _ = w.Write(b)
+}
+
+// rawType is what a raw file is served as. Only pictures and plain text
+// keep the type their content shows; anything a browser could run, such as
+// HTML or SVG, goes out as bytes without meaning.
+func rawType(name string, b []byte) string {
+	t := http.DetectContentType(b)
+	switch {
+	case host.ImageTypes[t] != "":
+		return t
+	case t == "text/plain; charset=utf-8" && path.Ext(name) == ".json":
+		return "application/json"
+	case t == "text/plain; charset=utf-8":
+		return t
+	}
+	return "application/octet-stream"
 }
 
 // diff returns everything the run changed since its first sandbox started.
