@@ -111,6 +111,10 @@ func CheckPattern(a string) (string, error) {
 	return host, nil
 }
 
+// MaxAsked bounds the questions a run has open at a time, so a sandbox
+// that tries a thousand names does not bury its run in them.
+const MaxAsked = 10
+
 // Permits says whether a sandbox may connect to host:port.
 func (p Policy) Permits(host string, port int) bool {
 	host = strings.ToLower(strings.TrimSuffix(host, "."))

@@ -297,6 +297,9 @@ type GitHubToken struct {
 // and 443): in reach.asked, and with the decision in reach.decided.
 type Reach struct {
 	Target string `json:"target"`
+	// Host and Port, in reach.asked, are those of the refused connection.
+	Host string `json:"host,omitempty"`
+	Port int    `json:"port,omitempty"`
 	// Decision: "run" allows it for this run, "always" put it on the
 	// server's allowlist, "no" declined it.
 	Decision string `json:"decision,omitempty"`

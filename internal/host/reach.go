@@ -3,8 +3,11 @@ package host
 import (
 	"errors"
 	"fmt"
+	"net"
 	"slices"
+	"strconv"
 
+	"factory/internal/egress"
 	"factory/internal/event"
 )
 
@@ -31,10 +34,6 @@ func (r *Reach) clone() *Reach {
 func (r *Reach) known(target string) bool {
 	return slices.Contains(r.Asked, target) || slices.Contains(r.Allow, target) || slices.Contains(r.Refused, target)
 }
-
-// maxAsked bounds the open questions of a run, so a sandbox that tries a
-// thousand names does not bury its run in them.
-const maxAsked = 10
 
 // Decisions on a destination.
 const (
@@ -87,18 +86,24 @@ func (m *Manager) withRun(runID string, change func(r *Run) (*event.Event, error
 	return run.copy(), m.Store.appendEvent(runID, *e)
 }
 
-// NoteRefused records that the run's sandbox was refused target, and asks
-// people about it unless they decided already or the run asks too much.
-func (m *Manager) NoteRefused(runID, target string) error {
+// NoteRefused records that the run's sandbox was refused target on port,
+// and asks people about it unless they decided already or the run asks
+// too much. Port 0 means the one in target, or 80 or 443.
+func (m *Manager) NoteRefused(runID, target string, port int) error {
 	_, err := m.withRun(runID, func(r *Run) (*event.Event, error) {
 		if r.Reach == nil {
 			r.Reach = &Reach{}
 		}
-		if r.Reach.known(target) || len(r.Reach.Asked) >= maxAsked {
+		if r.Reach.known(target) || len(r.Reach.Asked) >= egress.MaxAsked {
 			return nil, nil
 		}
 		r.Reach.Asked = append(r.Reach.Asked, target)
-		e := event.New(event.ReachAsked, event.Reach{Target: target})
+		d := event.Reach{Target: target, Host: target, Port: port}
+		if h, p, err := net.SplitHostPort(target); err == nil {
+			d.Host = h
+			d.Port, _ = strconv.Atoi(p)
+		}
+		e := event.New(event.ReachAsked, d)
 		return &e, nil
 	})
 	return err

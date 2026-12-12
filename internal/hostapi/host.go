@@ -691,6 +691,7 @@ func (h *Host) refused(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		Target string `json:"target"`
+		Port   int    `json:"port"`
 	}
 	if !decode(w, r, &body, 1<<12) {
 		return
@@ -699,7 +700,7 @@ func (h *Host) refused(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, CodeBad, errors.New("no target"))
 		return
 	}
-	if err := h.Manager.NoteRefused(id, body.Target); err != nil {
+	if err := h.Manager.NoteRefused(id, body.Target, body.Port); err != nil {
 		fail(w, http.StatusConflict, CodeConflict, err)
 		return
 	}

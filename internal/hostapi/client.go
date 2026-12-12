@@ -204,10 +204,10 @@ func (c *Client) Note(ctx context.Context, id string, e event.Event) error {
 	return c.do(ctx, "POST", runPath(id, "/events"), e, nil)
 }
 
-// NoteRefused records that the run's sandbox was refused target, a
+// NoteRefused records that the run's sandbox was refused target on port, a
 // destination off the server's allowlist.
-func (c *Client) NoteRefused(ctx context.Context, id, target string) error {
-	return c.do(ctx, "POST", runPath(id, "/refused"), map[string]string{"target": target}, nil)
+func (c *Client) NoteRefused(ctx context.Context, id, target string, port int) error {
+	return c.do(ctx, "POST", runPath(id, "/refused"), map[string]any{"target": target, "port": port}, nil)
 }
 
 // Logs reads what the servers of a run's awake sandbox printed; source

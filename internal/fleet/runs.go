@@ -450,14 +450,14 @@ func (f *Fleet) Note(ctx context.Context, runID string, e event.Event) error {
 	return c.Note(ctx, runID, e)
 }
 
-// NoteRefused tells a run's host that its sandbox was refused target, a
-// destination off the server's allowlist, so the run asks about it.
-func (f *Fleet) NoteRefused(ctx context.Context, runID, target string) error {
+// NoteRefused tells a run's host that its sandbox was refused target on
+// port, a destination off the server's allowlist, so the run asks about it.
+func (f *Fleet) NoteRefused(ctx context.Context, runID, target string, port int) error {
 	c, _, err := f.hostOf(runID)
 	if err != nil {
 		return err
 	}
-	return c.NoteRefused(ctx, runID, target)
+	return c.NoteRefused(ctx, runID, target, port)
 }
 
 // Logs reads what the servers of a run's awake sandbox printed, from its

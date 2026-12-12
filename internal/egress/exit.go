@@ -9,8 +9,10 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -37,6 +39,13 @@ const (
 // Upstreams are the APIs the model providers serve, by provider.
 var Upstreams = map[string]string{
 	"anthropic": "https://api.anthropic.com",
+}
+
+// RunReach is what people decided about destinations off the policy for
+// one run, as allowlist entries: Allow may be reached by the run alone,
+// Refused was declined, Asked waits on a decision.
+type RunReach struct {
+	Allow, Asked, Refused []string
 }
 
 // Exit runs on the central server and serves the hosts' egress
@@ -74,13 +83,13 @@ type Exit struct {
 	// Meter, when set, gets the tokens of every model answer, by run and
 	// credential.
 	Meter *meter.Ledger
-	// RunAllow, when set, returns the destinations a run may reach beyond
-	// the policy: allowlist entries people allowed for that run alone.
-	RunAllow func(runID string) []string
-	// OnRefused, when set, is told of every connection the allowlist
-	// refused, with the entry that would permit it, so the run can ask
-	// people whether it may. It must not block.
-	OnRefused func(runID, pattern string)
+	// Reach, when set, returns what people decided about destinations off
+	// the policy for a run.
+	Reach func(runID string) RunReach
+	// OnRefused, when set, is told of a connection the allowlist refused
+	// that the run may still ask people about, with the entry that would
+	// permit it and the port. It must not block.
+	OnRefused func(runID, pattern string, port int)
 
 	once sync.Once
 	tr   *http.Transport
@@ -161,14 +170,13 @@ func (e *Exit) connect(w http.ResponseWriter, r *http.Request, hostID, runID str
 		plain(w, http.StatusBadRequest, "Factory: want host:port")
 		return
 	}
-	if !e.permits(runID, h, port) {
+	var reach RunReach
+	if e.Reach != nil {
+		reach = e.Reach(runID)
+	}
+	if !e.Policy().Permits(h, port) && !(Policy{Allow: reach.Allow}).Permits(h, port) {
 		e.Log.finish(ent, func(x *Entry) { x.Decision, x.Status, x.Note = Denied, 403, "not on the allowlist" })
-		msg := fmt.Sprintf("Factory: %s is not on the server's allowlist. Allow it in Settings, Network.", h)
-		if pat := Pattern(h, port); pat != "" && e.OnRefused != nil {
-			e.OnRefused(runID, pat)
-			msg = fmt.Sprintf("Factory: %s is not on the server's allowlist. The run asks people whether it may reach it; try again once they allowed it.", pat)
-		}
-		plain(w, http.StatusForbidden, msg)
+		plain(w, http.StatusForbidden, e.refusal(runID, h, port, reach))
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
@@ -187,13 +195,23 @@ func (e *Exit) connect(w http.ResponseWriter, r *http.Request, hostID, runID str
 	e.Log.finish(ent, func(x *Entry) { x.Decision, x.Status, x.Up, x.Down = Allowed, 200, up, down })
 }
 
-// permits says whether a run may connect to host:port: by the server's
-// policy, or by what people allowed for the run.
-func (e *Exit) permits(runID, host string, port int) bool {
-	if e.Policy().Permits(host, port) {
-		return true
+// refusal tells the agent why host:port is refused and what happens next,
+// and asks people about it when the run may still ask.
+func (e *Exit) refusal(runID, host string, port int, r RunReach) string {
+	if ip, err := netip.ParseAddr(host); err == nil && !Public(ip) {
+		return fmt.Sprintf("Factory: %s is not a public address; sandboxes reach only the internet.", host)
 	}
-	return e.RunAllow != nil && Policy{Allow: e.RunAllow(runID)}.Permits(host, port)
+	pat := Pattern(host, port)
+	switch {
+	case pat == "" || e.OnRefused == nil:
+		return fmt.Sprintf("Factory: %s is not on the server's allowlist. Allow it in Settings, Network.", host)
+	case Policy{Allow: r.Refused}.Permits(host, port):
+		return fmt.Sprintf("Factory: %s was declined for this run. Do not try to reach it another way.", pat)
+	case !slices.Contains(r.Asked, pat) && len(r.Asked) >= MaxAsked:
+		return fmt.Sprintf("Factory: %s is not on the server's allowlist, and the run already waits on decisions about %d destinations. Say which host you need and why, and wait.", pat, len(r.Asked))
+	}
+	e.OnRefused(runID, pat, port)
+	return fmt.Sprintf("Factory: %s is not on the server's allowlist. The run asks people whether it may reach it; try again once they allowed it.", pat)
 }
 
 // authorize puts the secret into a request in the form its kind needs.

@@ -403,10 +403,10 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 	cfg := server.LoadConfig(filepath.Join(central.Dir, "server.json"), initial)
 	// A destination the allowlist refused becomes a question in the run,
 	// asked of its host once, not on every retry of the sandbox.
-	refused := &refusals{note: func(id, target string) {
+	refused := &refusals{note: func(id, target string, port int) {
 		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
-		if err := fl.NoteRefused(ctx, id, target); err != nil {
+		if err := fl.NoteRefused(ctx, id, target, port); err != nil {
 			log.Printf("run %s: noting a refused destination: %v", id, err)
 		}
 	}}
@@ -435,12 +435,12 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 			g := cfg.Get().Git
 			return g.Credential, g.AnyBranch
 		},
-		RunAllow: func(id string) []string {
+		Reach: func(id string) egress.RunReach {
 			run, err := central.Load(id)
 			if err != nil || run.Reach == nil {
-				return nil
+				return egress.RunReach{}
 			}
-			return run.Reach.Allow
+			return egress.RunReach{Allow: run.Reach.Allow, Asked: run.Reach.Asked, Refused: run.Reach.Refused}
 		},
 		OnRefused: refused.refused,
 		OnGitHubToken: func(id, typ string, d event.GitHubToken) {
@@ -691,14 +691,14 @@ func cmdAuth(store host.Store, args []string) error {
 // each run and destination once in a while: a sandbox retries, and many
 // connections fail in a moment.
 type refusals struct {
-	note func(runID, target string)
+	note func(runID, target string, port int)
 	mu   sync.Mutex
 	seen map[string]time.Time
 }
 
 const refusalQuiet = 10 * time.Minute
 
-func (r *refusals) refused(runID, target string) {
+func (r *refusals) refused(runID, target string, port int) {
 	key := runID + " " + target
 	now := time.Now()
 	r.mu.Lock()
@@ -716,5 +716,5 @@ func (r *refusals) refused(runID, target string) {
 		}
 	}
 	r.mu.Unlock()
-	go r.note(runID, target)
+	go r.note(runID, target, port)
 }

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/x509"
+	"encoding/json"
 	"fmt"
 	"io"
 	"math"
@@ -35,6 +36,7 @@ const secret = "sk-ant-oat01-realrealrealrealrealrealrealrealreal-9999"
 type chain struct {
 	exit    *Exit
 	gateway string // address of the gateway
+	link    http.RoundTripper
 	seen    chan *http.Request
 	vault   *vault.Vault
 	meter   *meter.Ledger
@@ -137,6 +139,7 @@ func newChain(t *testing.T, policy Policy) *chain {
 	go g.Serve(gln)
 	t.Cleanup(func() { gln.Close() })
 	ch.gateway = gln.Addr().String()
+	ch.link = d.Egress()
 
 	deadline := time.Now().Add(5 * time.Second)
 	for {
@@ -370,26 +373,53 @@ func TestCheckKeepsTheLimits(t *testing.T) {
 	}
 }
 
+// gatewayFor starts another gateway on the chain's host that takes
+// requests from 127.0.0.1 as the given run.
+func (ch *chain) gatewayFor(t *testing.T, run string) string {
+	t.Helper()
+	g := &Gateway{Link: ch.link, RunFor: func(_ context.Context, ip string) (string, bool) { return run, ip == "127.0.0.1" }}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go g.Serve(ln)
+	t.Cleanup(func() { ln.Close() })
+	return ln.Addr().String()
+}
+
 func TestRefusedDestinationsAreAskedForAndAllowedPerRun(t *testing.T) {
 	ch := newChain(t, Policy{})
 	var mu sync.Mutex
 	var asked []string
-	var runAllow []string
-	ch.exit.OnRefused = func(run, pattern string) {
+	reach := map[string]RunReach{}
+	ch.exit.Run = func(id string) (string, string, bool) { return "h1", "", id == "1234-abcd" || id == "5678-abcd" }
+	ch.exit.OnRefused = func(run, pattern string, port int) {
 		mu.Lock()
 		defer mu.Unlock()
-		asked = append(asked, run+" "+pattern)
+		asked = append(asked, fmt.Sprintf("%s %s %d", run, pattern, port))
 	}
-	ch.exit.RunAllow = func(run string) []string {
+	ch.exit.Reach = func(run string) RunReach {
 		mu.Lock()
 		defer mu.Unlock()
-		if run != "1234-abcd" {
-			return nil
-		}
-		return runAllow
+		return reach[run]
 	}
-	get := func(u string) (int, string) {
-		res, err := proxyClient(ch.gateway).Get(u)
+	set := func(run string, r RunReach) {
+		mu.Lock()
+		defer mu.Unlock()
+		reach[run] = r
+	}
+	takeAsked := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		a := asked
+		asked = nil
+		return a
+	}
+	get := func(gateway, u string) (int, string) {
+		t.Helper()
+		req, _ := http.NewRequest("GET", u, nil)
+		req.Header.Set("Authorization", "Bearer secret-header")
+		res, err := proxyClient(gateway).Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -397,25 +427,74 @@ func TestRefusedDestinationsAreAskedForAndAllowedPerRun(t *testing.T) {
 		res.Body.Close()
 		return res.StatusCode, string(b)
 	}
-	if status, body := get("http://dl-cdn.example/x"); status != 403 || !strings.Contains(body, "asks people whether it may reach it") {
+	other := ch.gatewayFor(t, "5678-abcd")
+
+	if status, body := get(ch.gateway, "http://dl-cdn.example/secret/path?token=secret-query"); status != 403 || !strings.Contains(body, "asks people whether it may reach it") {
 		t.Fatalf("refused: %d %q", status, body)
 	}
-	if status, _ := get("http://db.example:5432/"); status != 403 {
+	if status, _ := get(ch.gateway, "http://db.example:5432/"); status != 403 {
 		t.Fatalf("refused on another port: %d", status)
 	}
-	mu.Lock()
-	got := slices.Clone(asked)
-	runAllow = []string{"dl-cdn.example"}
-	mu.Unlock()
-	if !slices.Equal(got, []string{"1234-abcd dl-cdn.example", "1234-abcd db.example:5432"}) {
+	if got := takeAsked(); !slices.Equal(got, []string{"1234-abcd dl-cdn.example 80", "1234-abcd db.example:5432 5432"}) {
 		t.Fatalf("asked %v", got)
 	}
-	// What people allowed for the run passes, on its own port only.
-	if status, body := get("http://dl-cdn.example/x"); status != 200 || body != "web says hi to dl-cdn.example" {
-		t.Fatalf("allowed for the run: %d %q", status, body)
+
+	// What people allowed for the run passes at the next try, on its own
+	// port only, and for no other run.
+	set("1234-abcd", RunReach{Allow: []string{"dl-cdn.example", "*.pkg.example"}})
+	for _, u := range []string{"http://dl-cdn.example/x", "http://api.pkg.example/x"} {
+		if status, body := get(ch.gateway, u); status != 200 || !strings.HasPrefix(body, "web says hi to") {
+			t.Fatalf("allowed for the run: %s: %d %q", u, status, body)
+		}
 	}
-	if status, _ := get("http://dl-cdn.example:8080/"); status != 403 {
+	if status, _ := get(ch.gateway, "http://dl-cdn.example:8080/"); status != 403 {
 		t.Fatalf("another port of an allowed destination: %d", status)
+	}
+	if status, _ := get(other, "http://dl-cdn.example/x"); status != 403 {
+		t.Fatalf("another run reached what one run may: %d", status)
+	}
+	if got := takeAsked(); !slices.Equal(got, []string{"1234-abcd dl-cdn.example:8080 8080", "5678-abcd dl-cdn.example 80"}) {
+		t.Fatalf("asked %v", got)
+	}
+
+	// Taken away again: refused at once.
+	set("1234-abcd", RunReach{Refused: []string{"dl-cdn.example"}})
+	if status, body := get(ch.gateway, "http://dl-cdn.example/x"); status != 403 || !strings.Contains(body, "declined for this run") {
+		t.Fatalf("declined: %d %q", status, body)
+	}
+
+	// A run that waits on many decisions asks about nothing more, but what
+	// it asks about already it still asks about.
+	var many []string
+	for i := range MaxAsked {
+		many = append(many, fmt.Sprintf("h%d.example", i))
+	}
+	set("1234-abcd", RunReach{Asked: many})
+	if status, body := get(ch.gateway, "http://more.example/"); status != 403 || !strings.Contains(body, "already waits on decisions") {
+		t.Fatalf("one too many: %d %q", status, body)
+	}
+	if status, body := get(ch.gateway, "http://h3.example/"); status != 403 || !strings.Contains(body, "asks people") {
+		t.Fatalf("asked already: %d %q", status, body)
+	}
+
+	// Addresses that are not public are no question, and a public name
+	// allowed for the run still may not lead to one.
+	if status, body := get(ch.gateway, "http://10.0.0.1/"); status != 403 || !strings.Contains(body, "not a public address") {
+		t.Fatalf("a private address: %d %q", status, body)
+	}
+	set("1234-abcd", RunReach{Allow: []string{"private.example"}})
+	if status, body := get(ch.gateway, "http://private.example/"); status != 502 || !strings.Contains(body, "not public") {
+		t.Fatalf("a name allowed for the run that leads to a private address: %d %q", status, body)
+	}
+	if got := takeAsked(); !slices.Equal(got, []string{"1234-abcd h3.example 80"}) {
+		t.Fatalf("asked %v", got)
+	}
+
+	// Nothing but host and port reaches the question or the log.
+	entries, _ := ch.exit.Recent(100, "")
+	b, _ := json.Marshal(entries)
+	if strings.Contains(string(b), "secret") {
+		t.Fatalf("the log holds more than host and port: %s", b)
 	}
 }
 
