@@ -464,6 +464,15 @@ Tunnel nur zu erlaubten Zielen (Allowlist oder „jede öffentliche Adresse“, 
 steht mit Lauf, Host, Ziel, Entscheidung, Bytes und Dauer im Protokoll, ohne Header und Inhalt. Der Abo-Token über
 den Proxy funktioniert mit Claude Code; die Limits des Abos kommen aus den Antwort-Headern pro Zugangsdaten.
 
+**Ziele pro Lauf** (steht seit 2026-12-13). Verweigert der Egress ein Ziel außerhalb der Allowlist, fragt der Lauf
+im Gespräch und mit dem Event `reach.asked` (auch als Webhook), je Ziel einmal, höchstens zehn offene Fragen.
+Entscheiden dürfen der Besitzer des Laufs und Admins: für diesen Lauf, immer (nur Admins, das Ziel kommt auf die
+Allowlist) oder nein. Ein Aufrufer wie Workbench gibt Ziele schon beim Start mit (`reach`) oder erlaubt und entzieht
+sie später über `POST /api/runs/{id}/reach`, auch ungefragt: höchstens 20 je Lauf, nur öffentliche Adressen, keine
+Wildcard über eine ganze öffentliche Endung. Der Egress liest die Freigaben bei jeder Verbindung aus der Kopie des
+Laufs in der Zentrale, sie gelten ab der nächsten Verbindung. Der Agent erfährt eine Entscheidung vor seiner
+nächsten Nachricht; geweckt wird der Lauf davon nicht.
+
 **Codex.** Codex erneuert seine Tokens selbst und schreibt sie in `auth.json`. Mehrere Sandboxes mit demselben
 Konto würden sich gegenseitig ungültig machen, und mit Advisors laufen viele Codex-Sitzungen gleichzeitig. Darum
 hält die Zentrale die Zugangsdaten und erneuert sie an einer Stelle; Sandboxes bekommen nur Platzhalter. Bis das

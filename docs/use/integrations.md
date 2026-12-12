@@ -47,7 +47,7 @@ A webhook is a URL and the events it wants:
 | Event | When |
 |---|---|
 | `run.created` | A run starts |
-| `run.waiting` | The agent waits for a person: a permission or a question |
+| `run.waiting` | The agent waits for a person: a permission, a question, or a destination off the allowlist (`reach.asked`) |
 | `turn.completed` | A turn ends |
 | `turn.failed` | A turn fails |
 | `advisor.notes` | The advisor has notes on a turn |
@@ -55,6 +55,10 @@ A webhook is a URL and the events it wants:
 | `pull_request.opened` | A pull request was opened from the run's branch |
 | `github.token_expired` | The run's own GitHub token expired and no new one has arrived |
 | `github.token_refused` | GitHub refused the run's own GitHub token |
+| `reach.asked` | The run's sandbox was refused a destination off the allowlist, and the run asks whether it may reach it |
+| `reach.decided` | Someone allowed, declined or took back a destination for the run |
+
+A refused destination goes to a webhook that wants `run.waiting` and to one that wants `reach.asked`; a webhook that wants both gets it twice, once under each name. The data of both `reach` events is in [Events](../reference/events.md#network).
 
 Each delivery is a `POST` with a JSON body:
 

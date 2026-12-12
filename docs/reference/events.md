@@ -75,6 +75,15 @@ Every run has an event log: one JSON object per event, in order, never changed a
 | `question.requested` | The agent asks a question. | `id`, `message`, `schema` (a JSON schema of the form) |
 | `request.resolved` | A request was settled. | `id`, `outcome` (`answered`, `cancelled`, `withdrawn`), `by`, `answer` |
 
+## Network
+
+| Type | When | Data |
+|---|---|---|
+| `reach.asked` | The sandbox was refused a destination off the server's allowlist, and the run asks whether it may reach it. Once per destination and run, for at most ten open questions; not for destinations decided already. | `target` (the allowlist entry that would permit it: `example.com`, or `example.com:8443` for another port than 80 and 443), `host`, `port` |
+| `reach.decided` | Someone decided about a destination for the run, asked for or not; also right after `run.created` for each destination the run was started with. | `target`, `decision` (`run`: allowed for this run; `always`: put on the server's allowlist; `no`: declined, or taken back), `by` |
+
+Neither carries a path, header or body. See [What a run may reach](api.md#what-a-run-may-reach).
+
 ## Usage
 
 | Type | When | Data |

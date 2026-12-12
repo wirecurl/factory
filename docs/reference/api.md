@@ -16,6 +16,7 @@ Requests and answers are JSON. Errors are `{"error": "message"}` with a status: 
 | `POST /api/runs/{id}/turns` | Sends a message. While the agent works, it joins the turn in progress. When the run sleeps and its machine has no room to wake it, the message waits in the queue (`queue`); another message joins it. |
 | `POST /api/runs/{id}/cancel` | Stops what the agent is doing; the sandbox stays awake. For a run that waits in the queue, takes its start or message out; a new run that never started is gone with it. |
 | `POST /api/runs/{id}/requests/{req}` | Answers a permission request or a question. |
+| `POST /api/runs/{id}/reach` | Allows a destination off the server's allowlist for the run, declines it or takes it back. See [What a run may reach](#what-a-run-may-reach). |
 | `PUT /api/runs/{id}/config` | Sets agent options, such as `{"model": "opus"}`. Kept with the run. |
 | `POST /api/runs/{id}/asides` | Asks about lines of the code on the side, in a session that only reads, while the agent goes on: `{"path", "from", "to", "side", "lang", "snippet", "text"}`, or `{"thread", "text"}` to ask more in a thread. Wakes a sleeping sandbox. Answers `{"id", "thread", …}`; the answer comes as `aside.answered`. |
 | `POST /api/runs/{id}/handover` | The agent goes on in a fresh session. An awake, idle agent first writes a handover; for a sleeping run Factory's own briefing does. The briefing goes ahead of the next message. 409 while the agent or the advisor is working. |
@@ -55,6 +56,7 @@ POST /api/runs
   "repo": "acme/shop",
   "base": "main",
   "github": { "token": "ghs_…", "expiresAt": "2026-12-12T15:04:05Z" },
+  "reach": ["ui.shadcn.com", "*.example.com", "db.example.com:5432"],
   "app": true,
   "idleTimeout": "0s",
   "keep": "30d",
@@ -70,6 +72,7 @@ Only `prompt` (or `images`) and `owner` are needed.
 - `host`: a host id or name; default the connected host with the fewest sandboxes.
 - `repo`: a GitHub repository as `owner/name` or its address; the run clones it and works on a branch of its own. `base`: the branch to start from, default the repository's default branch. See [Git and GitHub](../use/git.md).
 - `github`: a GitHub token of the run's own, used for all its GitHub access instead of the server's. Needs `repo`. See [GitHub tokens per run](#github-tokens-per-run).
+- `reach`: destinations the run may reach beyond the server's allowlist, for this run alone. See [What a run may reach](#what-a-run-may-reach).
 - `app`: set up and start the repository's app, as its `factory.yml` says, whenever the run's sandbox starts, so the agent can use it, for example for screenshots. See [Workspace](../use/workspace.md#the-app-factoryyml).
 - `idleTimeout`: `0s`, a duration, `never` or `default`. `keep`: a duration.
 - `images`: up to 10, PNG, JPEG, GIF or WebP, up to 5 MB each. `data` may also be a `data:` URL.
@@ -142,6 +145,53 @@ A question has a form schema; answer with an action and, on accept, the content:
 ```
 
 `action` is `accept`, `decline` or `cancel`.
+
+### What a run may reach
+
+A sandbox reaches the model APIs and the destinations on the server's allowlist ([Network](../use/network.md)). Beyond that, a run may reach what was allowed for it alone. Its caller can allow destinations when it starts the run (`reach`), and at any time after:
+
+```json
+POST /api/runs/{id}/reach
+{ "target": "ui.shadcn.com", "decision": "run" }
+```
+
+`target` is an entry as the allowlist takes it: `example.com` (ports 80 and 443), `*.example.com` (its subdomains, not itself) or `db.example.com:5432` (that port only). `decision`:
+
+- `run` allows it for this run. The next connection gets through, without a new sandbox.
+- `no` declines it, or takes it back when it was allowed. The run does not ask about it again.
+- `always` puts it on the server's allowlist, for all runs. Only admins may.
+
+Only the run's owner and admins decide; an API key acts as the person who made it, and a run started with a key belongs to that person. A decision that changes nothing, such as allowing what is allowed, answers 200 and records nothing. The answer is the run's record.
+
+| Status | When |
+|---|---|
+| 400 | The target is not an allowlist entry, is an address that is not public (loopback, a private network, link-local such as cloud metadata), or is a wildcard over a whole public suffix (`*.com`, `*.co.uk`); or the decision is unknown. |
+| 403 | Neither the run's owner nor an admin, or `always` by someone who is not an admin. |
+| 404 | There is no such run. |
+| 409 | The run has 20 destinations of its own already, waits in the queue and has not started, or has expired. |
+| 503 | The run's host is not connected. |
+
+`POST /api/runs` refuses the same targets in `reach` with 400, and more than 20.
+
+A public name that resolves to an address that is not public is refused when the sandbox connects, whatever was allowed.
+
+The run's record (`GET /api/runs/{id}`) has `reach`, left out while it is empty:
+
+```json
+"reach": {
+  "asked":   ["quay.io"],
+  "allow":   ["ui.shadcn.com", "db.example.com:5432"],
+  "refused": ["tracker.example.net"]
+}
+```
+
+- `asked`: refused destinations the run asks about, waiting on a decision. A run asks about each destination once, and has at most ten questions open; refusals beyond that are not recorded.
+- `allow`: what the run may reach beyond the allowlist.
+- `refused`: what was declined or taken back.
+
+When the sandbox is refused a destination, the log gets `reach.asked` with `target`, `host` and `port`, once per destination and run. Decisions come as `reach.decided`, with `by`; destinations allowed at the start come as `reach.decided` right after `run.created`. Both can go to [webhooks](../use/integrations.md#webhooks). They carry the host and port only, never a path, header or body. The latest connections of a run, refused ones included, are in `GET /api/egress?run={id}`.
+
+The agent is told the refusal in the connection's answer: that the run asks people, that the destination was declined for this run, or that the run waits on too many decisions already. Its standing instructions say not to work around it but to name the host and wait. A decision does not wake a sleeping run or start a turn: the agent learns of it ahead of the next message it gets, such as `Factory: ada allowed ui.shadcn.com for this run. You may reach it now; try again what was refused.` The `user.message` in the log keeps the message as written. Send the next message once you decided.
 
 ### When the repository has no factory.yml
 
@@ -269,8 +319,8 @@ Reading is the same as for the file tree: in the awake sandbox, or, while the ru
 
 | Request | What it does |
 |---|---|
-| `GET /api/egress?run=&limit=` | The policy, the default list, the latest traffic (newest first) and totals. |
-| `PUT /api/egress/policy` | `{"open": false, "allow": ["github.com", "*.npmjs.org"]}`. |
+| `GET /api/egress?run=&limit=` | The policy, the default list, the latest traffic (newest first) and totals. Open to everyone signed in. |
+| `PUT /api/egress/policy` | `{"open": false, "allow": ["github.com", "*.npmjs.org"]}`. Addresses that are not public are refused. Admins. |
 
 ## Profiles and library
 
