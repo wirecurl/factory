@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -15,6 +16,10 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"time"
+
+	"factory/internal/event"
+	"factory/internal/vault"
 )
 
 // PathGit carries Git's HTTP requests: /egress/git/github.com/<owner>/<name>.git/<rest>.
@@ -66,15 +71,22 @@ func (e *Exit) git(w http.ResponseWriter, r *http.Request, hostID, runID string)
 	if e.Git != nil {
 		credID, anyBranch = e.Git()
 	}
-	var token, credName string
+	var access vault.GitHubAccess
+	var expired *vault.TokenExpiredError
 	if own {
-		if c, s, err := e.Vault.For("github", credID); err == nil {
-			token, credName = s, c.Name
-		}
+		var err error
+		access, err = e.gitHubAccess(r.Context(), runID, credID, op, repo)
+		errors.As(err, &expired)
 	}
+	token := access.Secret
 	switch {
 	case push && !own:
 		deny(http.StatusForbidden, "this run may push only to its own repository")
+		return
+	case expired != nil:
+		// Not 401 here either: Git would ask for a password and hide the reason.
+		deny(http.StatusForbidden, "this run's GitHub token expired at "+expired.At.Format(time.RFC3339)+
+			" and no new one has arrived. Your commits are safe; go on working and try again later.")
 		return
 	case push && token == "":
 		// Not 401: Git would ask for a password and hide the reason.
@@ -129,9 +141,15 @@ func (e *Exit) git(w http.ResponseWriter, r *http.Request, hostID, runID string)
 			status.Store(int64(res.StatusCode))
 			// Git would ask for a password it cannot be given; it shows a
 			// refusal's text instead.
+			if access.Own && (res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden) && e.OnGitHubToken != nil {
+				e.OnGitHubToken(runID, event.GitHubTokenRefused, event.GitHubToken{Kind: access.Kind, Use: op, Repo: repo, Status: res.StatusCode})
+			}
 			if res.StatusCode == http.StatusUnauthorized {
 				msg := "Factory: GitHub refused access to " + repo + ": it is private or does not exist, and no token is used for it\n"
-				if token != "" {
+				switch {
+				case access.Own:
+					msg = "Factory: GitHub refused this run's GitHub token for " + repo + "; whoever started the run must hand over a new one\n"
+				case token != "":
 					msg = "Factory: GitHub refused the token for " + repo + "; check that it may reach this repository\n"
 				}
 				res.Body.Close()
@@ -155,12 +173,42 @@ func (e *Exit) git(w http.ResponseWriter, r *http.Request, hostID, runID string)
 		e.OnPush(runID, pushed)
 	}
 	e.Log.finish(ent, func(x *Entry) {
-		x.Status, x.Up, x.Down, x.Credential = int(status.Load()), in.n.Load(), out.n.Load(), credName
+		x.Status, x.Up, x.Down, x.Credential = int(status.Load()), in.n.Load(), out.n.Load(), access.Name
 		x.Decision = Allowed
 		if x.Status == 0 || x.Status >= 500 {
 			x.Decision = Failed
 		}
 	})
+}
+
+// gitHubAccess is the token for a Git request of the run to its own
+// repository. When the run's own token has expired, the caller is told,
+// and the request waits a while for a new one: a renewal that comes a
+// moment late does not fail the push.
+func (e *Exit) gitHubAccess(ctx context.Context, runID, credID, op, repo string) (vault.GitHubAccess, error) {
+	renewed := e.Vault.Renewed(runID)
+	a, err := e.Vault.GitHub(runID, credID)
+	var expired *vault.TokenExpiredError
+	if !errors.As(err, &expired) {
+		return a, err
+	}
+	if e.OnGitHubToken != nil {
+		at := expired.At
+		e.OnGitHubToken(runID, event.GitHubTokenExpired, event.GitHubToken{Kind: a.Kind, ExpiresAt: &at, Use: op, Repo: repo})
+	}
+	wait := e.RenewWait
+	if wait <= 0 {
+		wait = time.Minute
+	}
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case <-renewed:
+		return e.Vault.GitHub(runID, credID)
+	case <-t.C:
+	case <-ctx.Done():
+	}
+	return a, err
 }
 
 // checkPush reads the ref updates at the start of a push and, unless

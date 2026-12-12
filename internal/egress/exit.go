@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"factory/internal/event"
 	"factory/internal/link"
 	"factory/internal/meter"
 	"factory/internal/vault"
@@ -60,6 +61,13 @@ type Exit struct {
 	Git func() (credential string, anyBranch bool)
 	// GitHubURL overrides GitHub's address, for tests.
 	GitHubURL string
+	// OnGitHubToken, when set, is told when a run's own GitHub token
+	// expired or GitHub refused it, with the event's type and data. It
+	// must not block.
+	OnGitHubToken func(runID, typ string, d event.GitHubToken)
+	// RenewWait is how long a Git request waits for a run's expired token
+	// to be renewed before it is refused; default a minute.
+	RenewWait time.Duration
 	// OnPush, when set, is told of every push to a run's own repository
 	// that GitHub accepted, with the branches it updated.
 	OnPush func(runID string, branches []string)

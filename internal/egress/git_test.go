@@ -12,7 +12,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"factory/internal/event"
 	"factory/internal/vault"
 )
 
@@ -28,6 +30,14 @@ func gitChain(t *testing.T, policy Policy) (*chain, chan *http.Request, chan str
 		b, _ := io.ReadAll(r.Body)
 		seen <- r.Clone(r.Context())
 		bodies <- string(b)
+		// Tokens named so are refused, as GitHub refuses a revoked token
+		// (401) or one without access to the repository (403).
+		switch token := tokenOf(r); {
+		case strings.Contains(token, "Revoked"):
+			w.WriteHeader(http.StatusUnauthorized)
+		case strings.Contains(token, "NoAccess"):
+			w.WriteHeader(http.StatusForbidden)
+		}
 		io.WriteString(w, "github: "+r.URL.Path)
 	}))
 	t.Cleanup(gh.Close)
@@ -47,6 +57,12 @@ func gitChain(t *testing.T, policy Policy) (*chain, chan *http.Request, chan str
 		t.Fatal(err)
 	}
 	return ch, seen, bodies
+}
+
+// tokenOf is the token in a request's basic authorization, "" for none.
+func tokenOf(r *http.Request) string {
+	_, token, _ := r.BasicAuth()
+	return token
 }
 
 func pkt(s string) string { return fmt.Sprintf("%04x%s", len(s)+4, s) }
@@ -210,5 +226,206 @@ func TestPushWithoutATokenSaysSo(t *testing.T) {
 	}
 	if status, text := ch.git(t, "GET", "acme/shop.git/info/refs?service=git-receive-pack", ""); status != 403 || !strings.Contains(text, "Settings, Git") {
 		t.Fatalf("%d %s", status, text)
+	}
+}
+
+// tokenNotes records what the exit tells of runs' own tokens.
+type tokenNotes struct {
+	mu   sync.Mutex
+	list []string
+}
+
+func (n *tokenNotes) note(run, typ string, d event.GitHubToken) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.list = append(n.list, fmt.Sprintf("%s %s %s %s %d", run, typ, d.Use, d.Repo, d.Status))
+}
+
+func (n *tokenNotes) all() []string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return append([]string(nil), n.list...)
+}
+
+// Fake tokens, shaped like GitHub's installation tokens.
+const (
+	runToken      = "ghs_fakeRunTokenOne0001"
+	renewedToken  = "ghs_fakeRunTokenTwo0002"
+	otherRunToken = "ghs_fakeOtherRunsToken0003"
+)
+
+func TestGitUsesTheRunsOwnTokenAndNoOtherRunsToken(t *testing.T) {
+	ch, seen, _ := gitChain(t, Policy{})
+	// Another run's token is never this run's: it goes on with the server's.
+	if _, err := ch.vault.SetRunToken("other-run", otherRunToken, nil); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := ch.git(t, "GET", "acme/shop.git/info/refs?service=git-upload-pack", ""); status != 200 {
+		t.Fatalf("fetch: %d", status)
+	}
+	if got := tokenOf(<-seen); got != ghToken {
+		t.Fatalf("a run without a token of its own used %q", got)
+	}
+	exp := time.Now().Add(time.Hour)
+	if _, err := ch.vault.SetRunToken("1234-abcd", runToken, &exp); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := ch.git(t, "GET", "acme/shop.git/info/refs?service=git-upload-pack", ""); status != 200 {
+		t.Fatalf("fetch: %d", status)
+	}
+	if r := <-seen; tokenOf(r) != runToken {
+		t.Fatalf("the run's own token was not used: %q", tokenOf(r))
+	}
+	// Other repositories still get no token at all.
+	ch.exit.Policy = func() Policy { return Policy{Allow: []string{"github.com"}} }
+	if status, _ := ch.git(t, "GET", "other/lib.git/info/refs?service=git-upload-pack", ""); status != 200 {
+		t.Fatalf("fetch other: %d", status)
+	}
+	if r := <-seen; r.Header.Get("Authorization") != "" {
+		t.Fatal("another repository got a token")
+	}
+	entries, _ := ch.exit.Recent(10, "1234-abcd")
+	if entries[1].Credential != vault.RunTokenName {
+		t.Fatalf("the log names %q", entries[1].Credential)
+	}
+	for _, e := range entries {
+		if strings.Contains(fmt.Sprint(e), "fakeRunToken") {
+			t.Fatalf("the log holds the token: %+v", e)
+		}
+	}
+}
+
+func TestARenewedTokenTakesOverWithinAPush(t *testing.T) {
+	ch, seen, _ := gitChain(t, Policy{})
+	exp := time.Now().Add(time.Hour)
+	if _, err := ch.vault.SetRunToken("1234-abcd", runToken, &exp); err != nil {
+		t.Fatal(err)
+	}
+	// A push is two requests; the token is looked up for each.
+	if status, _ := ch.git(t, "GET", "acme/shop.git/info/refs?service=git-receive-pack", ""); status != 200 {
+		t.Fatalf("refs: %d", status)
+	}
+	if got := tokenOf(<-seen); got != runToken {
+		t.Fatalf("refs went with %q", got)
+	}
+	if _, err := ch.vault.SetRunToken("1234-abcd", renewedToken, &exp); err != nil {
+		t.Fatal(err)
+	}
+	body := pkt(strings.Repeat("0", 40)+" "+strings.Repeat("1", 40)+" refs/heads/factory/1234\x00report-status\n") + "0000PACK"
+	if status, text := ch.git(t, "POST", "acme/shop.git/git-receive-pack", body); status != 200 {
+		t.Fatalf("pack: %d %s", status, text)
+	}
+	if got := tokenOf(<-seen); got != renewedToken {
+		t.Fatalf("the pack went with %q", got)
+	}
+}
+
+func TestAnExpiredTokenWaitsForItsRenewal(t *testing.T) {
+	ch, seen, _ := gitChain(t, Policy{})
+	notes := &tokenNotes{}
+	ch.exit.OnGitHubToken = notes.note
+	ch.exit.RenewWait = 5 * time.Second
+	soon := time.Now().Add(100 * time.Millisecond)
+	if _, err := ch.vault.SetRunToken("1234-abcd", runToken, &soon); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(150 * time.Millisecond)
+	type answer struct {
+		status int
+		body   string
+	}
+	done := make(chan answer, 1)
+	go func() {
+		status, body := ch.git(t, "GET", "acme/shop.git/info/refs?service=git-receive-pack", "")
+		done <- answer{status, body}
+	}()
+	deadline := time.Now().Add(2 * time.Second)
+	for len(notes.all()) == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if got := notes.all(); len(got) != 1 || got[0] != "1234-abcd github.token_expired push acme/shop 0" {
+		t.Fatalf("notes: %v", got)
+	}
+	select {
+	case a := <-done:
+		t.Fatalf("answered before the renewal: %d %s", a.status, a.body)
+	case <-time.After(50 * time.Millisecond):
+	}
+	later := time.Now().Add(time.Hour)
+	if _, err := ch.vault.SetRunToken("1234-abcd", renewedToken, &later); err != nil {
+		t.Fatal(err)
+	}
+	if a := <-done; a.status != 200 {
+		t.Fatalf("after the renewal: %d %s", a.status, a.body)
+	}
+	if got := tokenOf(<-seen); got != renewedToken {
+		t.Fatalf("went with %q", got)
+	}
+}
+
+func TestAnExpiredTokenIsRefusedClearlyAndNotReplaced(t *testing.T) {
+	ch, seen, _ := gitChain(t, Policy{})
+	notes := &tokenNotes{}
+	ch.exit.OnGitHubToken = notes.note
+	ch.exit.RenewWait = 20 * time.Millisecond
+	soon := time.Now().Add(50 * time.Millisecond)
+	if _, err := ch.vault.SetRunToken("1234-abcd", runToken, &soon); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(80 * time.Millisecond)
+	// Fetch and push alike, and the server's token does not stand in.
+	for _, q := range []string{"git-upload-pack", "git-receive-pack"} {
+		status, text := ch.git(t, "GET", "acme/shop.git/info/refs?service="+q, "")
+		if status != 403 || !strings.Contains(text, "GitHub token expired at") || !strings.Contains(text, "commits are safe") {
+			t.Fatalf("%s: %d %s", q, status, text)
+		}
+	}
+	select {
+	case r := <-seen:
+		t.Fatalf("GitHub was asked with %q", tokenOf(r))
+	default:
+	}
+	if got := notes.all(); len(got) != 2 || !strings.Contains(got[0], "token_expired fetch") || !strings.Contains(got[1], "token_expired push") {
+		t.Fatalf("notes: %v", got)
+	}
+}
+
+func TestARefusedRunTokenIsTold(t *testing.T) {
+	ch, seen, _ := gitChain(t, Policy{})
+	notes := &tokenNotes{}
+	ch.exit.OnGitHubToken = notes.note
+	if _, err := ch.vault.SetRunToken("1234-abcd", "ghs_fakeRevoked0004", nil); err != nil {
+		t.Fatal(err)
+	}
+	status, text := ch.git(t, "GET", "acme/shop.git/info/refs?service=git-upload-pack", "")
+	if status != 403 || !strings.Contains(text, "refused this run's GitHub token") || strings.Contains(text, "fakeRevoked") {
+		t.Fatalf("revoked: %d %s", status, text)
+	}
+	<-seen
+	if _, err := ch.vault.SetRunToken("1234-abcd", "ghs_fakeNoAccess0005", nil); err != nil {
+		t.Fatal(err)
+	}
+	if status, _ := ch.git(t, "GET", "acme/shop.git/info/refs?service=git-receive-pack", ""); status != 403 {
+		t.Fatalf("no access: %d", status)
+	}
+	<-seen
+	if got := notes.all(); len(got) != 2 || got[0] != "1234-abcd github.token_refused fetch acme/shop 401" || got[1] != "1234-abcd github.token_refused push acme/shop 403" {
+		t.Fatalf("notes: %v", got)
+	}
+	// The server's own token is not told about: it is no caller's.
+	if err := ch.vault.RemoveRunToken("1234-abcd"); err != nil {
+		t.Fatal(err)
+	}
+	c, err := ch.vault.Add("", vault.GitHubToken, "", "github_pat_fakeRevoked0006")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch.vault.Update(c.ID, nil, true)
+	if status, text := ch.git(t, "GET", "acme/shop.git/info/refs?service=git-upload-pack", ""); status != 403 || !strings.Contains(text, "check that it may reach") {
+		t.Fatalf("server token refused: %d %s", status, text)
+	}
+	<-seen
+	if got := notes.all(); len(got) != 2 {
+		t.Fatalf("notes: %v", got)
 	}
 }
