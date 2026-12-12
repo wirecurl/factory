@@ -151,3 +151,24 @@ test("questions about lines form threads, and one still open fails when the sand
   ])
   assert.equal(v.items.filter((it) => it.kind === "notice" && it.text.startsWith("Ada asked about src/a.ts:3-5")).length, 1)
 })
+
+test("trouble with the run's own GitHub token shows, and so does the renewal that ends it", () => {
+  seq = 0
+  const v = apply(emptyView, [
+    ev("github.token_renewed", { kind: "installation" }),
+    ev("github.token_expired", { kind: "installation", use: "push", repo: "octo/shop" }),
+    ev("github.token_renewed", { kind: "installation", by: "workbench" }),
+    ev("github.token_refused", { status: 403, repo: "octo/shop" }),
+    ev("github.token_renewed", { kind: "installation" }),
+    ev("github.token_renewed", { kind: "installation" }),
+  ])
+  assert.deepEqual(
+    v.items.map((it) => (it.kind === "notice" ? [it.tone, it.text] : [])),
+    [
+      ["warn", "The run's GitHub token expired as the branch was to be pushed; GitHub waits until whoever started the run hands over a new one. The work in the sandbox is safe"],
+      ["info", "workbench handed a new GitHub token; GitHub can be reached again"],
+      ["error", "GitHub refused the run's token: it may not reach octo/shop; whoever started the run must hand over a new one"],
+      ["info", "The run got a new GitHub token; GitHub can be reached again"],
+    ],
+  )
+})

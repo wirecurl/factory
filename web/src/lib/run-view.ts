@@ -126,6 +126,8 @@ export interface RunView {
   // the last turn failed because the credential's limit was reached; the
   // text of the message it was asked
   limitHit?: { message: string; prompt: string }
+  // the run's own GitHub token expired or was refused, and no new one came
+  tokenTrouble?: boolean
   asides: AsideThread[]
 }
 
@@ -541,6 +543,25 @@ function step(prev: RunView, e: FactoryEvent): RunView {
     case "git.failed":
       v.gitChanges++
       notice(`${d.op === "clone" ? "Cloning" : d.op === "commit" ? "Committing" : "Pushing"} failed: ${d.message}`, "error")
+      break
+    case "github.token_expired":
+      v.tokenTrouble = true
+      notice(
+        `The run's GitHub token expired${d.use === "push" ? " as the branch was to be pushed" : ""}; GitHub waits until whoever started the run hands over a new one. The work in the sandbox is safe`,
+        "warn",
+      )
+      break
+    case "github.token_refused":
+      v.tokenTrouble = true
+      notice(
+        `GitHub refused the run's token${d.status === 403 ? `: it may not reach ${d.repo || "the repository"}` : ""}; whoever started the run must hand over a new one`,
+        "error",
+      )
+      break
+    case "github.token_renewed":
+      // Short-lived tokens are renewed every hour; only a renewal that ends trouble is news.
+      if (v.tokenTrouble) notice(`${d.by ? `${d.by} handed` : "The run got"} a new GitHub token; GitHub can be reached again`)
+      v.tokenTrouble = false
       break
     case "work.saved":
       v.gitChanges++
