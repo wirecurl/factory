@@ -430,11 +430,43 @@ func TestPatternNamesExactlyOneDestination(t *testing.T) {
 		{"db.example", 5432, "db.example:5432"},
 		{"203.0.113.9", 443, "203.0.113.9"},
 		{"::1", 443, ""},
+		{"10.0.0.1", 443, ""},
+		{"169.254.169.254", 80, ""},
 		{"localhost", 443, ""},
 		{"*.example.com", 443, ""},
 	} {
 		if got := Pattern(c.host, c.port); got != c.want {
 			t.Errorf("Pattern(%q, %d) = %q, want %q", c.host, c.port, got, c.want)
+		}
+	}
+}
+
+func TestEntriesPeopleEnterArePublic(t *testing.T) {
+	for _, bad := range []string{"10.0.0.1", "127.0.0.1:8080", "169.254.169.254", "*.1.2.3.4", "100.64.0.1"} {
+		if (Policy{Allow: []string{bad}}).Check() == nil {
+			t.Errorf("the policy takes %q", bad)
+		}
+	}
+	// A policy kept from before is only validated, so it still loads.
+	if err := (Policy{Allow: []string{"10.0.0.1"}}).Validate(); err != nil {
+		t.Errorf("an old policy no longer loads: %v", err)
+	}
+	if err := (Policy{Allow: DefaultAllow}).Check(); err != nil {
+		t.Errorf("the default: %v", err)
+	}
+	for in, want := range map[string]string{
+		"UI.Shadcn.com.":     "ui.shadcn.com",
+		" *.example.com ":    "*.example.com",
+		"*.pkg.example:8443": "*.pkg.example:8443",
+		"203.0.113.9":        "203.0.113.9",
+	} {
+		if got, err := CheckPattern(in); err != nil || got != want {
+			t.Errorf("CheckPattern(%q) = %q, %v", in, got, err)
+		}
+	}
+	for _, bad := range []string{"", "*", "localhost", "a b.com", "x.com:99999", "http://x.com", "x.com/path"} {
+		if _, err := CheckPattern(bad); err == nil {
+			t.Errorf("the policy takes %q", bad)
 		}
 	}
 }

@@ -228,6 +228,10 @@ func (s *Server) putEgressPolicy(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "body must be JSON")
 		return
 	}
+	if err := p.Check(); err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	c := s.Config.Get()
 	c.Egress = p
 	if err := s.Config.Put(c); err != nil {

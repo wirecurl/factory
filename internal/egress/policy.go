@@ -77,6 +77,40 @@ func parsePattern(a string) (host string, port int, err error) {
 	return host, port, nil
 }
 
+// Check is Validate for a policy people enter: an address must also be
+// public, as the dialer would refuse it anyway. A policy read from disk is
+// only validated, so an old entry cannot cost the server its config.
+func (p Policy) Check() error {
+	for _, a := range p.Allow {
+		if _, err := CheckPattern(a); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// CheckPattern checks an entry people enter for the allowlist, refusing an
+// address that is not public or a wildcard over an address, and returns it
+// as the allowlist keeps it.
+func CheckPattern(a string) (string, error) {
+	if strings.Contains(a, "/") {
+		return "", fmt.Errorf("%q is not a host name; use example.com, *.example.com or example.com:8443", a)
+	}
+	host, port, err := parsePattern(a)
+	if err != nil {
+		return "", err
+	}
+	host = strings.TrimSuffix(host, ".")
+	name := strings.TrimPrefix(host, "*.")
+	if ip, err := netip.ParseAddr(name); err == nil && (name != host || !Public(ip)) {
+		return "", fmt.Errorf("%q is not a public address", a)
+	}
+	if port != 0 {
+		return net.JoinHostPort(host, strconv.Itoa(port)), nil
+	}
+	return host, nil
+}
+
 // Permits says whether a sandbox may connect to host:port.
 func (p Policy) Permits(host string, port int) bool {
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
@@ -105,14 +139,14 @@ func (p Policy) Permits(host string, port int) bool {
 
 // Pattern returns the allowlist entry that permits exactly host:port, or ""
 // when host is not something the allowlist can name, such as an IPv6
-// address.
+// address or one that is not public.
 func Pattern(host string, port int) string {
 	host = strings.ToLower(strings.TrimSuffix(host, "."))
 	p := host
 	if port != 80 && port != 443 {
 		p = net.JoinHostPort(host, strconv.Itoa(port))
 	}
-	if h, _, err := parsePattern(p); err != nil || strings.HasPrefix(h, "*.") {
+	if c, err := CheckPattern(p); err != nil || strings.HasPrefix(c, "*.") {
 		return ""
 	}
 	return p
