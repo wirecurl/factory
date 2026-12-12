@@ -95,8 +95,6 @@ func (s *Server) gh(cred string) (*github.Client, vault.Credential, error) {
 	return &github.Client{Token: secret, Base: s.GitHubAPI}, c, nil
 }
 
-var tokenPrefixes = []string{"github_pat_", "ghp_", "gho_", "ghu_", "ghs_"}
-
 func (s *Server) putGit(w http.ResponseWriter, r *http.Request) {
 	var body GitRequest
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<14)).Decode(&body); err != nil {
@@ -115,11 +113,7 @@ func (s *Server) putGit(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, "this server keeps no credentials, so it cannot keep a GitHub token")
 			return
 		}
-		known := false
-		for _, p := range tokenPrefixes {
-			known = known || strings.HasPrefix(body.Token, p)
-		}
-		if !known {
+		if vault.GitHubTokenKind(body.Token) == "" {
 			fail(w, http.StatusBadRequest, "a GitHub token starts with github_pat_ or ghp_")
 			return
 		}
@@ -189,8 +183,10 @@ func (s *Server) listRepos(w http.ResponseWriter, r *http.Request) {
 }
 
 // newRepo checks the repository and base branch a new run asks for and
-// makes the run's repository from them.
-func (s *Server) newRepo(ctx context.Context, name, base string) (*host.Repo, error) {
+// makes the run's repository from them. With a token of the run's own, it
+// is checked with that one, and the commits are not by the server token's
+// account.
+func (s *Server) newRepo(ctx context.Context, name, base string, own *GitHubTokenRequest) (*host.Repo, error) {
 	name, err := repo.Parse(name)
 	if err != nil {
 		return nil, err
@@ -200,6 +196,17 @@ func (s *Server) newRepo(ctx context.Context, name, base string) (*host.Repo, er
 		return nil, fmt.Errorf("%q is not a branch name", base)
 	}
 	c := s.Config.Get().Git
+	if own != nil {
+		info, gh, err := s.checkRunToken(ctx, *own, name)
+		if err != nil {
+			return nil, err
+		}
+		if base == "" {
+			base = info.DefaultBranch
+		}
+		a := s.ownAuthor(ctx, c, gh, own.Author)
+		return &host.Repo{Name: info.Name, Base: base, Branch: c.Branch("{run}"), Author: &a}, nil
+	}
 	// With a token, GitHub says whether the repository is there and which
 	// branch is its default. Without one, public repositories can still be
 	// cloned, but not pushed to.
@@ -226,7 +233,7 @@ type RunGit struct {
 	// Links on GitHub: the branch and the comparison with the base.
 	Branch  string `json:"branchUrl"`
 	Compare string `json:"compareUrl"`
-	// CanPush says a GitHub token is connected.
+	// CanPush says the run has a GitHub token: its own, or the server's.
 	CanPush bool `json:"canPush"`
 	// Saved is what was kept of the work when the work state went.
 	Saved *repo.Saved `json:"saved,omitempty"`
@@ -274,8 +281,8 @@ func (s *Server) runGit(w http.ResponseWriter, r *http.Request) {
 	}
 	out := RunGit{Repo: run.Repo, Branch: "https://github.com/" + run.Repo.Name + "/tree/" + run.Repo.Branch,
 		Compare: "https://github.com/" + run.Repo.Name + "/compare/" + run.Repo.Base + "..." + run.Repo.Branch}
-	_, _, err = s.gh(s.Config.Get().Git.Credential)
-	out.CanPush = err == nil
+	_, access, err := s.runGH(id)
+	out.CanPush = err == nil || access.Own
 	if run.State == host.StateExpired {
 		out.Saved = s.savedWork(id)
 		out.Error = "The run's work state is gone; what was pushed is on GitHub."
@@ -312,7 +319,7 @@ func (s *Server) refreshPull(ctx context.Context, run *host.Run) *host.PullReque
 	}
 	s.git.pulls[run.ID] = time.Now()
 	s.git.mu.Unlock()
-	gh, _, err := s.gh(s.Config.Get().Git.Credential)
+	gh, _, err := s.runGH(run.ID)
 	if err != nil {
 		return nil
 	}
@@ -350,8 +357,8 @@ func (s *Server) gitOp(op string) http.HandlerFunc {
 			by = u.Name
 		}
 		if op == "push" {
-			if _, _, err := s.gh(s.Config.Get().Git.Credential); err != nil {
-				fail(w, http.StatusBadRequest, err.Error())
+			if _, access, err := s.runGH(id); err != nil {
+				failCode(w, tokenStatus(err, http.StatusBadRequest), s.tokenTrouble(id, access, "push", s.repoName(id), err))
 				return
 			}
 		}
@@ -393,7 +400,7 @@ func (s *Server) openPull(w http.ResponseWriter, r *http.Request) {
 	}
 	pr, code, err := s.OpenPullRequest(r.Context(), id, body, by)
 	if err != nil {
-		fail(w, code, err.Error())
+		failCode(w, code, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, pr)
@@ -410,16 +417,21 @@ func (s *Server) OpenPullRequest(ctx context.Context, id string, body PullReques
 		return nil, http.StatusBadRequest, errors.New("the run has no repository")
 	}
 	cfg := s.Config.Get()
-	gh, _, err := s.gh(cfg.Git.Credential)
+	gh, access, err := s.runGH(id)
+	trouble := func(err error) error { return s.tokenTrouble(id, access, "pull_request", run.Repo.Name, err) }
 	if err != nil {
-		return nil, http.StatusBadRequest, err
+		return nil, tokenStatus(err, http.StatusBadRequest), trouble(err)
 	}
 	if run.State != host.StateExpired {
 		if _, err := s.Fleet.Git(ctx, id, hostapi.GitRequest{Op: "push", By: by}); err != nil {
 			return nil, status(err), fmt.Errorf("push: %w", err)
 		}
 	}
-	if p, found, err := gh.FindPull(ctx, run.Repo.Name, run.Repo.Branch); err == nil && found && p.State == "open" {
+	p, found, err := gh.FindPull(ctx, run.Repo.Name, run.Repo.Branch)
+	if err = trouble(err); tokenStatus(err, 0) != 0 {
+		return nil, http.StatusConflict, err
+	}
+	if err == nil && found && p.State == "open" {
 		pr := host.PullRequest{Number: p.Number, URL: p.URL, Title: p.Title, State: p.State, Draft: p.Draft, Opened: time.Now().UTC(), By: by}
 		if _, err := s.Fleet.SetPullRequest(ctx, id, pr); err != nil {
 			return nil, status(err), err
@@ -446,23 +458,33 @@ func (s *Server) OpenPullRequest(ctx context.Context, id string, body PullReques
 	if base == "" {
 		info, err := gh.Repo(ctx, run.Repo.Name)
 		if err != nil {
-			return nil, http.StatusBadGateway, err
+			err = trouble(err)
+			return nil, tokenStatus(err, http.StatusBadGateway), err
 		}
 		base = info.DefaultBranch
 	}
-	p, err := gh.OpenPull(ctx, run.Repo.Name, github.NewPull{Title: title, Body: strings.TrimSpace(text), Head: run.Repo.Branch, Base: base, Draft: draft})
+	p, err = gh.OpenPull(ctx, run.Repo.Name, github.NewPull{Title: title, Body: strings.TrimSpace(text), Head: run.Repo.Branch, Base: base, Draft: draft})
 	if err != nil {
 		var ge *github.Error
 		if errors.As(err, &ge) && ge.Status == http.StatusUnprocessableEntity && strings.Contains(ge.Message, "No commits") {
 			return nil, http.StatusConflict, errors.New("the branch has no commits the base lacks; commit the changes first")
 		}
-		return nil, http.StatusBadGateway, err
+		err = trouble(err)
+		return nil, tokenStatus(err, http.StatusBadGateway), err
 	}
 	pr := host.PullRequest{Number: p.Number, URL: p.URL, Title: p.Title, State: p.State, Draft: p.Draft, Opened: time.Now().UTC(), By: by}
 	if _, err := s.Fleet.SetPullRequest(ctx, id, pr); err != nil {
 		return nil, status(err), fmt.Errorf("the pull request %s is open, but the run could not record it: %w", p.URL, err)
 	}
 	return &pr, http.StatusOK, nil
+}
+
+// repoName is the run's repository, for messages; "" when it has none.
+func (s *Server) repoName(id string) string {
+	if run, err := s.Store.Load(id); err == nil && run.Repo != nil {
+		return run.Repo.Name
+	}
+	return ""
 }
 
 // lastSummary is what the agent said in its last turn, which it is told

@@ -98,6 +98,9 @@ type Run struct {
 	// Queue, set by the central server and never stored, is the run's
 	// place in its queue while its start or message waits for room.
 	Queue *Queued `json:"queue,omitempty"`
+	// GitHubToken, set by the central server and never stored, is what is
+	// known of the run's own GitHub token, without it.
+	GitHubToken *GitHubToken `json:"githubToken,omitempty"`
 	// Crash, when set, is how the run's last sandbox ended without being
 	// asked to: until a person starts a new one, a preview visit does not
 	// wake it, and the next one does not start the app by itself after it
@@ -139,6 +142,17 @@ type Queued struct {
 	// Error, when set, says why the start failed once it was its turn;
 	// nothing waits then.
 	Error string `json:"error,omitempty"`
+}
+
+// GitHubToken is what is known of a GitHub token a run's caller handed
+// over for the run alone, without the token.
+type GitHubToken struct {
+	// Kind is installation, personal, oauth or user.
+	Kind      string     `json:"kind"`
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+	// Since is when it was handed over.
+	Since   time.Time `json:"since"`
+	Expired bool      `json:"expired"`
 }
 
 // Source is the system and item a run was started from.

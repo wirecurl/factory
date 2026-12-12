@@ -410,6 +410,9 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 			log.Printf("run %s: noting a refused destination: %v", id, err)
 		}
 	}}
+	// The server, made further below, records what becomes of runs' own
+	// GitHub tokens and rebuilds repositories' images.
+	var srvRef atomic.Pointer[server.Server]
 	exit := &egress.Exit{
 		Vault:  vlt,
 		Meter:  ledger,
@@ -440,6 +443,11 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 			return run.Reach.Allow
 		},
 		OnRefused: refused.refused,
+		OnGitHubToken: func(id, typ string, d event.GitHubToken) {
+			if s := srvRef.Load(); s != nil {
+				s.NoteGitHubToken(id, typ, d)
+			}
+		},
 		// A push from the sandbox goes into the run's log, and so to webhooks.
 		OnPush: func(id string, branches []string) {
 			go func() {
@@ -455,7 +463,6 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 	// from sandboxes carry their run and go to the exit.
 	// Repositories' images are built on the sandbox image, so they are built
 	// again after it; the server that knows them comes below.
-	var srvRef atomic.Pointer[server.Server]
 	imgs := &images.Server{Name: d.Image, Dockerfile: sandbox.Dockerfile, AfterBuild: func() {
 		if s := srvRef.Load(); s != nil {
 			s.RebuildRepos()

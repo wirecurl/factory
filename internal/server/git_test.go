@@ -100,14 +100,14 @@ func TestGitSettingsKeepTheTokenInTheVault(t *testing.T) {
 		t.Fatalf("repos: %d %s", status, text)
 	}
 	// A new run's repository is checked and gets the default branch.
-	r, err := srv.newRepo(t.Context(), "https://github.com/octo/shop.git", "")
+	r, err := srv.newRepo(t.Context(), "https://github.com/octo/shop.git", "", nil)
 	if err != nil || r.Name != "octo/shop" || r.Base != "trunk" || r.Branch != "agent/{run}" || r.Author.Name != "Octo Cat" {
 		t.Fatalf("newRepo: %+v %v", r, err)
 	}
-	if _, err := srv.newRepo(t.Context(), "octo/missing", ""); err == nil || !strings.Contains(err.Error(), "no repository") {
+	if _, err := srv.newRepo(t.Context(), "octo/missing", "", nil); err == nil || !strings.Contains(err.Error(), "no repository") {
 		t.Fatalf("missing repo: %v", err)
 	}
-	if _, err := srv.newRepo(t.Context(), "octo/shop", "bad..branch"); err == nil {
+	if _, err := srv.newRepo(t.Context(), "octo/shop", "bad..branch", nil); err == nil {
 		t.Fatal("bad base branch accepted")
 	}
 	// A set author wins; a half one is refused.

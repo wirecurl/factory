@@ -183,7 +183,12 @@ func (f *Fleet) Start(ctx context.Context, hostID string, req hostapi.TurnReques
 	if req.Credential, req.Env, err = f.lend(req.Credential, ""); err != nil {
 		return host.Run{}, err
 	}
-	id := host.NewRunID()
+	// The caller may have chosen the id, to keep what belongs to the run
+	// before it starts.
+	id := req.NewID
+	if id == "" {
+		id = host.NewRunID()
+	}
 	req.NewID = id
 	if req.Repo != nil {
 		req.Repo.Branch = strings.ReplaceAll(req.Repo.Branch, "{run}", id)

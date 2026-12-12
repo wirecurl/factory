@@ -203,6 +203,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/runs/{id}/git/commit", s.gitOp("commit"))
 	mux.HandleFunc("POST /api/runs/{id}/git/push", s.gitOp("push"))
 	mux.HandleFunc("POST /api/runs/{id}/pull-request", s.openPull)
+	mux.HandleFunc("PUT /api/runs/{id}/github-token", s.putGitHubToken)
 	mux.HandleFunc("GET /api/runs/{id}/saved/{name}", s.getSaved)
 	mux.HandleFunc("GET /api/egress", s.getEgress)
 	mux.HandleFunc("PUT /api/egress/policy", s.putEgressPolicy)
@@ -270,7 +271,18 @@ func failErr(w http.ResponseWriter, err error) {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": err.Error(), "code": "host_full", "retryAfter": secs})
 		return
 	}
-	fail(w, status(err), err.Error())
+	failCode(w, status(err), err)
+}
+
+// failCode answers with err and status, and with err's code when it is a
+// TokenError.
+func failCode(w http.ResponseWriter, status int, err error) {
+	var te *TokenError
+	if errors.As(err, &te) {
+		writeJSON(w, status, map[string]string{"error": err.Error(), "code": te.Code})
+		return
+	}
+	fail(w, status, err.Error())
 }
 
 func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
@@ -283,7 +295,7 @@ func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
 		runs = []*host.Run{}
 	}
 	for _, run := range runs {
-		s.Fleet.Decorate(run)
+		s.decorate(run)
 	}
 	writeJSON(w, http.StatusOK, runs)
 }
@@ -316,6 +328,9 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		// App, for a new run, starts the repository's app whenever the
 		// run's sandbox starts, as its factory.yml says.
 		App bool `json:"app"`
+		// GitHub, for a new run in a repository, is a token of its own for
+		// all its GitHub access instead of the server's.
+		GitHub *GitHubTokenRequest `json:"github"`
 	}
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, (maxImages*maxImageBytes*4/3)+(1<<20))).Decode(&body)
 	var tooLarge *http.MaxBytesError
@@ -355,9 +370,30 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "a new run needs an owner: the person who triggers it")
 		return
 	}
+	if body.GitHub != nil {
+		switch {
+		case id != "":
+			fail(w, http.StatusBadRequest, "github is for a new run; renew a run's token with PUT /api/runs/{id}/github-token")
+			return
+		case strings.TrimSpace(body.Repo) == "":
+			fail(w, http.StatusBadRequest, "github needs a repo for the token to work in")
+			return
+		case s.Vault == nil:
+			fail(w, http.StatusBadRequest, "this server keeps no credentials, so it cannot keep a GitHub token")
+			return
+		}
+		if body.GitHub.Author != nil {
+			a, err := checkAuthor(*body.GitHub.Author)
+			if err != nil {
+				fail(w, http.StatusBadRequest, "github: "+err.Error())
+				return
+			}
+			body.GitHub.Author = &a
+		}
+	}
 	if id == "" && strings.TrimSpace(body.Repo) != "" {
-		if req.Repo, err = s.newRepo(r.Context(), body.Repo, body.Base); err != nil {
-			fail(w, http.StatusBadRequest, err.Error())
+		if req.Repo, err = s.newRepo(r.Context(), body.Repo, body.Base, body.GitHub); err != nil {
+			failCode(w, gitHubStatus(err, http.StatusBadRequest), err)
 			return
 		}
 		req.Image = s.repoImage(r.Context(), req.Repo.Name)
@@ -411,10 +447,22 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "keep: "+err.Error())
 		return
 	}
+	// The run's token is kept before it starts: its first sandbox clones
+	// with it.
+	if body.GitHub != nil {
+		req.NewID = host.NewRunID()
+		if _, err := s.Vault.SetRunToken(req.NewID, body.GitHub.Token, body.GitHub.ExpiresAt); err != nil {
+			fail(w, http.StatusBadRequest, "github: "+err.Error())
+			return
+		}
+	}
 	// The turn outlives this request; its outcome is in the event stream.
 	var run host.Run
 	if id == "" {
 		run, err = s.Fleet.Start(r.Context(), body.Host, req)
+		if err != nil && req.NewID != "" {
+			_ = s.Vault.RemoveRunToken(req.NewID)
+		}
 	} else {
 		run, err = s.Fleet.Send(r.Context(), id, req)
 	}
@@ -422,6 +470,7 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		failErr(w, err)
 		return
 	}
+	s.decorate(&run)
 	writeJSON(w, http.StatusAccepted, run)
 }
 
@@ -622,6 +671,7 @@ func (s *Server) RunGCLoop(interval time.Duration) {
 		for _, a := range actions {
 			log.Printf("gc: %s %s %s: %s %s", a.Do, a.Kind, a.Name, a.Reason, a.Error)
 		}
+		s.dropRunTokens()
 		select {
 		case <-s.Ctx.Done():
 			return
@@ -864,6 +914,11 @@ func (s *Server) deleteRun(w http.ResponseWriter, r *http.Request) {
 		failErr(w, err)
 		return
 	}
+	if s.Vault != nil {
+		if err := s.Vault.RemoveRunToken(id); err != nil {
+			log.Printf("run %s: forgetting its GitHub token: %v", id, err)
+		}
+	}
 	writeJSON(w, http.StatusOK, run)
 }
 
@@ -1003,7 +1058,7 @@ func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "no such run")
 		return
 	}
-	s.Fleet.Decorate(run)
+	s.decorate(run)
 	writeJSON(w, http.StatusOK, run)
 }
 

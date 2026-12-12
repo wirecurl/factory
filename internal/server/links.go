@@ -177,10 +177,11 @@ func (s *Server) linksOf(run *host.Run) []Link {
 	return out
 }
 
-// withIssues fills in the issues' titles and states from GitHub, as far
-// as it answers within a moment; what it does not answer stays a number.
-func (s *Server) withIssues(ctx context.Context, links []Link) {
-	gh, _, err := s.gh(s.Config.Get().Git.Credential)
+// withIssues fills in the issues' titles and states from GitHub, with the
+// run's token, as far as it answers within a moment; what it does not
+// answer stays a number.
+func (s *Server) withIssues(ctx context.Context, runID string, links []Link) {
+	gh, _, err := s.runGH(runID)
 	if err != nil {
 		return
 	}
@@ -231,7 +232,7 @@ func (s *Server) runLinks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := RunLinks{Source: run.Source, Links: s.linksOf(run)}
-	s.withIssues(r.Context(), out.Links)
+	s.withIssues(r.Context(), id, out.Links)
 	writeJSON(w, http.StatusOK, out)
 }
 
