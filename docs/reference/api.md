@@ -27,7 +27,7 @@ Requests and answers are JSON. Errors are `{"error": "message"}` with a status: 
 | `DELETE /api/runs/{id}` | Removes the run's work state now; record and event log stay. |
 | `GET /api/runs/{id}/events` | The event log as server-sent events, then live. Resume with `?after=<seq>` or `Last-Event-ID`. |
 | `GET /api/runs/{id}/files` | The tree of `/work`. Also while the run sleeps. |
-| `GET /api/runs/{id}/files/{path}` | One file. |
+| `GET /api/runs/{id}/files/{path}` | One file, as JSON: its text up to 512 KB, no content for a binary file. With `?raw=1` the file as it is; see [A file as it is](#a-file-as-it-is). |
 | `GET /api/runs/{id}/diff` | Everything the run changed since its first sandbox started. |
 | `GET /api/runs/{id}/usage` | What the run's agents used, counted from the provider's answers: requests, tokens by kind (`input`, `cacheWrite`, `cacheHour`, `cacheRead`, `output`) and cost in US dollars at list prices, in all and per model. `unpriced` counts answers from models without a known price. |
 | `GET /api/runs/{id}/attachments/{name}` | A picture sent to the run, as named in its `user.message` event. |
@@ -174,6 +174,39 @@ PATCH /api/runs/{id}
 ```
 
 All fields are optional. `idleTimeout: "default"` goes back to the host setting. In `roles`, a profile id turns a role on, `""` turns it off, and roles not named stay. `services` replaces how the run's servers start again after sleep: one per port, the command run with `sh -c`, `dir` absolute or left out for the work directory; services the runner detects later never replace these. `wakeOnVisit: false` keeps a visit to the preview from starting the app; `true` or `"default"` lets it, which is the default. `startApp` starts the app with every sandbox of the run. `credential` switches the credential the agent uses, by id: of the same kind with the next request, of another kind with a new sandbox once the agent is idle. A subscription of someone other than the run's owner is refused with 403.
+
+### A file as it is
+
+```sh
+curl -fsS -H "Authorization: Bearer $FACTORY_KEY" -o shot.png \
+  "https://factory.example.com/api/runs/$RUN/files/.workbench/shot.png?raw=1"
+```
+
+```
+200
+Content-Type: image/png
+Content-Length: 48213
+Content-Disposition: attachment; filename=shot.png
+X-Content-Type-Options: nosniff
+Content-Security-Policy: default-src 'none'; sandbox
+```
+
+The body is the file's bytes, up to 10 MB (10485760 bytes, that size included). Files Git ignores come too, such as what an agent writes for its caller.
+
+- The path is relative to `/work`, without `.` or `..` parts. A symbolic link is followed only when it is relative and stays inside `/work`. Only regular files are read.
+- `Content-Type` comes from the content: `image/png`, `image/jpeg`, `image/gif` and `image/webp` for pictures, `text/plain; charset=utf-8` for text, `application/json` for text in a `.json` file, and `application/octet-stream` for everything else, HTML and SVG included.
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `bad_path` | The path is absolute, has `.` or `..` parts, or leads out of `/work` through a symbolic link. |
+| 400 | `not_a_file` | A directory, a pipe or a device. |
+| 404 | `no_file` | There is no such file. |
+| 413 | `file_too_large` | The file is larger than 10 MB. The message says how large. |
+| 404 | | There is no such run. |
+| 409 | | The run's work state is gone, or it waits in the queue and has none yet. |
+| 503 | | The run's host is not connected. |
+
+Reading is the same as for the file tree: in the awake sandbox, or, while the run sleeps, has failed or was interrupted, in a short-lived container that mounts the work state read-only, without network. It neither wakes the run nor keeps it awake.
 
 ## Agent and settings
 
