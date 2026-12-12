@@ -24,6 +24,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -34,6 +35,7 @@ const (
 	MaxEntries   = 5000
 	MaxFileBytes = 512 << 10
 	MaxDiffBytes = 4 << 20
+	MaxRawBytes  = 10 << 20
 )
 
 // Skipped directories appear in the tree but are not descended into.
@@ -141,6 +143,113 @@ func ReadFile(root, rel string) (File, error) {
 	}
 	out.Text = string(b)
 	return out, nil
+}
+
+// Refusals of ReadRaw that its caller tells apart.
+var (
+	ErrBadPath  = errors.New("the path must be relative to the work directory, without . or .. parts")
+	ErrNoFile   = errors.New("no such file")
+	ErrNotFile  = errors.New("not a regular file")
+	ErrTooLarge = errors.New("file too large")
+)
+
+// CheckPath refuses a path ReadRaw does not take: absolute, not in its
+// shortest form, or leading up out of the work directory.
+func CheckPath(rel string) error {
+	if rel == "" || rel == "." || path.IsAbs(rel) || path.Clean(rel) != rel ||
+		rel == ".." || strings.HasPrefix(rel, "../") || strings.ContainsRune(rel, 0) {
+		return ErrBadPath
+	}
+	return nil
+}
+
+// ReadRaw returns a regular file below root as it is, up to MaxRawBytes.
+// Symbolic links are followed only while they are relative and stay below
+// root, also when the tree changes during the read.
+func ReadRaw(root, rel string) ([]byte, error) {
+	if err := CheckPath(rel); err != nil {
+		return nil, err
+	}
+	r, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	// Stat first, so that a device or a pipe is never opened.
+	info, err := r.Stat(rel)
+	if err != nil {
+		return nil, rootError(rel, err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%w: %s", ErrNotFile, rel)
+	}
+	if info.Size() > MaxRawBytes {
+		return nil, tooLarge(rel, info.Size())
+	}
+	f, err := r.OpenFile(rel, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, rootError(rel, err)
+	}
+	defer f.Close()
+	if info, err = f.Stat(); err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%w: %s", ErrNotFile, rel)
+	}
+	b, err := io.ReadAll(io.LimitReader(f, MaxRawBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > MaxRawBytes {
+		return nil, tooLarge(rel, int64(len(b)))
+	}
+	return b, nil
+}
+
+func tooLarge(rel string, size int64) error {
+	return fmt.Errorf("%w: %s has %d bytes, more than the %d a raw read hands out", ErrTooLarge, rel, size, MaxRawBytes)
+}
+
+func rootError(rel string, err error) error {
+	var errno syscall.Errno
+	switch {
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR):
+		return fmt.Errorf("%w: %s", ErrNoFile, rel)
+	case !errors.As(err, &errno):
+		// os.Root reports a way out, also through an absolute link, with an
+		// error of its own instead of the system's.
+		return ErrOutside
+	}
+	return err
+}
+
+// exitCodes carry ReadRaw's refusals through Docker, which passes on only
+// the exit status and the message.
+var exitCodes = []struct {
+	err  error
+	code int
+}{{ErrBadPath, 3}, {ErrOutside, 4}, {ErrNoFile, 5}, {ErrNotFile, 6}, {ErrTooLarge, 7}}
+
+// ExitCode is the exit status "factory" ends with after err.
+func ExitCode(err error) int {
+	for _, c := range exitCodes {
+		if errors.Is(err, c.err) {
+			return c.code
+		}
+	}
+	return 1
+}
+
+// ExitError is the refusal behind an exit status of "factory inspect raw",
+// or nil.
+func ExitError(code int) error {
+	for _, c := range exitCodes {
+		if c.code == code {
+			return c.err
+		}
+	}
+	return nil
 }
 
 // isBinary treats data with NUL bytes or invalid UTF-8 as binary. cut says
@@ -337,13 +446,14 @@ func parseStats(numstat, status []byte) []FileStat {
 	return files
 }
 
-// Main is "factory inspect <tree|file PATH|diff|git BASE|baseline>". It prints JSON on
-// success and a message on failure.
+// Main is "factory inspect <tree|file PATH|raw PATH|diff|git BASE|baseline>".
+// It prints JSON, or the file itself for raw, on success and a message on
+// failure.
 func Main(args []string, stdout io.Writer) error {
 	root := envOr("FACTORY_WORK", "/work")
 	home := envOr("HOME", "/home/node")
 	if len(args) == 0 {
-		return errors.New("inspect: want tree, file PATH, diff or baseline")
+		return errors.New("inspect: want tree, file PATH, raw PATH, diff or baseline")
 	}
 	var v any
 	var err error
@@ -355,6 +465,16 @@ func Main(args []string, stdout io.Writer) error {
 			return errors.New("inspect file: missing path")
 		}
 		v, err = ReadFile(root, args[1])
+	case "raw":
+		if len(args) < 2 {
+			return errors.New("inspect raw: missing path")
+		}
+		b, err := ReadRaw(root, args[1])
+		if err != nil {
+			return err
+		}
+		_, err = stdout.Write(b)
+		return err
 	case "diff":
 		v, err = DiffBaseline(root, Baseline(home))
 	case "git":

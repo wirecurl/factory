@@ -1,11 +1,13 @@
 package inspect
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -81,6 +83,101 @@ func TestReadFileStaysInsideTheWorkTree(t *testing.T) {
 	write(t, root, "big", big)
 	if f, err := ReadFile(root, "big"); err != nil || !f.Truncated || f.Binary || len(f.Text) != MaxFileBytes {
 		t.Errorf("big = truncated %v binary %v len %d, %v", f.Truncated, f.Binary, len(f.Text), err)
+	}
+}
+
+func TestReadRawHandsOutFilesAsTheyAre(t *testing.T) {
+	root := t.TempDir()
+	png := "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR \n\t "
+	write(t, root, ".workbench/shot.png", png)
+	write(t, root, "notes.txt", "hello\n")
+	write(t, root, "empty", "")
+	write(t, root, "sub/a.txt", "a")
+	if err := os.Symlink("../notes.txt", filepath.Join(root, "sub", "up")); err != nil {
+		t.Fatal(err)
+	}
+	for rel, want := range map[string]string{".workbench/shot.png": png, "notes.txt": "hello\n", "empty": "", "sub/up": "hello\n"} {
+		if b, err := ReadRaw(root, rel); err != nil || string(b) != want {
+			t.Errorf("%s = %q, %v; want %q", rel, b, err, want)
+		}
+	}
+}
+
+func TestReadRawStopsAtItsLimit(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "at", strings.Repeat("x", MaxRawBytes))
+	write(t, root, "above", strings.Repeat("x", MaxRawBytes+1))
+	if b, err := ReadRaw(root, "at"); err != nil || len(b) != MaxRawBytes {
+		t.Errorf("a file of exactly the limit = %d bytes, %v", len(b), err)
+	}
+	_, err := ReadRaw(root, "above")
+	if !errors.Is(err, ErrTooLarge) || !strings.Contains(err.Error(), fmt.Sprint(MaxRawBytes+1)) {
+		t.Errorf("a file above the limit = %v, want ErrTooLarge with its size", err)
+	}
+}
+
+func TestReadRawRefusesWhatIsNotAFileBelowTheRoot(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	write(t, outside, "secret", "token")
+	write(t, root, "a.txt", "a")
+	write(t, root, "dir/b.txt", "b")
+	for name, target := range map[string]string{
+		"out-abs":     filepath.Join(outside, "secret"),
+		"out-rel":     "../" + filepath.Base(outside) + "/secret",
+		"in-abs":      filepath.Join(root, "a.txt"),
+		"dir/out-rel": "../../" + filepath.Base(outside) + "/secret",
+		"dangling":    "missing",
+		"to-dir":      "dir",
+	} {
+		if err := os.Symlink(target, filepath.Join(root, filepath.FromSlash(name))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := syscall.Mkfifo(filepath.Join(root, "pipe"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		rel  string
+		want error
+	}{
+		{"", ErrBadPath},
+		{".", ErrBadPath},
+		{"..", ErrBadPath},
+		{"../a.txt", ErrBadPath},
+		{"dir/../a.txt", ErrBadPath},
+		{"dir/../../" + filepath.Base(outside) + "/secret", ErrBadPath},
+		{"./a.txt", ErrBadPath},
+		{"dir//b.txt", ErrBadPath},
+		{"dir/", ErrBadPath},
+		{"/etc/passwd", ErrBadPath},
+		{filepath.Join(outside, "secret"), ErrBadPath},
+		{"a\x00b", ErrBadPath},
+		{"out-abs", ErrOutside},
+		{"out-rel", ErrOutside},
+		{"dir/out-rel", ErrOutside},
+		{"in-abs", ErrOutside}, // absolute links are not followed, even into the root
+		{"dir", ErrNotFile},
+		{"to-dir", ErrNotFile},
+		{"pipe", ErrNotFile}, // and the read does not hang on it
+		{"missing.txt", ErrNoFile},
+		{"dangling", ErrNoFile},
+		{"a.txt/x", ErrNoFile},
+	} {
+		if b, err := ReadRaw(root, c.rel); !errors.Is(err, c.want) || b != nil {
+			t.Errorf("%q = %q, %v; want %v", c.rel, b, err, c.want)
+		}
+	}
+}
+
+func TestReadRawRefusalsSurviveTheExitStatus(t *testing.T) {
+	for _, err := range []error{ErrBadPath, ErrOutside, ErrNoFile, ErrNotFile, ErrTooLarge} {
+		code := ExitCode(fmt.Errorf("%w: x", err))
+		if code == 1 || ExitError(code) != err {
+			t.Errorf("%v: exit %d gives back %v", err, code, ExitError(code))
+		}
+	}
+	if code := ExitCode(errors.New("other")); code != 1 || ExitError(code) != nil {
+		t.Errorf("another failure exits with %d", code)
 	}
 }
 
