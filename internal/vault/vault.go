@@ -168,6 +168,8 @@ type Vault struct {
 	creds map[string]*record
 	dirty bool
 	timer *time.Timer
+
+	runs runTokens
 }
 
 // Open loads the credentials in dir, with the key in keyFile. A missing
@@ -187,9 +189,12 @@ func Open(dir, keyFile string) (*Vault, error) {
 			v.creds[r.ID] = r
 		}
 	}
+	if err := v.loadRunTokens(dir); err != nil {
+		return nil, err
+	}
 	key, err := os.ReadFile(keyFile)
 	switch {
-	case errors.Is(err, os.ErrNotExist) && len(v.creds) == 0:
+	case errors.Is(err, os.ErrNotExist) && len(v.creds) == 0 && len(v.runs.list) == 0:
 		key = make([]byte, 32)
 		if _, err := rand.Read(key); err != nil {
 			return nil, err
@@ -219,9 +224,15 @@ func Open(dir, keyFile string) (*Vault, error) {
 			return nil, fmt.Errorf("credential %s cannot be read with this key: %w", r.Name, err)
 		}
 	}
+	for id, r := range v.runs.list {
+		if _, err := v.openSealed(runAAD(id), r.Sealed); err != nil {
+			return nil, fmt.Errorf("the GitHub token of run %s cannot be read with this key: %w", id, err)
+		}
+	}
 	return v, nil
 }
 
+// seal encrypts secret bound to id: it opens only with the same id.
 func (v *Vault) seal(id, secret string) string {
 	nonce := make([]byte, v.aead.NonceSize())
 	if _, err := rand.Read(nonce); err != nil {
@@ -230,13 +241,15 @@ func (v *Vault) seal(id, secret string) string {
 	return base64.StdEncoding.EncodeToString(v.aead.Seal(nonce, nonce, []byte(secret), []byte(id)))
 }
 
-func (v *Vault) open(r *record) (string, error) {
-	b, err := base64.StdEncoding.DecodeString(r.Sealed)
+func (v *Vault) open(r *record) (string, error) { return v.openSealed(r.ID, r.Sealed) }
+
+func (v *Vault) openSealed(id, sealed string) (string, error) {
+	b, err := base64.StdEncoding.DecodeString(sealed)
 	if err != nil || len(b) < v.aead.NonceSize() {
 		return "", errors.New("damaged record")
 	}
 	n := v.aead.NonceSize()
-	out, err := v.aead.Open(nil, b[:n], b[n:], []byte(r.ID))
+	out, err := v.aead.Open(nil, b[:n], b[n:], []byte(id))
 	if err != nil {
 		return "", err
 	}
