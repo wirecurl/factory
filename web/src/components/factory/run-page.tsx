@@ -347,7 +347,7 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
             message being written is still there; the title says when the
             run needs the user. */}
         <section aria-label="Conversation" className={cn("flex min-h-0 min-w-0 flex-1 flex-col", focused && "hidden")}>
-          <Chat run={id} view={view} openKey={pending?.key} width={open && !over ? "max-w-full" : "max-w-215"} />
+          <Chat run={id} owner={run?.owner} view={view} openKey={pending?.key} width={open && !over ? "max-w-full" : "max-w-215"} />
           <div className={cn("mx-auto w-full px-6 pb-4 max-md:px-2 max-md:pb-safe-3", open && !over ? "max-w-full" : "max-w-215")}>{docks}</div>
         </section>
         {over ? (

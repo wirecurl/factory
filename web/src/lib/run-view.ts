@@ -20,7 +20,8 @@ export interface PlanEntry {
   status: "pending" | "in_progress" | "completed"
 }
 
-// ReachTarget is one destination a run asked for, with its decision.
+// ReachTarget is one destination a run asked for or was given, with its
+// decision.
 export interface ReachTarget {
   target: string
   time: string
@@ -516,15 +517,27 @@ function step(prev: RunView, e: FactoryEvent): RunView {
       break
     }
     case "reach.decided": {
+      const decision = String(d.decision ?? "")
       const i = v.items.findIndex((it) => it.kind === "reach" && it.targets.some((t) => t.target === d.target && !t.decision))
       if (i >= 0) {
         const it = v.items[i] as Extract<Item, { kind: "reach" }>
         const items = v.items.slice()
         items[i] = {
           ...it,
-          targets: it.targets.map((t) => (t.target === d.target && !t.decision ? { ...t, decision: String(d.decision ?? ""), by: d.by } : t)),
+          targets: it.targets.map((t) => (t.target === d.target && !t.decision ? { ...t, decision, by: d.by } : t)),
         }
         v.items = items
+        break
+      }
+      // Decided without a question: allowed up front or later, or taken
+      // back. Such lines one after another are one item.
+      const target: ReachTarget = { target: String(d.target ?? ""), time: e.time, decision, by: d.by }
+      if (last?.kind === "reach" && last.targets.every((t) => t.decision)) {
+        const items = v.items.slice()
+        items[items.length - 1] = { ...last, targets: [...last.targets, target] }
+        v.items = items
+      } else {
+        push({ kind: "reach", key, time: e.time, targets: [target] })
       }
       break
     }

@@ -220,7 +220,7 @@ function blocks(items: Item[], open?: string): Block[] {
 
 // AgentText is what the agent said, with the files, lines, commits, pull
 // requests and ports it names as links.
-function ChatItem({ item, run, animating }: { item: Item; run: string; animating: boolean }) {
+function ChatItem({ item, run, owner, animating }: { item: Item; run: string; owner?: string; animating: boolean }) {
   switch (item.kind) {
     case "user":
       return <UserMessage item={item} run={run} />
@@ -237,7 +237,7 @@ function ChatItem({ item, run, animating }: { item: Item; run: string; animating
     case "notice":
       return <NoticeLine item={item} />
     case "reach":
-      return <ReachRequest item={item} run={run} />
+      return <ReachRequest item={item} run={run} owner={owner} />
     case "app":
       return <AppRequest item={item} run={run} />
     case "turn":
@@ -247,7 +247,7 @@ function ChatItem({ item, run, animating }: { item: Item; run: string; animating
   }
 }
 
-export function Chat({ run, view, openKey, width }: { run: string; view: RunView; openKey?: string; width: string }) {
+export function Chat({ run, owner, view, openKey, width }: { run: string; owner?: string; view: RunView; openKey?: string; width: string }) {
   const working = view.openTurns.length > 0 && !openKey
   const list = blocks(view.items, openKey)
   return (
@@ -263,7 +263,7 @@ export function Chat({ run, view, openKey, width }: { run: string; view: RunView
               ) : b.kind === "routine" ? (
                 <Routine items={b.items} />
               ) : (
-                <ChatItem item={b.item} run={run} animating={i === list.length - 1 && view.openTurns.length > 0} />
+                <ChatItem item={b.item} run={run} owner={owner} animating={i === list.length - 1 && view.openTurns.length > 0} />
               )}
             </div>
           ))

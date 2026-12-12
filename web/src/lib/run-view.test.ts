@@ -110,6 +110,27 @@ test("what the agent started for its turn is stopped after it, and says why", ()
   ])
 })
 
+test("destinations decided without a question are lines of their own", () => {
+  seq = 0
+  const v = apply(emptyView, [
+    ev("reach.decided", { target: "ui.shadcn.com", decision: "run", by: "bob" }),
+    ev("reach.decided", { target: "*.example.com", decision: "run", by: "bob" }),
+    ev("reach.asked", { target: "quay.io", host: "quay.io", port: 443 }),
+    // Allowed while a question is open: the question stays open.
+    ev("reach.decided", { target: "registry.example.org", decision: "run", by: "bob" }),
+    ev("reach.decided", { target: "quay.io", decision: "no", by: "ada" }),
+    ev("reach.decided", { target: "ui.shadcn.com", decision: "no", by: "bob" }),
+  ])
+  assert.deepEqual(
+    v.items.flatMap((it) => (it.kind === "reach" ? [it.targets.map((t) => [t.target, t.decision ?? "", t.by ?? ""])] : [])),
+    [
+      [["ui.shadcn.com", "run", "bob"], ["*.example.com", "run", "bob"]],
+      [["quay.io", "no", "ada"]],
+      [["registry.example.org", "run", "bob"], ["ui.shadcn.com", "no", "bob"]],
+    ],
+  )
+})
+
 test("refused destinations asked one after another are one request", () => {
   seq = 0
   const v = apply(emptyView, [
