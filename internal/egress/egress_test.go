@@ -525,6 +525,9 @@ func TestEntriesPeopleEnterArePublic(t *testing.T) {
 		if (Policy{Allow: []string{bad}}).Check() == nil {
 			t.Errorf("the policy takes %q", bad)
 		}
+		if _, err := RunPattern(bad); err == nil {
+			t.Errorf("a run takes %q", bad)
+		}
 	}
 	// A policy kept from before is only validated, so it still loads.
 	if err := (Policy{Allow: []string{"10.0.0.1"}}).Validate(); err != nil {
@@ -534,18 +537,25 @@ func TestEntriesPeopleEnterArePublic(t *testing.T) {
 		t.Errorf("the default: %v", err)
 	}
 	for in, want := range map[string]string{
-		"UI.Shadcn.com.":     "ui.shadcn.com",
-		" *.example.com ":    "*.example.com",
-		"*.pkg.example:8443": "*.pkg.example:8443",
-		"203.0.113.9":        "203.0.113.9",
+		"UI.Shadcn.com.":      "ui.shadcn.com",
+		" *.example.com ":     "*.example.com",
+		"db.example.com:5432": "db.example.com:5432",
+		"*.pkg.example:8443":  "*.pkg.example:8443",
+		"203.0.113.9":         "203.0.113.9",
 	} {
-		if got, err := CheckPattern(in); err != nil || got != want {
-			t.Errorf("CheckPattern(%q) = %q, %v", in, got, err)
+		if got, err := RunPattern(in); err != nil || got != want {
+			t.Errorf("RunPattern(%q) = %q, %v", in, got, err)
+		}
+	}
+	// A run may not open a whole public suffix, as the policy may.
+	for _, broad := range []string{"*.com", "*.co.uk", "*.com:8443", "*.github.io"} {
+		if _, err := RunPattern(broad); err == nil {
+			t.Errorf("a run takes %q", broad)
 		}
 	}
 	for _, bad := range []string{"", "*", "localhost", "a b.com", "x.com:99999", "http://x.com", "x.com/path"} {
-		if _, err := CheckPattern(bad); err == nil {
-			t.Errorf("the policy takes %q", bad)
+		if _, err := RunPattern(bad); err == nil {
+			t.Errorf("a run takes %q", bad)
 		}
 	}
 }

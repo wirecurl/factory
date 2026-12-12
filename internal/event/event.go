@@ -301,7 +301,7 @@ type Reach struct {
 	Host string `json:"host,omitempty"`
 	Port int    `json:"port,omitempty"`
 	// Decision: "run" allows it for this run, "always" put it on the
-	// server's allowlist, "no" declined it.
+	// server's allowlist, "no" declined it or took it back.
 	Decision string `json:"decision,omitempty"`
 	By       string `json:"by,omitempty"`
 }

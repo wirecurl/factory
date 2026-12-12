@@ -6,6 +6,7 @@ import (
 	"net"
 	"slices"
 	"strconv"
+	"strings"
 
 	"factory/internal/egress"
 	"factory/internal/event"
@@ -14,7 +15,9 @@ import (
 // A sandbox reaches the internet only where the server's allowlist lets it.
 // When it is refused somewhere else, the run asks people whether it may:
 // for this run alone, always (on the server's allowlist), or not at all.
-// The server's egress lets a run's sandbox reach what was allowed for it.
+// The run's caller may also allow destinations for it up front or at any
+// time. The server's egress lets a run's sandbox reach what was allowed
+// for it.
 
 // Reach holds a run's destinations off the server's allowlist, as
 // allowlist entries.
@@ -25,10 +28,12 @@ type Reach struct {
 	Allow []string `json:"allow,omitempty"`
 	// Refused was declined; the run does not ask again.
 	Refused []string `json:"refused,omitempty"`
+	// News tells the agent what was decided, with its next message.
+	News []string `json:"news,omitempty"`
 }
 
 func (r *Reach) clone() *Reach {
-	return &Reach{Asked: slices.Clone(r.Asked), Allow: slices.Clone(r.Allow), Refused: slices.Clone(r.Refused)}
+	return &Reach{Asked: slices.Clone(r.Asked), Allow: slices.Clone(r.Allow), Refused: slices.Clone(r.Refused), News: slices.Clone(r.News)}
 }
 
 func (r *Reach) known(target string) bool {
@@ -42,16 +47,21 @@ const (
 	ReachNo     = "no"
 )
 
-// ReachDecision is what a person decided about a destination the run asked
-// for.
+// ReachDecision is what a person decided about a destination for the run.
 type ReachDecision struct {
 	Target   string `json:"target"`
 	Decision string `json:"decision"`
 	By       string `json:"by,omitempty"`
 }
 
-// errNotAsked means a decision on a destination the run did not ask for.
-var errNotAsked = errors.New("the run does not ask for this destination")
+// newReach checks the destinations a new run's caller allows for it.
+func newReach(allow []string) (*Reach, error) {
+	list, err := egress.RunPatterns(allow)
+	if err != nil || len(list) == 0 {
+		return nil, err
+	}
+	return &Reach{Allow: list}, nil
+}
 
 // withRun changes a run's record, in its live sandbox when there is one,
 // and records the event change returns, if any.
@@ -109,30 +119,53 @@ func (m *Manager) NoteRefused(runID, target string, port int) error {
 	return err
 }
 
-// DecideReach settles a destination the run asks for. A sandbox that is
-// awake starts its Compose services again when it may reach more, as their
-// images may have waited on it.
+// DecideReach settles a destination for the run, asked for or not: "run"
+// allows it for this run alone, "always" says the server's allowlist has it
+// now, and "no" declines it or takes it back, after which the run does not
+// ask about it again. A decision that changes nothing records nothing. The
+// agent learns of it with its next message. A sandbox that is awake starts
+// its Compose services again when it may reach more, as their images may
+// have waited on it.
 func (m *Manager) DecideReach(runID string, d ReachDecision) (Run, error) {
 	switch d.Decision {
 	case ReachRun, ReachAlways, ReachNo:
 	default:
 		return Run{}, fmt.Errorf("decision %q: want run, always or no", d.Decision)
 	}
+	if d.Target == "" {
+		return Run{}, errors.New("no target")
+	}
+	changed := false
 	run, err := m.withRun(runID, func(r *Run) (*event.Event, error) {
-		if r.Reach == nil || !slices.Contains(r.Reach.Asked, d.Target) {
-			return nil, errNotAsked
+		if r.Reach == nil {
+			r.Reach = &Reach{}
 		}
-		r.Reach.Asked = slices.DeleteFunc(r.Reach.Asked, func(t string) bool { return t == d.Target })
+		x := r.Reach
+		asked, allowed, refused := slices.Contains(x.Asked, d.Target), slices.Contains(x.Allow, d.Target), slices.Contains(x.Refused, d.Target)
+		switch {
+		case d.Decision == ReachRun && allowed && !asked, d.Decision == ReachNo && refused && !asked:
+			return nil, nil
+		case d.Decision == ReachRun && !allowed && len(x.Allow) >= egress.MaxRunAllow:
+			return nil, egress.ErrRunFull
+		}
+		same := func(t string) bool { return t == d.Target }
+		x.Asked = slices.DeleteFunc(x.Asked, same)
+		x.Allow = slices.DeleteFunc(x.Allow, same)
+		x.Refused = slices.DeleteFunc(x.Refused, same)
 		switch d.Decision {
 		case ReachRun:
-			r.Reach.Allow = append(r.Reach.Allow, d.Target)
+			x.Allow = append(x.Allow, d.Target)
 		case ReachNo:
-			r.Reach.Refused = append(r.Reach.Refused, d.Target)
+			x.Refused = append(x.Refused, d.Target)
 		}
+		if n := reachNews(d, asked, allowed); n != "" {
+			x.News = append(x.News, n)
+		}
+		changed = true
 		e := event.New(event.ReachDecided, event.Reach{Target: d.Target, Decision: d.Decision, By: d.By})
 		return &e, nil
 	})
-	if err != nil {
+	if err != nil || !changed {
 		return run, err
 	}
 	if d.Decision != ReachNo {
@@ -145,4 +178,36 @@ func (m *Manager) DecideReach(runID string, d ReachDecision) (Run, error) {
 		}
 	}
 	return run, nil
+}
+
+// reachNews is what the agent is told of a decision: what it may reach
+// now, and what it may not, if it asked for it or had it.
+func reachNews(d ReachDecision, asked, allowed bool) string {
+	who := d.By
+	if who == "" {
+		who = "People"
+	}
+	switch {
+	case d.Decision == ReachRun:
+		return fmt.Sprintf("%s allowed %s for this run. You may reach it now; try again what was refused.", who, d.Target)
+	case d.Decision == ReachAlways:
+		return fmt.Sprintf("%s put %s on the server's allowlist. You may reach it now; try again what was refused.", who, d.Target)
+	case allowed:
+		return fmt.Sprintf("%s took back %s for this run. You may no longer reach it.", who, d.Target)
+	case asked:
+		return fmt.Sprintf("%s declined %s for this run. Do not try to reach it another way; go on without it, or say why you need it.", who, d.Target)
+	}
+	return ""
+}
+
+// withReachNewsLocked puts what people decided about destinations ahead of
+// a message to the agent. The message in the log stays as written.
+func (sb *sandbox) withReachNewsLocked(text string) string {
+	r := sb.run.Reach
+	if r == nil || len(r.News) == 0 {
+		return text
+	}
+	news := r.News
+	r.News = nil
+	return "Factory: " + strings.Join(news, "\nFactory: ") + "\n\n---\n" + text
 }

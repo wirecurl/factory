@@ -80,6 +80,9 @@ type TurnOptions struct {
 	// repository has no factory.yml.
 	StartApp bool
 	AppQuiet bool
+	// Reach, for a new run, are destinations it may reach beyond the
+	// server's allowlist, as allowlist entries.
+	Reach []string
 }
 
 // Manager owns the live sandboxes of this process. A sandbox serves any
@@ -301,9 +304,13 @@ func (m *Manager) acquire(ctx context.Context, o TurnOptions) (*sandbox, error) 
 			if _, err := m.Store.Load(id); err == nil {
 				return nil, fmt.Errorf("run %s exists already", id)
 			}
+			reach, err := newReach(o.Reach)
+			if err != nil {
+				return nil, err
+			}
 			run = &Run{
 				ID: id, Owner: o.Owner, Image: o.Image, Runtime: o.Runtime, Keep: m.settings().Keep, Source: o.Source, Repo: o.Repo.clone(),
-				StartApp: o.StartApp, AppQuiet: o.AppQuiet,
+				StartApp: o.StartApp, AppQuiet: o.AppQuiet, Reach: reach,
 				WorkVolume: "factory-" + id + "-work", HomeVolume: "factory-" + id + "-home",
 				Created: time.Now().UTC(),
 			}
@@ -443,6 +450,10 @@ func (m *Manager) Prompt(ctx context.Context, o TurnOptions) (Run, <-chan error,
 		sb.adv.followUp[t.n] = true
 	} else {
 		text = sb.withNitsLocked(text)
+	}
+	if !o.Compact && !o.HandOver && run.Reach != nil && len(run.Reach.News) > 0 {
+		text = sb.withReachNewsLocked(text)
+		_ = m.Store.Save(run)
 	}
 	if !o.Compact && !o.HandOver && run.Briefing != "" {
 		text = sb.withBriefingLocked(text)
@@ -813,6 +824,11 @@ func (m *Manager) startSandbox(run *Run, o TurnOptions, created bool) (*sandbox,
 	sb.mu.Lock()
 	if created {
 		sb.record(event.New(event.RunCreated, map[string]string{"owner": run.Owner, "image": run.Image}))
+		if run.Reach != nil {
+			for _, t := range run.Reach.Allow {
+				sb.record(event.New(event.ReachDecided, event.Reach{Target: t, Decision: ReachRun, By: run.Owner}))
+			}
+		}
 	}
 	started := map[string]any{"container": run.Container, "runtime": run.Runtime, "resumed": run.SessionID != ""}
 	if len(run.Kit) > 0 {

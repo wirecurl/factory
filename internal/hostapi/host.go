@@ -244,6 +244,9 @@ type TurnRequest struct {
 	// AppQuiet, for a new run, keeps it from asking what to do when the
 	// repository has no factory.yml.
 	AppQuiet bool `json:"appQuiet,omitempty"`
+	// Reach, for a new run, are destinations it may reach beyond the
+	// server's allowlist.
+	Reach []string `json:"reach,omitempty"`
 }
 
 func (h *Host) turn(w http.ResponseWriter, r *http.Request) {
@@ -268,7 +271,7 @@ func (h *Host) turn(w http.ResponseWriter, r *http.Request) {
 	o.Prompt, o.Images, o.Config, o.IdleTimeout, o.Keep = req.Prompt, req.Images, req.Config, req.IdleTimeout, req.Keep
 	o.Credential, o.Env, o.Profile, o.Roles, o.Kit = req.Credential, req.Env, req.Profile, req.Roles, req.Kit
 	o.Advisor, o.SetAdvisor, o.Source, o.Repo = req.Advisor, req.AdvisorSet, req.Source, req.Repo
-	o.StartApp, o.AppQuiet = req.StartApp, req.AppQuiet
+	o.StartApp, o.AppQuiet, o.Reach = req.StartApp, req.AppQuiet, req.Reach
 	if o.NewID != "" && strings.HasPrefix(req.Image, images.RepoPrefix) {
 		if host.ImageExists(r.Context(), req.Image) {
 			o.Image = req.Image

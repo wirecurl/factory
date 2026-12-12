@@ -11,9 +11,12 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
+
+	"golang.org/x/net/publicsuffix"
 )
 
 // Policy says where sandboxes may connect, besides the model APIs.
@@ -111,9 +114,55 @@ func CheckPattern(a string) (string, error) {
 	return host, nil
 }
 
-// MaxAsked bounds the questions a run has open at a time, so a sandbox
-// that tries a thousand names does not bury its run in them.
-const MaxAsked = 10
+// MaxRunAllow bounds the destinations allowed for one run, and MaxAsked the
+// questions a run has open at a time, so a sandbox that tries a thousand
+// names does not bury its run in them.
+const (
+	MaxRunAllow = 20
+	MaxAsked    = 10
+)
+
+// RunPattern checks an entry allowed for a single run and returns it in the
+// form the allowlist keeps. Besides what the policy takes, a wildcard must
+// stand below a registrable domain: *.example.com, not *.com or *.co.uk.
+func RunPattern(a string) (string, error) {
+	p, err := CheckPattern(a)
+	if err != nil {
+		return "", err
+	}
+	if name, ok := strings.CutPrefix(p, "*."); ok {
+		if h, _, err := net.SplitHostPort(name); err == nil {
+			name = h
+		}
+		if _, err := publicsuffix.EffectiveTLDPlusOne(name); err != nil {
+			return "", fmt.Errorf("%q covers a whole public suffix; name a domain below it", a)
+		}
+	}
+	return p, nil
+}
+
+// ErrRunFull means a run would have more destinations of its own than it
+// may.
+var ErrRunFull = fmt.Errorf("a run may have at most %d destinations of its own", MaxRunAllow)
+
+// RunPatterns checks the destinations allowed for a new run and returns
+// them as the allowlist keeps them, each once.
+func RunPatterns(list []string) ([]string, error) {
+	var out []string
+	for _, a := range list {
+		p, err := RunPattern(a)
+		if err != nil {
+			return nil, err
+		}
+		if !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	if len(out) > MaxRunAllow {
+		return nil, ErrRunFull
+	}
+	return out, nil
+}
 
 // Permits says whether a sandbox may connect to host:port.
 func (p Policy) Permits(host string, port int) bool {

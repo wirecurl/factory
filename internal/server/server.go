@@ -333,6 +333,9 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		// GitHub, for a new run in a repository, is a token of its own for
 		// all its GitHub access instead of the server's.
 		GitHub *GitHubTokenRequest `json:"github"`
+		// Reach, for a new run, are destinations it may reach beyond the
+		// server's allowlist.
+		Reach []string `json:"reach"`
 	}
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, (maxImages*maxImageBytes*4/3)+(1<<20))).Decode(&body)
 	var tooLarge *http.MaxBytesError
@@ -371,6 +374,16 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 	if id == "" && body.Owner == "" {
 		fail(w, http.StatusBadRequest, "a new run needs an owner: the person who triggers it")
 		return
+	}
+	if len(body.Reach) > 0 {
+		if id != "" {
+			fail(w, http.StatusBadRequest, "reach is for a new run; allow a destination for a run with POST /api/runs/{id}/reach")
+			return
+		}
+		if req.Reach, err = egress.RunPatterns(body.Reach); err != nil {
+			fail(w, http.StatusBadRequest, "reach: "+err.Error())
+			return
+		}
 	}
 	if body.GitHub != nil {
 		switch {
@@ -823,12 +836,24 @@ func (s *Server) runLogs(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(b)
 }
 
+// mayDecideReach says whether the person behind a request may decide what
+// a run may reach beyond the server's allowlist: its owner or an admin. A
+// server without sign-in has only admins.
+func (s *Server) mayDecideReach(r *http.Request, run *host.Run) bool {
+	if s.Auth == nil {
+		return true
+	}
+	u, ok := UserFrom(r.Context())
+	return ok && (u.Role == auth.Admin || strings.EqualFold(u.Name, run.Owner))
+}
+
 // allowMu keeps two additions to the server's allowlist from losing one.
 var allowMu sync.Mutex
 
-// decideReach settles a destination off the allowlist that the run asks
-// for: "run" allows it for this run, "always" puts it on the server's
-// allowlist, which only admins may, and "no" declines it.
+// decideReach settles a destination for a run, asked for or not: "run"
+// allows it for this run alone, "always" puts it on the server's
+// allowlist, which only admins may, and "no" declines it or takes it back.
+// Only the run's owner and admins decide.
 func (s *Server) decideReach(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.runID(w, r)
 	if !ok {
@@ -844,8 +869,20 @@ func (s *Server) decideReach(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "no run "+id)
 		return
 	}
-	if run.Reach == nil || !slices.Contains(run.Reach.Asked, d.Target) {
-		fail(w, http.StatusConflict, "the run does not ask for "+d.Target)
+	if !s.mayDecideReach(r, run) {
+		fail(w, http.StatusForbidden, "only the run's owner and admins decide what it may reach")
+		return
+	}
+	switch d.Decision {
+	case host.ReachRun, host.ReachNo:
+		d.Target, err = egress.RunPattern(d.Target)
+	case host.ReachAlways:
+		d.Target, err = egress.CheckPattern(d.Target)
+	default:
+		err = fmt.Errorf("decision %q: want run, always or no", d.Decision)
+	}
+	if err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	u, signedIn := UserFrom(r.Context())
@@ -867,7 +904,7 @@ func (s *Server) decideReach(w http.ResponseWriter, r *http.Request) {
 		}
 		allowMu.Unlock()
 	}
-	got, err := s.Fleet.Update(r.Context(), id, hostapi.UpdateRequest{Reach: &d})
+	got, err := s.Fleet.DecideReach(r.Context(), id, d)
 	if err != nil {
 		failErr(w, err)
 		return

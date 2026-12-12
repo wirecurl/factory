@@ -450,6 +450,22 @@ func (f *Fleet) Note(ctx context.Context, runID string, e event.Event) error {
 	return c.Note(ctx, runID, e)
 }
 
+// DecideReach settles a destination for a run on its host and keeps the
+// run's new record at once, so the egress, which reads this copy, lets the
+// sandbox through without waiting for the host's sync.
+func (f *Fleet) DecideReach(ctx context.Context, runID string, d host.ReachDecision) (host.Run, error) {
+	c, cur, err := f.hostOf(runID)
+	if err != nil {
+		return host.Run{}, err
+	}
+	run, err := c.Update(ctx, runID, hostapi.UpdateRequest{Reach: &d})
+	if err != nil {
+		return host.Run{}, err
+	}
+	run.Host = cur.Host
+	return run, f.Store.Put(&run)
+}
+
 // NoteRefused tells a run's host that its sandbox was refused target on
 // port, a destination off the server's allowlist, so the run asks about it.
 func (f *Fleet) NoteRefused(ctx context.Context, runID, target string, port int) error {
