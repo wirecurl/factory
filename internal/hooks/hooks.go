@@ -44,6 +44,8 @@ var Events = []EventInfo{
 	{"advisor.notes", "The advisor has notes on a turn"},
 	{"git.pushed", "The run's branch is pushed to GitHub, by a person or the agent"},
 	{"pull_request.opened", "A pull request is opened from the run's branch"},
+	{"github.token_expired", "The run's own GitHub token expired and no new one has arrived"},
+	{"github.token_refused", "GitHub refused the run's own GitHub token"},
 }
 
 // kind maps a run event to the hook event it is, or "".
@@ -53,7 +55,7 @@ func kind(t string) string {
 		return t
 	case event.PermissionAsked, event.QuestionAsked, event.ReachAsked:
 		return "run.waiting"
-	case event.AdvisorNotes, event.GitPushed, event.PullRequestOpened:
+	case event.AdvisorNotes, event.GitPushed, event.PullRequestOpened, event.GitHubTokenExpired, event.GitHubTokenRefused:
 		return t
 	}
 	return ""

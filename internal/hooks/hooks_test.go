@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -89,5 +90,20 @@ func TestDeliveriesAreSignedFilteredAndRetried(t *testing.T) {
 	}
 	if err := publicOnly("tcp", "127.0.0.1:80", nil); err == nil {
 		t.Fatal("a delivery may reach the server itself")
+	}
+}
+
+func TestTroubleWithARunsTokenReachesHooksButItsRenewalDoesNot(t *testing.T) {
+	for typ, want := range map[string]string{
+		event.GitHubTokenExpired: "github.token_expired",
+		event.GitHubTokenRefused: "github.token_refused",
+		event.GitHubTokenRenewed: "",
+	} {
+		if got := kind(typ); got != want {
+			t.Errorf("%s: %q", typ, got)
+		}
+		if want != "" && !slices.ContainsFunc(Events, func(x EventInfo) bool { return x.ID == want }) {
+			t.Errorf("%s cannot be subscribed to", want)
+		}
 	}
 }
