@@ -44,6 +44,9 @@ Every run has an event log: one JSON object per event, in order, never changed a
 | `git.failed` | Cloning, committing or pushing failed. | `op` (`clone`, `commit`, `push`), `message`, `by` |
 | `work.saved` | Before the work state was removed, what was not on GitHub was kept. | `commits`, `files`, `bundle`, `patch`, `branch` |
 | `pull_request.opened` | A pull request was opened from the branch, or an open one taken up. | `number`, `url`, `title`, `draft`, `by` |
+| `github.token_expired` | The run's own GitHub token expired, and something needed it before a new one came. Once per token. | `kind`, `expiresAt`, `use` (`fetch`, `push`, `pull_request`), `repo` |
+| `github.token_refused` | GitHub refused the run's own token: revoked, or without access to the repository. Once per token and status. | `kind`, `status` (401 or 403), `use`, `repo`, `message` |
+| `github.token_renewed` | The run got a new token of its own. | `kind`, `expiresAt`, `by` |
 
 ## Turns and messages
 

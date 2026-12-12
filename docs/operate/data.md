@@ -11,6 +11,7 @@ On the server:
 | `central/runs/<id>/` | every run's record (`run.json`), full event log (`events.jsonl`) and attachments, mirrored from the hosts |
 | `central/fleet/` | the certificate authority (`ca/`), hosts (`hosts.json`) and join tokens |
 | `central/vault/credentials.json` | stored credentials, encrypted |
+| `central/vault/run-tokens.json` | GitHub tokens runs were given by their callers, encrypted |
 | `central/profiles.json` | agent profiles and role settings |
 | `central/library.json` | skills, helpers, changed role texts |
 | `central/server.json` | settings changed in the interface: join address, preview domain, network rules |

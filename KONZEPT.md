@@ -472,6 +472,15 @@ steht: ein Codex-Lauf pro User gleichzeitig.
 **Außerdem pro Lauf:** ein kurzlebiges Git-Token für genau ein Repo (GitHub App), möglichst ebenfalls über den
 Proxy, und die MCP-Konfiguration des Aufrufers mit einem Token, der nur für diesen Lauf gilt.
 
+**Stand 2026-12-12:** Das Git-Token pro Lauf steht. Der Aufrufer gibt es beim Start mit (`github` in
+`POST /api/runs`, etwa das Installation-Token seiner GitHub App) und erneuert es mit
+`PUT /api/runs/{id}/github-token`. Es liegt wie die Zugangsdaten verschlüsselt in der Zentrale, an die Lauf-ID
+gebunden, und geht nie in die Sandbox: Der Egress-Proxy schlägt es bei jeder Git-Anfrage neu nach, darum greift
+eine Erneuerung ohne Neustart von Git oder Agent. Ein Lauf mit eigenem Token fällt nie auf das Token des Servers
+zurück. Läuft es ab, scheitert der Lauf nicht: Der Agent arbeitet weiter, nur der Zugriff auf GitHub wartet (Git
+bis zu einer Minute, dann eine klare Ablehnung; Push und PR mit 409 und `github_token_expired`), und das Log
+bekommt einmal `github.token_expired`, auch als Webhook.
+
 **Limits.** Das 5-Stunden- und das Wochenlimit gelten pro User und Abo. Der Stand kommt im Event-Strom des Agenten
 mit (Auslastung und Rücksetzzeit beider Fenster). Factory zeigt ihn und stellt Läufe in eine Warteschlange.
 
@@ -623,8 +632,9 @@ Arbeitsstand, Zugangsdaten, Events, Vorschau und MCP-Anbindung in einem Stück.
    Repo-Auswahl beim Start, Tab „Branch“ mit Commits, Uncommittetem, Commit, Push und PR; der PR bekommt die letzte
    Zusammenfassung des Agenten und einen Verweis auf Lauf und Ticket. Auch über API, MCP (`open_pull_request`) und
    Webhooks (`git.pushed`, `pull_request.opened`). Ein Push des Agenten selbst ist ebenfalls ein
-   `git.pushed`, und vor dem Löschen eines Arbeitsstands wird nicht Gepushtes gesichert. Offen: GitHub App statt
-   PAT (kurzlebige Tokens je Repo).
+   `git.pushed`, und vor dem Löschen eines Arbeitsstands wird nicht Gepushtes gesichert. Seit 2026-12-12 kann
+   der Aufrufer jedem Lauf ein eigenes, kurzlebiges Token geben und erneuern (Abschnitt 6); eine eigene GitHub
+   App in Factory gibt es nicht.
 9. **Mehrere Personen, Härten.** Einladungen mit Passkey stehen seit 2026-11-21.
 10. **Kontext-Management** (Abschnitt 5.2, steht in Teilen seit 2026-11-21): Tokens und Kosten aus dem Egress je
     Lauf und Zugang, Advisor mit frischer Sitzung und Briefing, Komprimieren vor dem Schlafen und von Hand, Übergabe

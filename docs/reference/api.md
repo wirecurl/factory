@@ -4,7 +4,7 @@ The web interface uses only this API. It is served by `factory serve` on `--addr
 
 Every answer under `/api/`, refused ones included, carries `X-Factory-Build`: a short hash of the web interface the server embeds. It changes exactly when the interface does, so a page can tell that it runs an older one.
 
-Requests and answers are JSON. Errors are `{"error": "message"}` with a status: 400 for a bad request, 404 for something that does not exist, 409 when the action does not fit the current state, 503 when the run's host is not connected or has no room. When there is no room, the error also has `"code": "host_full"` and `"retryAfter"` in seconds, also as the `Retry-After` header; see [Room on the machines](#room-on-the-machines).
+Requests and answers are JSON. Errors are `{"error": "message"}` with a status: 400 for a bad request, 404 for something that does not exist, 409 when the action does not fit the current state, 503 when the run's host is not connected or has no room. When there is no room, the error also has `"code": "host_full"` and `"retryAfter"` in seconds, also as the `Retry-After` header; see [Room on the machines](#room-on-the-machines). When a run's own GitHub token has expired or GitHub refuses it, the error has `"code": "github_token_expired"` or `"github_token_refused"`; see [GitHub tokens per run](#github-tokens-per-run).
 
 ## Runs
 
@@ -36,6 +36,7 @@ Requests and answers are JSON. Errors are `{"error": "message"}` with a status: 
 | `POST /api/runs/{id}/git/push` | Pushes the run's branch to GitHub. |
 | `GET /api/runs/{id}/saved/{name}` | What was kept of a removed run's work: `work.bundle` or `uncommitted.patch`. |
 | `POST /api/runs/{id}/pull-request` | Pushes, then opens a pull request from the branch, or takes up the open one. Optional `title`, `body`, `draft`. |
+| `PUT /api/runs/{id}/github-token` | Gives the run a new GitHub token of its own, `{"token", "expiresAt"}`, to renew a short-lived one. See [GitHub tokens per run](#github-tokens-per-run). |
 | `GET /api/runs/{id}/links` | What the run is linked with: `{"source", "links"}`. Each link has a `ref` (`{"kind": "run", "run"}` or `{"kind": "issue", "repo", "number"}`, an issue or a pull request), and `how`: `source` (the run came from it), `pull` (the run's pull request), `mentions` (a message of a person in the run names it), `mentioned` (a message in that run names this one), `shares` (another run linked with the same issue, named in `via`). Runs come with `run` (title, state, owner, repository, branch, pull request), issues with `issue` (title, state, address) as far as GitHub answers within a moment. |
 | `GET /api/links?ref=…` | The runs linked with one thing, for other systems: `ref` is `run:<id>` or `issue:owner/name#12`. Each run with `how`: `mentions`, `source` or `pull`. |
 
@@ -53,6 +54,7 @@ POST /api/runs
   "host": "h-…",
   "repo": "acme/shop",
   "base": "main",
+  "github": { "token": "ghs_…", "expiresAt": "2026-12-12T15:04:05Z" },
   "app": true,
   "idleTimeout": "0s",
   "keep": "30d",
@@ -67,9 +69,62 @@ Only `prompt` (or `images`) and `owner` are needed.
 - `roles`: per role a profile id, or `""` for none. Roles not named follow their default setting.
 - `host`: a host id or name; default the connected host with the fewest sandboxes.
 - `repo`: a GitHub repository as `owner/name` or its address; the run clones it and works on a branch of its own. `base`: the branch to start from, default the repository's default branch. See [Git and GitHub](../use/git.md).
+- `github`: a GitHub token of the run's own, used for all its GitHub access instead of the server's. Needs `repo`. See [GitHub tokens per run](#github-tokens-per-run).
 - `app`: set up and start the repository's app, as its `factory.yml` says, whenever the run's sandbox starts, so the agent can use it, for example for screenshots. See [Workspace](../use/workspace.md#the-app-factoryyml).
 - `idleTimeout`: `0s`, a duration, `never` or `default`. `keep`: a duration.
 - `images`: up to 10, PNG, JPEG, GIF or WebP, up to 5 MB each. `data` may also be a `data:` URL.
+
+### GitHub tokens per run
+
+A run reaches GitHub with the token connected in **Settings → Git and GitHub**, unless its caller hands it a token of its own, such as a GitHub App's installation token. The run then uses that token for everything it does on GitHub: cloning, fetching and pushing from its sandbox, and the server's calls for it (push, pull request, its state, the run's links). It never falls back to the server's token, not even once its own has expired. Runs without one go on with the server's token.
+
+At the start, with the run:
+
+```json
+POST /api/runs
+{
+  "prompt": "Fix the rounding in the cart total",
+  "owner": "alex",
+  "repo": "acme/shop",
+  "github": {
+    "token": "ghs_…",
+    "expiresAt": "2026-12-12T15:04:05Z",
+    "author": { "name": "acme-bot[bot]", "email": "123456+acme-bot[bot]@users.noreply.github.com" }
+  }
+}
+```
+
+- `token`: a GitHub token. Its prefix says what kind it is: `ghs_` an installation token, `github_pat_` or `ghp_` a personal access token, `gho_` and `ghu_` OAuth tokens. Factory asks GitHub for `repo` with it before the run starts. When GitHub refuses it, the answer is 400 with `"code": "github_token_refused"`; when the token cannot see the repository, 400 saying so.
+- `expiresAt`: when the token stops working, in RFC 3339, as GitHub returns it (`expires_at`). Optional; without it Factory learns that the token expired only when GitHub refuses it.
+- `author`: who the run's commits are by, `name` and `email`. Optional. Without it, the server's **Commits are by** setting applies, then a personal token's own account, then `Factory <factory@localhost>`. An installation token has no account of its own: name the App's bot here.
+
+To renew it:
+
+```json
+PUT /api/runs/{id}/github-token
+{ "token": "ghs_…", "expiresAt": "2026-12-12T16:04:05Z" }
+```
+
+```json
+200
+{ "kind": "installation", "expiresAt": "2026-12-12T16:04:05Z", "since": "2026-12-12T15:02:11Z", "expired": false }
+```
+
+Any run with a repository whose work state is still there can get a new token: working, waiting, asleep, failed or waiting in the queue; also one that started with the server's token, which then uses its own. Factory checks the token with GitHub as at the start and answers 400 the same way. 409 means the run has no repository or its work state is gone, 404 that there is no such run. The run's log gets `github.token_renewed`.
+
+The sandbox never holds the token: the server adds it to each Git request as it leaves. So the next request uses the new token, without restarting Git or the agent. A push is two requests and may be split between the old and the new token; a request on its way finishes with the token it started with.
+
+The run's record (`GET /api/runs/{id}`, `GET /api/runs`) has `githubToken` with the same fields, never the token itself. The token is kept encrypted on the server with the credentials and forgotten when the run's work state goes.
+
+**When it expires.** The run does not fail and does not stop. The agent goes on working, and its commits stay in the sandbox. Only what needs GitHub waits for a new token:
+
+- A Git request from the sandbox waits up to a minute for a renewal, then is refused with a message that says the token expired and the work is safe. Git shows it to the agent.
+- `POST …/git/push` and `POST …/pull-request` answer 409 with `"code": "github_token_expired"`.
+- The run's log gets `github.token_expired` once per token, with what needed it (`use`: `fetch`, `push`, `pull_request`). Webhooks can subscribe to it.
+
+When GitHub refuses the token, because it was revoked or may not reach the repository, the same calls answer 409 with `"code": "github_token_refused"`, and the log gets `github.token_refused` with GitHub's `status` (401 or 403).
+
+Installation tokens last an hour. Renew one some minutes before `expiresAt` while the run is working or waiting, and before sending a message or opening a pull request for a run that slept past it. Renewing on `github.token_expired` lets waiting Git requests go on, if it comes within the minute.
 
 ### Answering a request
 

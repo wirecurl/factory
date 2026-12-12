@@ -20,6 +20,10 @@ A classic token with the `repo` scope works as well, but reaches all of your rep
 
 Without a token, runs can still clone public repositories. They cannot push, and Factory cannot open pull requests.
 
+## A token per run
+
+A program that starts runs through the API can give each run a GitHub token of its own, such as an installation token of its GitHub App for the customer's organization. The run then uses it for all its GitHub access instead of the token in the settings, and the program renews it while the run goes on: installation tokens last an hour. The token stays on the server like the other, encrypted, and is forgotten with the run's work state. When it expires before a new one arrives, the run goes on working; only what needs GitHub waits, and the run's log says so. See [GitHub tokens per run](../reference/api.md#github-tokens-per-run).
+
 On the same page:
 
 - **Branch names**: what every run's branch starts with, `factory/` by default, followed by the run's id.

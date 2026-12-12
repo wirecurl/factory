@@ -53,6 +53,8 @@ A webhook is a URL and the events it wants:
 | `advisor.notes` | The advisor has notes on a turn |
 | `git.pushed` | The run's branch was pushed, by a person or the agent |
 | `pull_request.opened` | A pull request was opened from the run's branch |
+| `github.token_expired` | The run's own GitHub token expired and no new one has arrived |
+| `github.token_refused` | GitHub refused the run's own GitHub token |
 
 Each delivery is a `POST` with a JSON body:
 
