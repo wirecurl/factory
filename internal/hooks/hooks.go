@@ -46,19 +46,24 @@ var Events = []EventInfo{
 	{"pull_request.opened", "A pull request is opened from the run's branch"},
 	{"github.token_expired", "The run's own GitHub token expired and no new one has arrived"},
 	{"github.token_refused", "GitHub refused the run's own GitHub token"},
+	{"reach.asked", "The run's sandbox was refused a destination off the allowlist, and the run asks whether it may reach it"},
+	{"reach.decided", "Someone allowed, declined or took back a destination for the run"},
 }
 
-// kind maps a run event to the hook event it is, or "".
-func kind(t string) string {
+// kinds maps a run event to the hook events it is: a refused destination
+// is also a run that waits for a person.
+func kinds(t string) []string {
 	switch t {
 	case event.RunCreated, event.TurnCompleted, event.TurnFailed:
-		return t
-	case event.PermissionAsked, event.QuestionAsked, event.ReachAsked:
-		return "run.waiting"
-	case event.AdvisorNotes, event.GitPushed, event.PullRequestOpened, event.GitHubTokenExpired, event.GitHubTokenRefused:
-		return t
+		return []string{t}
+	case event.PermissionAsked, event.QuestionAsked:
+		return []string{"run.waiting"}
+	case event.ReachAsked:
+		return []string{"run.waiting", t}
+	case event.AdvisorNotes, event.GitPushed, event.PullRequestOpened, event.GitHubTokenExpired, event.GitHubTokenRefused, event.ReachDecided:
+		return []string{t}
 	}
-	return ""
+	return nil
 }
 
 // Hook is a place to tell.
@@ -276,10 +281,13 @@ func (s *Store) start() {
 
 // Event passes a run event on to the hooks that want it.
 func (s *Store) Event(e event.Event) {
-	k := kind(e.Type)
-	if k == "" {
-		return
+	for _, k := range kinds(e.Type) {
+		s.send(k, e)
 	}
+}
+
+// send queues e as hook event k for the hooks subscribed to it.
+func (s *Store) send(k string, e event.Event) {
 	s.mu.Lock()
 	var want []Hook
 	for _, h := range s.hooks {

@@ -99,11 +99,71 @@ func TestTroubleWithARunsTokenReachesHooksButItsRenewalDoesNot(t *testing.T) {
 		event.GitHubTokenRefused: "github.token_refused",
 		event.GitHubTokenRenewed: "",
 	} {
-		if got := kind(typ); got != want {
+		if got := strings.Join(kinds(typ), " "); got != want {
 			t.Errorf("%s: %q", typ, got)
 		}
 		if want != "" && !slices.ContainsFunc(Events, func(x EventInfo) bool { return x.ID == want }) {
 			t.Errorf("%s cannot be subscribed to", want)
 		}
+	}
+}
+
+// A refused destination goes to hooks that want to know when the run
+// waits, and to hooks that want refusals themselves, with host and port.
+func TestARefusedDestinationReachesHooksAsWaitingAndAsItself(t *testing.T) {
+	if got := kinds(event.ReachAsked); !slices.Equal(got, []string{"run.waiting", "reach.asked"}) {
+		t.Fatalf("reach.asked goes as %v", got)
+	}
+	if got := kinds(event.ReachDecided); !slices.Equal(got, []string{"reach.decided"}) {
+		t.Fatalf("reach.decided goes as %v", got)
+	}
+	for _, k := range []string{"reach.asked", "reach.decided"} {
+		if !slices.ContainsFunc(Events, func(x EventInfo) bool { return x.ID == k }) {
+			t.Errorf("%s cannot be subscribed to", k)
+		}
+	}
+
+	var mu sync.Mutex
+	var got []Payload
+	recv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var p Payload
+		_ = json.NewDecoder(r.Body).Decode(&p)
+		mu.Lock()
+		defer mu.Unlock()
+		got = append(got, p)
+	}))
+	defer recv.Close()
+	s, _ := Open(filepath.Join(t.TempDir(), "hooks.json"))
+	s.Dial = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, network, recv.Listener.Addr().String())
+	}
+	if _, err := s.Add("Workbench", "http://workbench.example/hook", []string{"run.waiting", "reach.asked"}, "ada"); err != nil {
+		t.Fatal(err)
+	}
+	s.Event(event.New(event.ReachAsked, event.Reach{Target: "ui.shadcn.com", Host: "ui.shadcn.com", Port: 443}))
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		mu.Lock()
+		n := len(got)
+		mu.Unlock()
+		if n == 2 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d deliveries", n)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	var events []string
+	for _, p := range got {
+		events = append(events, p.Event)
+		if string(p.Data) != `{"target":"ui.shadcn.com","host":"ui.shadcn.com","port":443}` {
+			t.Errorf("%s carries %s", p.Event, p.Data)
+		}
+	}
+	slices.Sort(events)
+	if !slices.Equal(events, []string{"reach.asked", "run.waiting"}) {
+		t.Fatalf("delivered %v", events)
 	}
 }
