@@ -134,13 +134,18 @@ func (sb *sandbox) recordLocked(e event.Event) {
 // NotePush records in the run's log that its branch was pushed from inside
 // the sandbox, as the server saw it pass.
 func (m *Manager) NotePush(runID string, refs []string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
 	branch := ""
 	if len(refs) > 0 {
 		branch = refs[0]
 	}
-	e := event.New(event.GitPushed, map[string]any{"by": "agent", "branch": branch, "refs": refs})
+	return m.Note(runID, event.New(event.GitPushed, map[string]any{"by": "agent", "branch": branch, "refs": refs}))
+}
+
+// Note adds an event to the run's log: through its sandbox while one is
+// awake, else to the log directly.
+func (m *Manager) Note(runID string, e event.Event) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	if sb := m.live[runID]; sb != nil {
 		sb.mu.Lock()
 		defer sb.mu.Unlock()

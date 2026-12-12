@@ -86,6 +86,11 @@ const (
 	GitPushed         = "git.pushed"
 	GitFailed         = "git.failed"
 	PullRequestOpened = "pull_request.opened"
+	// The run's own GitHub token, which its caller handed over: it expired
+	// and nothing new came, GitHub refused it, or the caller renewed it.
+	GitHubTokenExpired = "github.token_expired"
+	GitHubTokenRefused = "github.token_refused"
+	GitHubTokenRenewed = "github.token_renewed"
 	// WorkSaved: before the work state went, what was not on GitHub was
 	// kept as a bundle and a patch.
 	WorkSaved = "work.saved"
@@ -260,6 +265,31 @@ type Service struct {
 	// not start, and the end of what it printed.
 	Code   int    `json:"code,omitempty"`
 	Output string `json:"output,omitempty"`
+}
+
+// FromServer reports whether the central server may add an event of this
+// type to a run's log on its host: what it alone sees happen.
+func FromServer(typ string) bool {
+	switch typ {
+	case GitHubTokenExpired, GitHubTokenRefused, GitHubTokenRenewed:
+		return true
+	}
+	return false
+}
+
+// GitHubToken is the payload of the github.token events. It never holds
+// the token.
+type GitHubToken struct {
+	// Kind is installation, personal, oauth or user.
+	Kind      string     `json:"kind,omitempty"`
+	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+	// Use is what needed the token: fetch, push, pull_request or api.
+	Use  string `json:"use,omitempty"`
+	Repo string `json:"repo,omitempty"`
+	// Status is GitHub's answer when it refused the token: 401 or 403.
+	Status  int    `json:"status,omitempty"`
+	Message string `json:"message,omitempty"`
+	By      string `json:"by,omitempty"`
 }
 
 // Reach is a destination off the server's allowlist, as a pattern of the

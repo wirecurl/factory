@@ -154,6 +154,7 @@ func (h *Host) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/runs/{id}/saved/{name}", h.saved)
 	mux.HandleFunc("POST /v1/runs/{id}/pushed", h.pushed)
 	mux.HandleFunc("POST /v1/runs/{id}/refused", h.refused)
+	mux.HandleFunc("POST /v1/runs/{id}/events", h.note)
 	mux.HandleFunc("GET /v1/runs/{id}/logs", h.logs)
 	mux.HandleFunc("POST /v1/dial/{key}/{port}", h.dial)
 	mux.HandleFunc("POST /v1/gc", h.gc)
@@ -615,6 +616,31 @@ func (h *Host) pushed(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.Manager.NotePush(id, refs); err != nil {
+		fail(w, http.StatusConflict, CodeConflict, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// note adds an event the central server saw happen to the run's log.
+func (h *Host) note(w http.ResponseWriter, r *http.Request) {
+	id, ok := runID(w, r)
+	if !ok {
+		return
+	}
+	var e event.Event
+	if !decode(w, r, &e, 1<<16) {
+		return
+	}
+	if !event.FromServer(e.Type) {
+		fail(w, http.StatusBadRequest, CodeBad, errors.New("the server cannot add "+e.Type+" events"))
+		return
+	}
+	n := event.New(e.Type, e.Data)
+	if !e.Time.IsZero() {
+		n.Time = e.Time
+	}
+	if err := h.Manager.Note(id, n); err != nil {
 		fail(w, http.StatusConflict, CodeConflict, err)
 		return
 	}

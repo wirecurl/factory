@@ -193,6 +193,11 @@ func (c *Client) NotePush(ctx context.Context, id string, refs []string) error {
 	return c.do(ctx, "POST", runPath(id, "/pushed"), refs, nil)
 }
 
+// Note adds an event the central server saw happen to the run's log.
+func (c *Client) Note(ctx context.Context, id string, e event.Event) error {
+	return c.do(ctx, "POST", runPath(id, "/events"), e, nil)
+}
+
 // NoteRefused records that the run's sandbox was refused target, a
 // destination off the server's allowlist.
 func (c *Client) NoteRefused(ctx context.Context, id, target string) error {

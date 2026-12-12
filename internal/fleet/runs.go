@@ -421,6 +421,15 @@ func (f *Fleet) NotePush(ctx context.Context, runID string, refs []string) error
 	return c.NotePush(ctx, runID, refs)
 }
 
+// Note adds an event the server saw happen to a run's log on its host.
+func (f *Fleet) Note(ctx context.Context, runID string, e event.Event) error {
+	c, _, err := f.hostOf(runID)
+	if err != nil {
+		return err
+	}
+	return c.Note(ctx, runID, e)
+}
+
 // NoteRefused tells a run's host that its sandbox was refused target, a
 // destination off the server's allowlist, so the run asks about it.
 func (f *Fleet) NoteRefused(ctx context.Context, runID, target string) error {
