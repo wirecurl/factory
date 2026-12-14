@@ -61,6 +61,12 @@ func TestOnlyTheOwnerAndAdminsDecideWhatARunMayReach(t *testing.T) {
 		c, _ := e.central.Load(run.ID)
 		return c.Reach
 	}
+	// A sync of the host's older record may land after a decision; the
+	// next one brings the decided record.
+	mirrors := func(what string, ok func(*host.Reach) bool) {
+		t.Helper()
+		e.waitFor(t, what, func() bool { r := mirrored(); return r != nil && ok(r) })
+	}
 
 	// Another member may not decide for Bob's run.
 	for _, d := range []string{"run", "no", "always"} {
@@ -74,9 +80,10 @@ func TestOnlyTheOwnerAndAdminsDecideWhatARunMayReach(t *testing.T) {
 		t.Fatalf("the owner's always: %d, allowlist %v", code, allowlist())
 	}
 	code, got := decide(bobKey, "quay.io", "run")
-	if code != http.StatusOK || !slices.Equal(got.Reach.Allow, []string{"quay.io"}) || !slices.Equal(mirrored().Allow, []string{"quay.io"}) {
-		t.Fatalf("the owner's run: %d %+v, mirrored %+v", code, got.Reach, mirrored())
+	if code != http.StatusOK || !slices.Equal(got.Reach.Allow, []string{"quay.io"}) {
+		t.Fatalf("the owner's run: %d %+v", code, got.Reach)
 	}
+	mirrors("the allowed destination is mirrored", func(r *host.Reach) bool { return slices.Equal(r.Allow, []string{"quay.io"}) })
 	if slices.Contains(allowlist(), "quay.io") {
 		t.Fatal("allowed for the run went on the server's allowlist")
 	}
@@ -87,10 +94,10 @@ func TestOnlyTheOwnerAndAdminsDecideWhatARunMayReach(t *testing.T) {
 	}
 	// Taken back: the run does not ask for it again.
 	code, got = decide(bobKey, "quay.io", "no")
-	if code != http.StatusOK || !slices.Equal(got.Reach.Allow, []string{"ui.shadcn.com"}) || !slices.Equal(got.Reach.Refused, []string{"quay.io"}) ||
-		!slices.Equal(mirrored().Refused, []string{"quay.io"}) {
+	if code != http.StatusOK || !slices.Equal(got.Reach.Allow, []string{"ui.shadcn.com"}) || !slices.Equal(got.Reach.Refused, []string{"quay.io"}) {
 		t.Fatalf("taken back: %d %+v", code, got.Reach)
 	}
+	mirrors("the refusal is mirrored", func(r *host.Reach) bool { return slices.Equal(r.Refused, []string{"quay.io"}) })
 
 	// An admin may decide for any run, and put a destination on the
 	// server's allowlist.
@@ -101,7 +108,7 @@ func TestOnlyTheOwnerAndAdminsDecideWhatARunMayReach(t *testing.T) {
 	if len(got.Reach.Asked) != 0 || slices.Contains(got.Reach.Allow, "mcr.microsoft.com") {
 		t.Fatalf("after always: %+v", got.Reach)
 	}
-	if code, _ := decide(adaKey, "registry.example.org", "run"); code != http.StatusOK {
+	if code, got = decide(adaKey, "registry.example.org", "run"); code != http.StatusOK {
 		t.Fatalf("an admin's run: %d", code)
 	}
 
@@ -119,7 +126,7 @@ func TestOnlyTheOwnerAndAdminsDecideWhatARunMayReach(t *testing.T) {
 	}
 
 	// So many destinations of its own at most.
-	for i := len(mirrored().Allow); i < egress.MaxRunAllow; i++ {
+	for i := len(got.Reach.Allow); i < egress.MaxRunAllow; i++ {
 		if code, _ := decide(bobKey, fmt.Sprintf("h%d.example.com", i), "run"); code != http.StatusOK {
 			t.Fatalf("destination %d: %d", i, code)
 		}
