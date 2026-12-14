@@ -29,9 +29,10 @@ export function BackToSettings({ to, label }: { to?: string; label?: string }) {
 
 const lifetimes: { key: Exclude<keyof Settings, "compactAt" | "handOverAt">; label: string; help: string }[] = [
   { key: "idleTimeout", label: "Idle timeout", help: "How long a sandbox waits for the next message before it sleeps. 0s sleeps right away, never stays awake." },
-  { key: "maxLifetime", label: "Longest sandbox life", help: "A sandbox is replaced after this long, even while it works." },
+  { key: "maxLifetime", label: "Longest sandbox life", help: "A sandbox is replaced after this long, even while it works; a standing run's only once its turn ends." },
   { key: "maxTurnRuntime", label: "Longest turn", help: "A turn that runs longer is stopped. Time spent waiting for an answer does not count." },
-  { key: "keep", label: "Retention", help: "How long a run's work state stays after its last turn." },
+  { key: "keep", label: "Retention", help: "How long a run's work state stays after its last turn. A standing run keeps it until deleted." },
+  { key: "standingEvents", label: "Standing run history", help: "How far back a standing run keeps its conversation; older turns are dropped whole. At least 1d." },
 ]
 
 export function LifetimesPage() {

@@ -209,6 +209,9 @@ function step(prev: RunView, e: FactoryEvent): RunView {
   const notice = (text: string, tone: "info" | "warn" | "error" = "info", routine?: Routine) =>
     push({ kind: "notice", key, text, tone, time: e.time, routine })
 
+  if (e.truncated) {
+    push({ kind: "notice", key: `t${e.seq}`, text: "Older turns of this standing run were dropped. The conversation starts here.", tone: "info", time: e.time })
+  }
   switch (e.type) {
     case "sandbox.started":
       v.awake = true
@@ -445,6 +448,13 @@ function step(prev: RunView, e: FactoryEvent): RunView {
       )
       break
     }
+    case "standing.changed":
+      notice(
+        d.standing
+          ? `${d.by || "Someone"} made the run standing: its work stays until someone deletes it.`
+          : `${d.by || "Someone"} ended the run's standing: its work is removed once it has rested too long.`,
+      )
+      break
     case "service.started":
       if (!d.alreadyRunning) notice(`Started the server for port ${d.port} again: ${d.command}`, "info", "server")
       break

@@ -28,6 +28,8 @@ export interface Run {
   // mcp are the MCP servers the run's agent may use; their headers never
   // leave the server.
   mcp?: MCPServer[]
+  // standing runs keep their work until someone deletes it.
+  standing?: boolean
   // wakeOnVisit false keeps a visit to the preview from starting the app.
   wakeOnVisit?: boolean
   // startApp starts the app with every sandbox of the run.
@@ -270,6 +272,8 @@ export interface Settings {
   maxLifetime: string
   maxTurnRuntime: string
   keep: string
+  // standingEvents: how far back a standing run keeps its events.
+  standingEvents: string
   // compactAt: a sandbox about to sleep first has its agent compact the
   // context when it holds at least this many tokens; 0 never.
   compactAt: number
@@ -289,6 +293,9 @@ export interface FactoryEvent<T = any> {
   run: string
   type: string
   data?: T
+  // truncated marks the first event read when older ones are gone: a
+  // standing run drops turns past the server's limit.
+  truncated?: boolean
 }
 
 export interface Tool {
@@ -1077,6 +1084,7 @@ export const api = {
       wakeOnVisit?: boolean | "default"
       startApp?: boolean
       credential?: string
+      standing?: boolean
     },
   ) => call<Run>("PATCH", run(id), body),
   // decideApp answers what to do when the repository has no factory.yml:

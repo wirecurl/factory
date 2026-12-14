@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { useAuth } from "@/hooks/use-auth"
 import { useNow, usePolled } from "@/hooks/use-run"
 import { api, type ConfigOption, type CredentialKind, type HostView, type Run, type RunUsage } from "@/lib/api"
 import { branchSummary, needsPush } from "@/lib/branch"
@@ -207,6 +208,7 @@ export function RunHeader({ run, view, title, host, b, busy, owner, pending, cha
   const { data: creds } = usePolled(api.credentials, 60000)
   const { data: profiles } = usePolled(api.profiles, 60000)
   const { data: use } = usePolled(() => api.runUsage(run.id), 15000, [run.id])
+  const { user } = useAuth()
   const [confirm, setConfirm] = useState(false)
   const state = viewState(run)
   const expired = state === "expired"
@@ -229,7 +231,10 @@ export function RunHeader({ run, view, title, host, b, busy, owner, pending, cha
     p.then(() => { if (ok) toast.success(ok); onChange() }, (e) => toast.error(e.message))
   const total = use && use.requests > 0 ? tokenTotal(use.tokens) : 0
   const context = view.usage && view.usage.size > 0 ? Math.round((view.usage.used / view.usage.size) * 100) : undefined
-  const kept = expired ? undefined : run.expiresAt ? `kept until ${new Date(run.expiresAt).toLocaleDateString([], { month: "short", day: "numeric" })}` : `kept ${keepWords(run.keep)} after sleep`
+  // Only the run's owner and admins decide whether it stands; without
+  // sign-in there is no one but admins.
+  const mayStand = !user || user.role === "admin" || run.owner.toLowerCase() === user.name.toLowerCase()
+  const kept = expired ? undefined : run.standing ? "standing" : run.expiresAt ? `kept until ${new Date(run.expiresAt).toLocaleDateString([], { month: "short", day: "numeric" })}` : `kept ${keepWords(run.keep)} after sleep`
   const blocked = busy ? "The agent is working; wait for it, or stop it first." : undefined
   const lastTurn = view.items.findLast((i) => i.kind === "turn")
   const facts = {
@@ -303,6 +308,13 @@ export function RunHeader({ run, view, title, host, b, busy, owner, pending, cha
               ) : (
                 <DropdownMenuItem disabled={expired} onSelect={() => act(api.wake(run.id), "The sandbox is awake")}>Wake the sandbox</DropdownMenuItem>
               )}
+              <DropdownMenuItem
+                disabled={expired || !mayStand}
+                title={mayStand ? undefined : "Only its owner and admins decide"}
+                onSelect={() => act(api.update(run.id, { standing: !run.standing }), run.standing ? "The run no longer stands" : "The run stands")}
+              >
+                {run.standing ? "End standing" : "Make it standing"}
+              </DropdownMenuItem>
               {git?.branchUrl && (
                 <DropdownMenuItem asChild>
                   <a href={git.branchUrl} target="_blank" rel="noreferrer">The branch on GitHub<ExternalLinkIcon className="ml-auto" /></a>
@@ -441,7 +453,7 @@ export function RunHeader({ run, view, title, host, b, busy, owner, pending, cha
               <>
                 <PopoverHead
                   title={awake ? (at ? `Sleeps in ${inMinutes(at - now)}` : "Awake") : "Asleep"}
-                  sub={`Its work is ${run.expiresAt ? `kept until ${new Date(run.expiresAt).toLocaleDateString([], { dateStyle: "medium" })}` : `kept ${keepWords(run.keep)} after the last turn`}.`}
+                  sub={run.standing ? "The run stands: its work stays until someone deletes it, and the sandbox is only replaced between turns." : `Its work is ${run.expiresAt ? `kept until ${new Date(run.expiresAt).toLocaleDateString([], { dateStyle: "medium" })}` : `kept ${keepWords(run.keep)} after the last turn`}.`}
                 />
                 <div className="grid grid-cols-[96px_minmax(0,1fr)] items-center gap-y-2 text-sm">
                   <span className="text-muted-foreground">Stay awake</span>
@@ -450,13 +462,13 @@ export function RunHeader({ run, view, title, host, b, busy, owner, pending, cha
                     <SelectContent>{idleChoices.map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}</SelectContent>
                   </Select>
                   <span className="text-muted-foreground">Keep work</span>
-                  <Select value={run.keep} onValueChange={(v) => act(api.update(run.id, { keep: v }))}>
+                  {run.standing ? <span>Until deleted</span> : <Select value={run.keep} onValueChange={(v) => act(api.update(run.id, { keep: v }))}>
                     <SelectTrigger size="sm" className="w-full"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {keepChoices.map(([v, l]) => <SelectItem key={v} value={v}>{l} after the last turn</SelectItem>)}
                       {!keepChoices.some(([v]) => v === run.keep) && <SelectItem value={run.keep}>{keepWords(run.keep)} after the last turn</SelectItem>}
                     </SelectContent>
-                  </Select>
+                  </Select>}
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {awake

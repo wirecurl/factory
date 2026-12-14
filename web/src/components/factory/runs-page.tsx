@@ -26,6 +26,7 @@ type Filter = "all" | Bucket
 
 const everyone = "*"
 const noRepo = "-"
+type Standing = typeof everyone | "standing" | "passing"
 const rank: Record<Bucket, number> = { "needs-you": 0, working: 1, resting: 2, ended: 3 }
 
 // One grid for the head and every row, so the columns line up. Narrow
@@ -43,13 +44,15 @@ function template(c: Columns): string {
 // kept says what happens to a run's work, for the row's tooltip.
 function kept(r: Run): string {
   if (r.state === "expired") return "work state removed"
+  if (r.standing) return "standing: work kept until deleted"
   if (r.expiresAt) return `work removed ${until(r.expiresAt)}`
   return "work kept while active"
 }
 
 // RunsPage is every run as a table: its state, where it works, who owns it
-// and when it last moved. Runs are filtered by state, owner and repository,
-// and several can be put to sleep or have their work deleted at once.
+// and when it last moved. Runs are filtered by state, owner, repository and
+// whether they stand, and several can be put to sleep or have their work
+// deleted at once.
 export function RunsPage() {
   const { data: runs, refresh } = useRuns()
   const { snapshot } = useHosts()
@@ -58,6 +61,7 @@ export function RunsPage() {
   const [query, setQuery] = useState("")
   const [owner, setOwner] = useState(everyone)
   const [repo, setRepo] = useState(everyone)
+  const [standing, setStanding] = useState<Standing>(everyone)
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -69,12 +73,14 @@ export function RunsPage() {
     machine: new Set((runs ?? []).flatMap((r) => (r.host ? [r.host] : []))).size > 1,
   }), [runs])
   const owners = useMemo(() => [...new Set((runs ?? []).map((r) => r.owner).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [runs])
+  const anyStanding = (runs ?? []).some((r) => r.standing)
   const repos = useMemo(() => [...new Set((runs ?? []).flatMap((r) => (r.repo ? [r.repo.name] : [])))].sort((a, b) => a.localeCompare(b)), [runs])
 
   const q = query.trim().toLowerCase()
   const matching = (runs ?? [])
     .filter((r) => owner === everyone || r.owner === owner)
     .filter((r) => repo === everyone || (repo === noRepo ? !r.repo : r.repo?.name === repo))
+    .filter((r) => standing === everyone || !!r.standing === (standing === "standing"))
     .filter((r) => !q || `${runTitle(r)} ${r.owner} ${r.id} ${names.get(r.host ?? "") ?? ""} ${r.repo?.name ?? ""} ${r.repo?.branch ?? ""} ${r.source?.ref ?? ""}`.toLowerCase().includes(q))
   const counts = Object.fromEntries(buckets.map((b) => [b.id, matching.filter((r) => bucket(r) === b.id).length])) as Record<Bucket, number>
   const shown = matching
@@ -147,10 +153,20 @@ export function RunsPage() {
             </SelectContent>
           </Select>
         )}
+        {anyStanding && (
+          <Select value={standing} onValueChange={(v) => setStanding(v as Standing)}>
+            <SelectTrigger size="sm" aria-label="Standing"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value={everyone}>Standing or not</SelectItem>
+              <SelectItem value="standing">Standing</SelectItem>
+              <SelectItem value="passing">Not standing</SelectItem>
+            </SelectContent>
+          </Select>
+        )}
       </div>
 
       {runs && shown.length === 0 ? (
-        <Empty title={q || owner !== everyone || repo !== everyone ? "No run matches" : runs.length === 0 ? "No runs yet" : "Nothing here"}>
+        <Empty title={q || owner !== everyone || repo !== everyone || standing !== everyone ? "No run matches" : runs.length === 0 ? "No runs yet" : "Nothing here"}>
           {runs.length === 0 ? "Start one from Home." : undefined}
         </Empty>
       ) : (
@@ -199,6 +215,7 @@ export function RunsPage() {
                 <span role="cell" className="flex min-w-0 items-baseline gap-2.5">
                   {/* The link covers the row; the checkbox sits above it. */}
                   <Link href={`/runs/${r.id}`} className={cn("min-w-0 shrink truncate after:absolute after:inset-0", b === "needs-you" && "font-medium")}>{runTitle(r)}</Link>
+                  {r.standing && <Chip>standing</Chip>}
                   {/* A resting run does nothing; its state already says so. */}
                   {b !== "resting" && <span className="min-w-0 flex-1 truncate text-muted-foreground text-sm max-xl:hidden">{activity(r)}</span>}
                 </span>

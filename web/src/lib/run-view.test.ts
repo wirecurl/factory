@@ -134,6 +134,21 @@ test("a change of the MCP servers says who made it and when it counts", () => {
   ])
 })
 
+test("a switch of standing says who made it, and dropped turns say so", () => {
+  seq = 40
+  const v = apply(emptyView, [
+    { ...ev("turn.started", { prompt: "check the inbox", by: "scheduler" }), truncated: true },
+    ev("standing.changed", { standing: true, by: "Bob" }),
+    ev("standing.changed", { standing: false, by: "Ada" }),
+  ])
+  assert.deepEqual(v.items.flatMap((it) => (it.kind === "notice" ? [it.text] : [])), [
+    "Older turns of this standing run were dropped. The conversation starts here.",
+    "Bob made the run standing: its work stays until someone deletes it.",
+    "Ada ended the run's standing: its work is removed once it has rested too long.",
+  ])
+  assert.equal(v.items[0]?.kind, "notice")
+})
+
 test("destinations decided without a question are lines of their own", () => {
   seq = 0
   const v = apply(emptyView, [
