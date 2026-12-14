@@ -153,7 +153,7 @@ func (sb *sandbox) handedOverLocked(turn int, stopReason, failure string) bool {
 		note = note[:maxNote] + "…"
 	}
 	sb.handOverRunLocked(note, reason, by, before)
-	sb.send(event.Command{Type: "session", Config: sb.run.Config})
+	sb.freshSessionLocked()
 	return true
 }
 

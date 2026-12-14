@@ -5,8 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -37,11 +40,23 @@ func fakeRunner() {
 	asked := map[string]int{} // open request to its turn
 	advisorSessions := 0
 	freshSessions := 0
+	var mcp []event.MCPServer
 	in := bufio.NewScanner(os.Stdin)
 	for in.Scan() {
 		var c event.Command
 		if json.Unmarshal(in.Bytes(), &c) != nil {
 			continue
+		}
+		// The MCP servers the worker's sessions get, for tests to read.
+		if p := os.Getenv("FAKE_RUNNER_MCP"); p != "" && (c.Type == "start" || c.Type == "session") {
+			if f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
+				b, _ := json.Marshal(c.MCP)
+				fmt.Fprintf(f, "%s %s\n", c.Type, b)
+				f.Close()
+			}
+		}
+		if c.Type == "start" || c.Type == "session" {
+			mcp = c.MCP
 		}
 		switch c.Type {
 		case "start":
@@ -91,6 +106,11 @@ func fakeRunner() {
 				emit(event.TurnCompleted, map[string]any{"turn": c.Turn, "stopReason": "end_turn"})
 			case "ask for the app":
 				emit(event.AppWanted, event.App{By: "agent"})
+				emit(event.TurnCompleted, map[string]any{"turn": c.Turn, "stopReason": "end_turn"})
+			case "use the MCP servers":
+				for _, m := range mcp {
+					emit(event.MessageDelta, event.Text{Text: callMCP(m) + "\n"})
+				}
 				emit(event.TurnCompleted, map[string]any{"turn": c.Turn, "stopReason": "end_turn"})
 			case "serve":
 				emit(event.PreviewPorts, map[string]any{"ports": []event.Port{{Port: 3000}}})
@@ -176,6 +196,27 @@ func fakeRunner() {
 	}
 }
 
+// callMCP calls a tool of an MCP server as the agent would and says how it
+// went. FAKE_GATEWAY is where the gateway listens in a test, in place of the
+// address sandboxes see.
+func callMCP(m event.MCPServer) string {
+	url := m.URL
+	if gw := os.Getenv("FAKE_GATEWAY"); gw != "" {
+		url = "http://" + gw + url[strings.Index(url[len("http://"):], "/")+len("http://"):]
+	}
+	body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"search"}}`
+	req, _ := http.NewRequest("POST", url, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	res, err := (&http.Client{Transport: &http.Transport{}, Timeout: 10 * time.Second}).Do(req)
+	if err != nil {
+		return m.Name + " " + err.Error()
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(res.Body)
+	return fmt.Sprintf("%s %d %s", m.Name, res.StatusCode, strings.TrimSpace(string(b)))
+}
+
 // fakeDocker stands in for the Docker CLI. It tracks labelled containers and
 // volumes and records what was removed.
 type fakeDocker struct {
@@ -183,6 +224,7 @@ type fakeDocker struct {
 	containers map[string]container
 	volumes    map[string]volume
 	procs      map[string]*exec.Cmd // sandbox processes by container name
+	spawned    [][]string           // the arguments of each sandbox's docker run
 	removed    []string
 	inspected  []string // docker exec and docker run calls for inspect
 	ips        []string // answers to address lookups, in order
@@ -300,20 +342,24 @@ func newTestManager(t *testing.T, set Settings) (*Manager, *fakeDocker) {
 	t.Helper()
 	f := newFakeDocker(t)
 	m := &Manager{Store: Store{Dir: t.TempDir()}, Settings: func() Settings { return set }}
-	m.spawn = func(args []string) *exec.Cmd {
-		cmd := exec.Command(os.Args[0])
-		cmd.Env = append(os.Environ(), "FACTORY_TEST_ROLE=runner")
-		for i, a := range args {
-			if a == "--name" {
-				f.mu.Lock()
-				f.procs[args[i+1]] = cmd
-				f.mu.Unlock()
-			}
-		}
-		return cmd
-	}
+	m.spawn = f.spawn
 	t.Cleanup(func() { m.Shutdown("test finished") })
 	return m, f
+}
+
+// spawn starts a fake runner for a sandbox Docker was asked to run.
+func (f *fakeDocker) spawn(args []string) *exec.Cmd {
+	cmd := exec.Command(os.Args[0])
+	cmd.Env = append(os.Environ(), "FACTORY_TEST_ROLE=runner")
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.spawned = append(f.spawned, slices.Clone(args))
+	for i, a := range args {
+		if a == "--name" {
+			f.procs[args[i+1]] = cmd
+		}
+	}
+	return cmd
 }
 
 // readEvents returns the run's event log.

@@ -89,6 +89,9 @@ func applyCredential(run *Run, o TurnOptions) {
 	if o.Kit != nil {
 		run.Kit = maps.Clone(o.Kit)
 	}
+	if o.MCP != nil {
+		run.MCP = slices.Clone(o.MCP)
+	}
 }
 
 // SetupEgress makes sure the sandboxes' network of this host exists and
@@ -225,34 +228,85 @@ func (m *Manager) RunForIP(ctx context.Context, ip string) (string, bool) {
 const KitMount = "/etc/claude-code"
 
 // writeKit puts the run's managed files in a directory of their own on the
-// host, fresh for every sandbox, and returns it; "" when there are none.
+// host and returns it; "" when there are none. An awake sandbox has the
+// directory mounted, so it is changed in place: each file is replaced, and
+// what is no longer in the kit goes.
 func (m *Manager) writeKit(run *Run) (string, error) {
 	dir := filepath.Join(m.Store.runDir(run.ID), "kit")
-	if err := os.RemoveAll(dir); err != nil {
+	kit, err := withMCPRules(run.Kit, run.MCP)
+	if err != nil {
 		return "", err
 	}
-	if len(run.Kit) == 0 {
-		return "", nil
+	if len(kit) == 0 {
+		return "", os.RemoveAll(dir)
 	}
-	for name, content := range run.Kit {
+	keep := map[string]bool{}
+	for name, content := range kit {
 		clean := filepath.Clean(name)
 		if filepath.IsAbs(clean) || clean == "." || strings.HasPrefix(clean, "..") {
 			return "", fmt.Errorf("kit file %q is outside the kit", name)
 		}
 		p := filepath.Join(dir, clean)
+		keep[p] = true
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 			return "", err
 		}
 		// Readable by the sandbox's user, writable by nobody there: the
 		// mount is read-only.
-		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+		if err := writeAtomically(p, []byte(content), 0o644); err != nil {
 			return "", err
+		}
+	}
+	var dirs []string
+	err = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return err
+		case d.IsDir():
+			dirs = append(dirs, p)
+		case !keep[p]:
+			return os.Remove(p)
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	// Deepest first; a directory that still holds files stays.
+	for i := len(dirs) - 1; i > 0; i-- {
+		if entries, err := os.ReadDir(dirs[i]); err == nil && len(entries) == 0 {
+			if err := os.Remove(dirs[i]); err != nil {
+				return "", err
+			}
 		}
 	}
 	if err := os.Chmod(dir, 0o755); err != nil {
 		return "", err
 	}
 	return dir, nil
+}
+
+// writeAtomically replaces the file at p, so a reader sees the old content
+// or the new, never a part.
+func writeAtomically(p string, b []byte, mode os.FileMode) error {
+	f, err := os.CreateTemp(filepath.Dir(p), "."+filepath.Base(p)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chmod(f.Name(), mode)
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), p)
+	}
+	if err != nil {
+		os.Remove(f.Name())
+	}
+	return err
 }
 
 // kitSummary says what a kit holds, for the run's log.

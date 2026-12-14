@@ -130,6 +130,18 @@ func (f *Fleet) kit(profile string, r *host.Repo) map[string]string {
 	return k
 }
 
+// mcp is the run's MCP servers as its host keeps them; nil leaves the
+// host's as they are.
+func (f *Fleet) mcp(runID string) []host.MCPServer {
+	if f.MCP == nil {
+		return nil
+	}
+	if list := f.MCP(runID); list != nil {
+		return list
+	}
+	return []host.MCPServer{}
+}
+
 // repoInstructions tell the agent about its repository and branch.
 func repoInstructions(r *host.Repo) string {
 	base := "the repository's default branch"
@@ -193,7 +205,7 @@ func (f *Fleet) Start(ctx context.Context, hostID string, req hostapi.TurnReques
 	if req.Repo != nil {
 		req.Repo.Branch = strings.ReplaceAll(req.Repo.Branch, "{run}", id)
 	}
-	req.Kit = f.kit(req.Profile, req.Repo)
+	req.Kit, req.MCP = f.kit(req.Profile, req.Repo), f.mcp(id)
 	req.Advisor, req.AdvisorSet = f.advisor(req.Roles), true
 	if _, _, err := f.Store.SaveUploads(id, req.Images); err != nil {
 		return host.Run{}, err
@@ -217,8 +229,9 @@ func (f *Fleet) Send(ctx context.Context, runID string, req hostapi.TurnRequest)
 	if req.Credential, req.Env, err = f.lend(req.Credential, run.Credential); err != nil {
 		return host.Run{}, err
 	}
-	// Profile changes reach the run with its next sandbox.
-	req.Kit = f.kit(run.Profile, run.Repo)
+	// Profile changes reach the run with its next sandbox, its MCP servers
+	// with its next session.
+	req.Kit, req.MCP = f.kit(run.Profile, run.Repo), f.mcp(runID)
 	req.Advisor, req.AdvisorSet = f.advisor(run.Roles), true
 	if _, _, err := f.Store.SaveUploads(runID, req.Images); err != nil {
 		return host.Run{}, err
@@ -299,7 +312,7 @@ func (f *Fleet) Ask(ctx context.Context, runID string, q event.Aside) (event.Asi
 	if req.Credential, req.Env, err = f.lend("", run.Credential); err != nil {
 		return event.Aside{}, err
 	}
-	req.Kit = f.kit(run.Profile, run.Repo)
+	req.Kit, req.MCP = f.kit(run.Profile, run.Repo), f.mcp(runID)
 	return c.Ask(ctx, runID, req)
 }
 
@@ -369,7 +382,7 @@ func (f *Fleet) wake(ctx context.Context, runID string, services bool, prio prio
 	if req.Credential, req.Env, err = f.lend("", run.Credential); err != nil {
 		return host.Run{}, err
 	}
-	req.Kit = f.kit(run.Profile, run.Repo)
+	req.Kit, req.MCP = f.kit(run.Profile, run.Repo), f.mcp(runID)
 	return c.Wake(ctx, runID, req)
 }
 
@@ -464,6 +477,21 @@ func (f *Fleet) DecideReach(ctx context.Context, runID string, d host.ReachDecis
 	}
 	run.Host = cur.Host
 	return run, f.Store.Put(&run)
+}
+
+// SetMCP tells a run's host that its MCP servers changed, and keeps the
+// run's new record.
+func (f *Fleet) SetMCP(ctx context.Context, runID string, c event.MCPChange) error {
+	h, cur, err := f.hostOf(runID)
+	if err != nil {
+		return err
+	}
+	run, err := h.Update(ctx, runID, hostapi.UpdateRequest{MCP: &c})
+	if err != nil {
+		return err
+	}
+	run.Host = cur.Host
+	return f.Store.Put(&run)
 }
 
 // NoteRefused tells a run's host that its sandbox was refused target on

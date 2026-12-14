@@ -116,6 +116,10 @@ type Run struct {
 	ExpiresAt      *time.Time `json:"expiresAt,omitempty"`
 	ExpiredWhy     string     `json:"expiredWhy,omitempty"`
 
+	// MCP are the MCP servers the run's caller chose, which the worker's
+	// sessions get. Their headers stay on the central server.
+	MCP []MCPServer `json:"mcp,omitempty"`
+
 	// AdvisorSaid are the advisor's latest notes, so that a fresh advisor
 	// session knows what was said already. AdvisorTokens estimates what its
 	// current session was sent, for agents that do not report their context.
@@ -154,6 +158,10 @@ type GitHubToken struct {
 	Since   time.Time `json:"since"`
 	Expired bool      `json:"expired"`
 }
+
+// MCPServer is an MCP server a run's caller chose: its name in the run and
+// its address.
+type MCPServer = event.MCPServer
 
 // Source is the system and item a run was started from.
 type Source struct {
@@ -243,6 +251,7 @@ func (r *Run) copy() Run {
 	c.Nits = slices.Clone(r.Nits)
 	c.AdvisorSaid = slices.Clone(r.AdvisorSaid)
 	c.Services = slices.Clone(r.Services)
+	c.MCP = slices.Clone(r.MCP)
 	if r.WakeOnVisit != nil {
 		w := *r.WakeOnVisit
 		c.WakeOnVisit = &w

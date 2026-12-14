@@ -247,6 +247,9 @@ type TurnRequest struct {
 	// Reach, for a new run, are destinations it may reach beyond the
 	// server's allowlist.
 	Reach []string `json:"reach,omitempty"`
+	// MCP replaces the run's MCP servers when not null; an empty list
+	// removes them, so it is sent even when empty.
+	MCP []host.MCPServer `json:"mcp"`
 }
 
 func (h *Host) turn(w http.ResponseWriter, r *http.Request) {
@@ -271,7 +274,7 @@ func (h *Host) turn(w http.ResponseWriter, r *http.Request) {
 	o.Prompt, o.Images, o.Config, o.IdleTimeout, o.Keep = req.Prompt, req.Images, req.Config, req.IdleTimeout, req.Keep
 	o.Credential, o.Env, o.Profile, o.Roles, o.Kit = req.Credential, req.Env, req.Profile, req.Roles, req.Kit
 	o.Advisor, o.SetAdvisor, o.Source, o.Repo = req.Advisor, req.AdvisorSet, req.Source, req.Repo
-	o.StartApp, o.AppQuiet, o.Reach = req.StartApp, req.AppQuiet, req.Reach
+	o.StartApp, o.AppQuiet, o.Reach, o.MCP = req.StartApp, req.AppQuiet, req.Reach, req.MCP
 	if o.NewID != "" && strings.HasPrefix(req.Image, images.RepoPrefix) {
 		if host.ImageExists(r.Context(), req.Image) {
 			o.Image = req.Image
@@ -374,6 +377,8 @@ type UpdateRequest struct {
 	Credential *host.CredentialChange `json:"credential,omitempty"`
 	// Reach, when set, settles a destination the run asks for.
 	Reach *host.ReachDecision `json:"reach,omitempty"`
+	// MCP, when set, replaces the run's MCP servers.
+	MCP *event.MCPChange `json:"mcp,omitempty"`
 }
 
 func (h *Host) update(w http.ResponseWriter, r *http.Request) {
@@ -399,6 +404,12 @@ func (h *Host) update(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Reach != nil {
 		if _, err := h.Manager.DecideReach(id, *req.Reach); err != nil {
+			fail(w, http.StatusConflict, CodeConflict, err)
+			return
+		}
+	}
+	if req.MCP != nil {
+		if _, err := h.Manager.SetMCP(id, *req.MCP); err != nil {
 			fail(w, http.StatusConflict, CodeConflict, err)
 			return
 		}
@@ -443,6 +454,7 @@ type WakeRequest struct {
 	Credential string            `json:"credential,omitempty"`
 	Env        map[string]string `json:"env,omitempty"`
 	Kit        map[string]string `json:"kit"`
+	MCP        []host.MCPServer  `json:"mcp"`
 	Services   bool              `json:"services,omitempty"`
 }
 
@@ -465,7 +477,7 @@ func (h *Host) ask(w http.ResponseWriter, r *http.Request) {
 	}
 	o := h.Defaults
 	o.RunID = id
-	o.Credential, o.Env, o.Kit = req.Credential, req.Env, req.Kit
+	o.Credential, o.Env, o.Kit, o.MCP = req.Credential, req.Env, req.Kit, req.MCP
 	q, err := h.Manager.Ask(h.Ctx, o, req.Aside)
 	if err != nil {
 		fail(w, http.StatusConflict, CodeConflict, err)
@@ -488,7 +500,7 @@ func (h *Host) wake(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	o.Credential, o.Env, o.Kit = req.Credential, req.Env, req.Kit
+	o.Credential, o.Env, o.Kit, o.MCP = req.Credential, req.Env, req.Kit, req.MCP
 	run, err := h.Manager.Wake(h.Ctx, o)
 	if err != nil {
 		fail(w, http.StatusConflict, CodeConflict, err)

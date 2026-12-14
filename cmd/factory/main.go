@@ -371,6 +371,15 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 		info, _ := vault.Info(c.Kind)
 		return c.ID, map[string]string{info.Env: vault.Placeholder}, nil
 	}
+	// A run's MCP servers go to its host by name and address; their headers
+	// stay here, for the exit.
+	fl.MCP = func(id string) []host.MCPServer {
+		var out []host.MCPServer
+		for _, m := range vlt.RunMCP(id) {
+			out = append(out, host.MCPServer{Name: m.Name, URL: m.URL})
+		}
+		return out
+	}
 	ln, err := net.Listen("tcp", *linkListen)
 	if err != nil {
 		return fmt.Errorf("link: %w", err)

@@ -83,6 +83,9 @@ type TurnOptions struct {
 	// Reach, for a new run, are destinations it may reach beyond the
 	// server's allowlist, as allowlist entries.
 	Reach []string
+	// MCP, when not nil, become the run's MCP servers; they apply from its
+	// next session on.
+	MCP []MCPServer
 }
 
 // Manager owns the live sandboxes of this process. A sandbox serves any
@@ -414,6 +417,9 @@ func (m *Manager) Prompt(ctx context.Context, o TurnOptions) (Run, <-chan error,
 	}
 	if !o.FromAdvisor && !o.Compact && !o.HandOver {
 		sb.adv.base = o
+		// Turns of Factory's own leave the MCP servers as the record has
+		// them; they may have changed since this message.
+		sb.adv.base.MCP = nil
 		sb.ctx.personTurn()
 	}
 	run.Turns++
@@ -835,7 +841,7 @@ func (m *Manager) startSandbox(run *Run, o TurnOptions, created bool) (*sandbox,
 		started["kit"] = kitSummary(run.Kit)
 	}
 	sb.record(event.New(event.SandboxStarted, started))
-	start := event.Command{Type: "start", SessionID: run.SessionID, Cwd: "/work", Config: run.Config, ForwardKey: sb.fwdKey}
+	start := event.Command{Type: "start", SessionID: run.SessionID, Cwd: "/work", Config: run.Config, ForwardKey: sb.fwdKey, MCP: m.mcpServers(run, logf)}
 	if run.Repo != nil {
 		start.Repo = &repo.Spec{URL: repo.URL(run.Repo.Name), Base: run.Repo.Base, Branch: run.Repo.Branch}
 	}

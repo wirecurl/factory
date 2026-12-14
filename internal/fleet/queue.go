@@ -439,6 +439,8 @@ func (f *Fleet) finish(w *waiting, run host.Run, err error) {
 // dispatch starts a turn that has room on hostID.
 func (f *Fleet) dispatch(ctx context.Context, w *waiting, hostID string) (host.Run, error) {
 	start := func(id string, req hostapi.TurnRequest) (host.Run, error) {
+		// They may have changed while the turn waited.
+		req.MCP = f.mcp(id)
 		if f.turn != nil {
 			return f.turn(ctx, hostID, id, req)
 		}
