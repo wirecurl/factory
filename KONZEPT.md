@@ -29,9 +29,15 @@ Factory wird Open Source und soll von anderen selbst betrieben werden können.
    erste und am besten getestete Fall.
 5. **Mit Abo laufen nur die offiziellen CLIs** (`claude`, `codex`) mit dem Login des Users. Keine eigene
    Agent-Schleife.
-6. **Jeder Lauf gehört einem Menschen und wird von ihm ausgelöst.** Auch wenn der Lauf aus einem Ticketsystem kommt
-   und im Hintergrund arbeitet, hat ihn eine Person gestartet, sie sieht Rückfragen und prüft das Ergebnis. Läufe
-   ganz ohne Person (Zeitplan, automatischer Statuswechsel) sind mit Abo nicht vorgesehen, dafür gibt es API-Keys.
+6. **Jeder Lauf gehört einem Menschen und nutzt nur dessen Zugangsdaten** (neu gefasst 2026-12-14). Ein Lauf hat
+   genau eine Person als Besitzer. Er arbeitet mit Zugangsdaten, die dieser Person zustehen: ihrem eigenen Abo, ihrem
+   API-Key oder einem API-Key, den ihre Organisation ihr gibt, nie mit dem Abo einer anderen Person. Züge kommen von
+   der Person selbst oder von einem Programm mit ihrem Factory-Schlüssel, etwa einer stündlichen Prüfung oder einem
+   Ticketsystem. Die Person steht für alles ein, was der Lauf tut: Sie sieht Rückfragen, prüft Ergebnisse und kann
+   den Lauf jederzeit anhalten. Die frühere Fassung verlangte, dass die Person jeden Lauf selbst auslöst, und schloss
+   Läufe ohne Person mit Abo aus. Das passt nicht zu Läufen, die ein Programm auf Dauer hält (stehende Läufe,
+   Abschnitt 4.1). Entscheidend ist, wem der Lauf gehört und wessen Zugang er nutzt, nicht wer den einzelnen Zug
+   anstößt. Ob ein Abo für Züge eines Programms genutzt werden darf, regeln die Anbieter (Abschnitt 9).
 7. **Nie Zugangsdaten teilen oder rotieren.** Limits werden angezeigt und Läufe in eine Warteschlange gestellt,
    aber nie über fremde Accounts umgangen.
 8. **Ein Lauf ist sein Arbeitsstand, nicht sein Container.** Repo-Checkout und Sitzungsstand des Agenten liegen auf
@@ -696,6 +702,9 @@ Arbeitsstand, Zugangsdaten, Events, Vorschau und MCP-Anbindung in einem Stück.
   Füllstand der Hauptsitzung lässt sich nur ablesen, wenn sich ihre Requests von denen der Helfer unterscheiden
   lassen. Bis das geklärt ist, bleibt der ACP-Bericht die Quelle für den Füllstand, der Egress die für Tokens und
   Kosten.
+- Entscheidung 6 ist im Code noch nicht ganz umgesetzt: Die Vorgabe-Zugangsdaten nutzt jeder neue Lauf, auch wenn
+  sie das Abo einer anderen Person sind, und Abos ohne Besitzer nutzt jeder Lauf. Beides sollte ein Lauf nur mit
+  Zugangsdaten seiner Person oder einem geteilten API-Key dürfen.
 - Wie lange hält der Prompt-Cache bei Claude Code und Codex mit Abo? Davon hängt ab, wann sich Komprimieren vor dem
   Schlafen lohnt.
 

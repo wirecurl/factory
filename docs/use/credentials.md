@@ -34,6 +34,18 @@ A subscription belongs to one person, and the providers do not allow sharing it.
 - API keys are billed to an organization and can be shared by everyone. Subscriptions given to nobody can be used by any run, as before this rule existed; give them to their owner.
 - The default credential for new runs is used as it is, whoever's it is. On a server shared by several people, make a shared API key the default, or let everyone choose their own.
 
+## Whose a run is
+
+Every run belongs to one person and uses only credentials that are theirs to use: their own subscription, their own API key, or an API key their organization gives everyone. Never another person's subscription.
+
+- The person who starts a run owns it. Starting it with your API key from **Settings → Your account** makes you the owner, the same as starting it in the interface.
+- Messages may come from you or from a program that uses your API key, such as a scheduler that sends the run a check every hour. The run stays yours and uses your credential either way.
+- You answer for what your runs do: you see their questions, check their results and can stop them at any time.
+
+For a program that sends runs work on its own, use an API key, not a subscription. The providers allow automated use of a subscription only in narrow cases; see the notes on the providers' rules in the concept (`KONZEPT.md`, section 9).
+
+Two cases do not follow this rule yet: a new run that names no credential uses the default, whoever's it is, and subscriptions given to nobody can be used by any run. Make a shared API key the default and give every subscription to its owner.
+
 ## How lending works
 
 1. When a run starts, the server picks its credential: the one the run or its profile names, else the provider's default.
