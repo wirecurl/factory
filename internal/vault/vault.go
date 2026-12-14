@@ -169,7 +169,9 @@ type Vault struct {
 	dirty bool
 	timer *time.Timer
 
-	runs runTokens
+	runs    runTokens
+	mcpPath string
+	mcp     map[string]*mcpRecord
 }
 
 // Open loads the credentials in dir, with the key in keyFile. A missing
@@ -192,9 +194,12 @@ func Open(dir, keyFile string) (*Vault, error) {
 	if err := v.loadRunTokens(dir); err != nil {
 		return nil, err
 	}
+	if err := v.loadRunMCP(dir); err != nil {
+		return nil, err
+	}
 	key, err := os.ReadFile(keyFile)
 	switch {
-	case errors.Is(err, os.ErrNotExist) && len(v.creds) == 0 && len(v.runs.list) == 0:
+	case errors.Is(err, os.ErrNotExist) && len(v.creds) == 0 && len(v.runs.list) == 0 && len(v.mcp) == 0:
 		key = make([]byte, 32)
 		if _, err := rand.Read(key); err != nil {
 			return nil, err
@@ -227,6 +232,11 @@ func Open(dir, keyFile string) (*Vault, error) {
 	for id, r := range v.runs.list {
 		if _, err := v.openSealed(runAAD(id), r.Sealed); err != nil {
 			return nil, fmt.Errorf("the GitHub token of run %s cannot be read with this key: %w", id, err)
+		}
+	}
+	for id, r := range v.mcp {
+		if _, err := v.openSealed(mcpAAD(id), r.Sealed); err != nil {
+			return nil, fmt.Errorf("the MCP servers' headers of run %s cannot be read with this key: %w", id, err)
 		}
 	}
 	return v, nil
