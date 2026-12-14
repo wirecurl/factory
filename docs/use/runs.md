@@ -86,6 +86,8 @@ Every step of the agent reads its whole context, so a full context makes each st
 
 **Not now** hides the box until the context has grown by another tenth of the window.
 
+A program that sends a run work at intervals can instead start every message in a new session, without the conversation so far and without a briefing: see [A new session](../reference/api.md#a-new-session).
+
 Factory also does both by itself. After a turn that leaves the agent's context with **Fresh session from** tokens or more (400,000 by default, see [Lifetimes](../operate/lifetimes.md)), it hands over to a fresh session, after the advisor's review when the run has one; messages sent while the agent writes the handover are turned away with a note to send them again. Before a sandbox goes to sleep, it compacts a large context, see [Lifetimes](../operate/lifetimes.md#sleeping-and-waking). An advisor starts a fresh session with a briefing once its own fills up.
 
 ## Switching the credential

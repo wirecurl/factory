@@ -376,6 +376,11 @@ des Agenten, etwa 150.000 Tokens bekommen hat. Eine Sandbox, die mit großem Kon
 Agenten vorher komprimieren (unten, Zeitpunkt; Schwelle in den Lebensdauer-Einstellungen, Standard 200.000
 Tokens). Ab 60 % Füllstand bietet die Lauf-Ansicht über dem Eingabefeld „Compact now“ an.
 
+Stand 2026-12-14: Ein Aufrufer kann eine Nachricht in einer neuen Sitzung beginnen lassen (`"session": "new"` an
+`POST /api/runs/{id}/turns` und `send_message`): ohne Gespräch, ohne Briefing, in derselben Sandbox. Das ist für
+Läufe gedacht, die immer wieder dieselbe Art Arbeit bekommen; was sie wissen müssen, steht im Arbeitsstand oder kommt
+mit der Nachricht. Solange Agent oder Advisor arbeiten, gibt es keine neue Sitzung (409).
+
 Bewusst zurückgestellt: Schwellen pro Rolle im Profil. Die festen Werte genügen, solange es nur Worker und Advisor
 gibt; pro Profil lohnt es sich erst mit weiteren Rollen oder Agenten mit kleinem Fenster. Ebenso das Budget für den
 Start einer Sitzung (Abschnitt 4 unten): Claude Code lädt Skills erst bei Bedarf und führt beim Start nur ihre

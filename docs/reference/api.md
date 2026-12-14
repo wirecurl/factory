@@ -13,7 +13,7 @@ Requests and answers are JSON. Errors are `{"error": "message"}` with a status: 
 | `GET /api/runs` | All runs, newest first. |
 | `GET /api/runs/{id}` | One run. |
 | `POST /api/runs` | Starts a run. Answers once the turn has begun, or with the run in the queue (`queue`) when no machine has room. |
-| `POST /api/runs/{id}/turns` | Sends a message. While the agent works, it joins the turn in progress. When the run sleeps and its machine has no room to wake it, the message waits in the queue (`queue`); another message joins it. |
+| `POST /api/runs/{id}/turns` | Sends a message. While the agent works, it joins the turn in progress. When the run sleeps and its machine has no room to wake it, the message waits in the queue (`queue`); another message joins it. With `"session": "new"` the agent takes it in a new session; see [A new session](#a-new-session). |
 | `POST /api/runs/{id}/cancel` | Stops what the agent is doing; the sandbox stays awake. For a run that waits in the queue, takes its start or message out; a new run that never started is gone with it. |
 | `POST /api/runs/{id}/requests/{req}` | Answers a permission request or a question. |
 | `POST /api/runs/{id}/reach` | Allows a destination off the server's allowlist for the run, declines it or takes it back. See [What a run may reach](#what-a-run-may-reach). |
@@ -131,6 +131,19 @@ The run's record (`GET /api/runs/{id}`, `GET /api/runs`) has `githubToken` with 
 When GitHub refuses the token, because it was revoked or may not reach the repository, the same calls answer 409 with `"code": "github_token_refused"`, and the log gets `github.token_refused` with GitHub's `status` (401 or 403).
 
 Installation tokens last an hour. Renew one some minutes before `expiresAt` while the run is working or waiting, and before sending a message or opening a pull request for a run that slept past it. Renewing on `github.token_expired` lets waiting Git requests go on, if it comes within the minute.
+
+### A new session
+
+A message can start the agent over, for work that comes back at intervals, such as an hourly check, where yesterday's conversation would only fill the context:
+
+```json
+POST /api/runs/{id}/turns
+{ "prompt": "Check the open tickets", "session": "new" }
+```
+
+The worker takes the message in a new session: without the conversation so far, without a briefing of a handover and without the advisor's open notes. The sandbox, the files, the running services and the run's MCP servers stay; a sleeping run wakes straight into the new session. The log gets `session.new` with `by` before the message, and the conversation shows the break.
+
+409 while the agent or the advisor is working, while a handover is under way, and while a message for the run waits in the queue (unless the run has not started yet). Wait for the turn to end, or stop it, then send again. `session` with another value than `new`, or on `POST /api/runs`, is 400.
 
 ### Answering a request
 

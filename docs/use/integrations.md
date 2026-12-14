@@ -17,7 +17,7 @@ claude mcp add --transport http factory https://factory.example.com/mcp \
 | `wait_for_run` | Waits until the run is done, waits for an answer, or failed, at most `timeout` seconds (up to 300). |
 | `get_run` | State, the agent's last message, open requests, the advisor's last notes, the failure if any. |
 | `answer_request` | Answers a permission (`option`) or a question (`answers`, or `decline`). |
-| `send_message` | Sends a follow-up; it joins the work if the agent is busy. |
+| `send_message` | Sends a follow-up; it joins the work if the agent is busy. With `session` `new`, the agent takes it in a new session, without the conversation so far; refused while the agent or its advisor works. |
 | `get_changes` | The changed files and a unified diff. |
 | `open_pull_request` | Pushes the run's branch and opens a pull request from it, or returns the open one. Optional: `title`, `body`, `draft`. |
 | `get_links` | For a `run`: the issue or ticket it came from, its pull request, the runs and issues its conversation names, the runs that name it, and other runs of the same issues. For an `issue` (`owner/name#12` or its address): the runs that came from it, opened it or name it. |
