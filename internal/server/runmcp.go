@@ -82,10 +82,7 @@ func (s *Server) putMCP(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	by := ""
-	if u, ok := UserFrom(r.Context()); ok {
-		by = u.Name
-	}
+	by := personName(r)
 	view := mcpView(list)
 	if view == nil {
 		view = []host.MCPServer{}

@@ -343,6 +343,8 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		// Session "new", for a message, has the worker take it in a new
 		// session.
 		Session string `json:"session"`
+		// Standing, for a new run, keeps its work state until it is deleted.
+		Standing bool `json:"standing"`
 	}
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, (maxImages*maxImageBytes*4/3)+(1<<20))).Decode(&body)
 	var tooLarge *http.MaxBytesError
@@ -490,6 +492,15 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "keep: "+err.Error())
 		return
 	}
+	if body.Standing && id != "" {
+		fail(w, http.StatusBadRequest, "standing is for a new run; change a run with PATCH /api/runs/{id}")
+		return
+	}
+	if req.Keep != nil && *req.Keep == host.Never && !body.Standing && !s.stands(id) {
+		fail(w, http.StatusBadRequest, errKeepNever)
+		return
+	}
+	req.Standing = body.Standing
 	// The run's token and MCP servers are kept before it starts: its first
 	// sandbox clones with the token, and its first session gets the
 	// servers.
@@ -717,6 +728,26 @@ func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// stands says whether an existing run stands.
+func (s *Server) stands(id string) bool {
+	if id == "" {
+		return false
+	}
+	run, err := s.Store.Load(id)
+	return err == nil && run.Standing
+}
+
+// errKeepNever refuses to keep a run's work state for good unless it stands.
+const errKeepNever = `keep: "never" is for standing runs; send "standing": true with it`
+
+// personName is who is behind a request, for the run's log.
+func personName(r *http.Request) string {
+	if u, ok := UserFrom(r.Context()); ok {
+		return u.Name
+	}
+	return ""
+}
+
 // replaced tells whether the file at path is no longer the one open in f.
 func replaced(f *os.File, path string) bool {
 	open, err := f.Stat()
@@ -805,6 +836,9 @@ func (s *Server) updateRun(w http.ResponseWriter, r *http.Request) {
 		StartApp *bool `json:"startApp"`
 		// Credential switches the credential the run's agent uses.
 		Credential *string `json:"credential"`
+		// Standing makes the run standing or not; only its owner and admins
+		// may.
+		Standing *bool `json:"standing"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body); err != nil {
 		fail(w, http.StatusBadRequest, "body must be JSON")
@@ -821,6 +855,26 @@ func (s *Server) updateRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	up := hostapi.UpdateRequest{SetIdle: setIdle, IdleTimeout: idle, Keep: keep, StartApp: body.StartApp}
+	if body.Standing != nil || keep != nil && *keep == host.Never {
+		run, err := s.Store.Load(id)
+		if err != nil {
+			fail(w, http.StatusNotFound, "no such run")
+			return
+		}
+		standing := run.Standing
+		if body.Standing != nil {
+			if !s.ownerOrAdmin(r, run) {
+				fail(w, http.StatusForbidden, "only the run's owner and admins decide whether it stands")
+				return
+			}
+			standing = *body.Standing
+			up.Standing = &host.StandingChange{Standing: standing, By: personName(r)}
+		}
+		if keep != nil && *keep == host.Never && !standing {
+			fail(w, http.StatusBadRequest, errKeepNever)
+			return
+		}
+	}
 	if body.Services != nil {
 		services, err := host.ValidateServices(*body.Services)
 		if err != nil {
