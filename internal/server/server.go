@@ -206,6 +206,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/runs/{id}/git/push", s.gitOp("push"))
 	mux.HandleFunc("POST /api/runs/{id}/pull-request", s.openPull)
 	mux.HandleFunc("PUT /api/runs/{id}/github-token", s.putGitHubToken)
+	mux.HandleFunc("PUT /api/runs/{id}/mcp", s.putMCP)
 	mux.HandleFunc("GET /api/runs/{id}/saved/{name}", s.getSaved)
 	mux.HandleFunc("GET /api/egress", s.getEgress)
 	mux.HandleFunc("PUT /api/egress/policy", s.putEgressPolicy)
@@ -336,6 +337,9 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		// Reach, for a new run, are destinations it may reach beyond the
 		// server's allowlist.
 		Reach []string `json:"reach"`
+		// MCP, for a new run, are MCP servers its worker gets, with headers
+		// the egress adds to their requests.
+		MCP []vault.MCPServer `json:"mcp"`
 	}
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, (maxImages*maxImageBytes*4/3)+(1<<20))).Decode(&body)
 	var tooLarge *http.MaxBytesError
@@ -382,6 +386,16 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.Reach, err = egress.RunPatterns(body.Reach); err != nil {
 			fail(w, http.StatusBadRequest, "reach: "+err.Error())
+			return
+		}
+	}
+	if body.MCP != nil {
+		if id != "" {
+			fail(w, http.StatusBadRequest, "mcp is for a new run; replace a run's MCP servers with PUT /api/runs/{id}/mcp")
+			return
+		}
+		if body.MCP, err = s.checkMCP(body.MCP); err != nil {
+			fail(w, http.StatusBadRequest, "mcp: "+err.Error())
 			return
 		}
 	}
@@ -462,12 +476,22 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "keep: "+err.Error())
 		return
 	}
-	// The run's token is kept before it starts: its first sandbox clones
-	// with it.
-	if body.GitHub != nil {
+	// The run's token and MCP servers are kept before it starts: its first
+	// sandbox clones with the token, and its first session gets the
+	// servers.
+	if body.GitHub != nil || len(body.MCP) > 0 {
 		req.NewID = host.NewRunID()
+	}
+	if body.GitHub != nil {
 		if _, err := s.Vault.SetRunToken(req.NewID, body.GitHub.Token, body.GitHub.ExpiresAt); err != nil {
 			fail(w, http.StatusBadRequest, "github: "+err.Error())
+			return
+		}
+	}
+	if len(body.MCP) > 0 {
+		if err := s.Vault.SetRunMCP(req.NewID, body.MCP); err != nil {
+			_ = s.Vault.RemoveRunToken(req.NewID)
+			fail(w, http.StatusInternalServerError, "mcp: "+err.Error())
 			return
 		}
 	}
@@ -476,7 +500,7 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 	if id == "" {
 		run, err = s.Fleet.Start(r.Context(), body.Host, req)
 		if err != nil && req.NewID != "" {
-			_ = s.Vault.RemoveRunToken(req.NewID)
+			s.forgetRunSecrets(req.NewID)
 		}
 	} else {
 		run, err = s.Fleet.Send(r.Context(), id, req)
@@ -686,7 +710,7 @@ func (s *Server) RunGCLoop(interval time.Duration) {
 		for _, a := range actions {
 			log.Printf("gc: %s %s %s: %s %s", a.Do, a.Kind, a.Name, a.Reason, a.Error)
 		}
-		s.dropRunTokens()
+		s.dropRunSecrets()
 		select {
 		case <-s.Ctx.Done():
 			return
@@ -836,10 +860,10 @@ func (s *Server) runLogs(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(b)
 }
 
-// mayDecideReach says whether the person behind a request may decide what
-// a run may reach beyond the server's allowlist: its owner or an admin. A
-// server without sign-in has only admins.
-func (s *Server) mayDecideReach(r *http.Request, run *host.Run) bool {
+// ownerOrAdmin says whether the person behind a request is the run's owner
+// or an admin, who decide what the run may reach and which MCP servers it
+// has. A server without sign-in has only admins.
+func (s *Server) ownerOrAdmin(r *http.Request, run *host.Run) bool {
 	if s.Auth == nil {
 		return true
 	}
@@ -869,7 +893,7 @@ func (s *Server) decideReach(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "no run "+id)
 		return
 	}
-	if !s.mayDecideReach(r, run) {
+	if !s.ownerOrAdmin(r, run) {
 		fail(w, http.StatusForbidden, "only the run's owner and admins decide what it may reach")
 		return
 	}
@@ -953,11 +977,7 @@ func (s *Server) deleteRun(w http.ResponseWriter, r *http.Request) {
 		failErr(w, err)
 		return
 	}
-	if s.Vault != nil {
-		if err := s.Vault.RemoveRunToken(id); err != nil {
-			log.Printf("run %s: forgetting its GitHub token: %v", id, err)
-		}
-	}
+	s.forgetRunSecrets(id)
 	writeJSON(w, http.StatusOK, run)
 }
 

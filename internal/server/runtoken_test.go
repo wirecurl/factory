@@ -257,7 +257,7 @@ func TestARunsTokenIsRenewed(t *testing.T) {
 	}
 	v.SetRunToken(gone.ID, goodRunToken, nil)
 	v.SetRunToken("20260101-000000-eeeeee", goodRunToken, nil) // starting: no record yet
-	e.srv.dropRunTokens()
+	e.srv.dropRunSecrets()
 	if _, ok := v.RunToken(gone.ID); ok {
 		t.Fatal("cleanup kept the token of an expired run")
 	}

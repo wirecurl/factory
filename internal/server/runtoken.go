@@ -203,13 +203,15 @@ func tokenView(t vault.RunToken) *host.GitHubToken {
 }
 
 // decorate adds to a run what only the central server knows: its place
-// in the queue, and what is known of its own GitHub token.
+// in the queue, what is known of its own GitHub token, and its MCP servers
+// as they are now, which its host learns with the next turn.
 func (s *Server) decorate(run *host.Run) {
 	s.Fleet.Decorate(run)
 	if s.Vault != nil {
 		if t, ok := s.Vault.RunToken(run.ID); ok {
 			run.GitHubToken = tokenView(t)
 		}
+		run.MCP = s.runMCP(run.ID)
 	}
 }
 
@@ -264,23 +266,36 @@ func (s *Server) putGitHubToken(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, tokenView(t))
 }
 
-// dropRunTokens forgets the tokens of runs whose work state is gone, and
-// of runs that never came to be.
-func (s *Server) dropRunTokens() {
+// dropRunSecrets forgets the GitHub tokens and MCP headers of runs whose
+// work state is gone, and of runs that never came to be.
+func (s *Server) dropRunSecrets() {
 	if s.Vault == nil {
 		return
 	}
-	for id, set := range s.Vault.RunTokens() {
-		run, err := s.Store.Load(id)
-		switch {
-		case err == nil && run.State != host.StateExpired:
-			continue
-		case err != nil && (!errors.Is(err, os.ErrNotExist) || time.Since(set) < time.Hour):
-			// A run that is starting has its token before its record.
-			continue
+	for _, kept := range []map[string]time.Time{s.Vault.RunTokens(), s.Vault.RunMCPs()} {
+		for id, set := range kept {
+			run, err := s.Store.Load(id)
+			switch {
+			case err == nil && run.State != host.StateExpired:
+				continue
+			case err != nil && (!errors.Is(err, os.ErrNotExist) || time.Since(set) < time.Hour):
+				// A run that is starting has its secrets before its record.
+				continue
+			}
+			s.forgetRunSecrets(id)
 		}
-		if err := s.Vault.RemoveRunToken(id); err != nil {
-			log.Printf("run %s: forgetting its GitHub token: %v", id, err)
-		}
+	}
+}
+
+// forgetRunSecrets forgets a run's own GitHub token and its MCP servers.
+func (s *Server) forgetRunSecrets(id string) {
+	if s.Vault == nil {
+		return
+	}
+	if err := s.Vault.RemoveRunToken(id); err != nil {
+		log.Printf("run %s: forgetting its GitHub token: %v", id, err)
+	}
+	if err := s.Vault.RemoveRunMCP(id); err != nil {
+		log.Printf("run %s: forgetting its MCP servers: %v", id, err)
 	}
 }
