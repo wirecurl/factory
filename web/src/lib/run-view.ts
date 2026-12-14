@@ -426,6 +426,10 @@ function step(prev: RunView, e: FactoryEvent): RunView {
       }
       notice(`The ${d.role ?? "agent"} starts a fresh session with a briefing: ${d.reason ?? "its context filled up"}`)
       break
+    case "session.new":
+      if (v.usage) v.usage = { ...v.usage, used: 0 }
+      notice(`New session${d.by ? `, as ${d.by} asked` : ""}: the agent takes the next message without the conversation so far. Its files stay.`)
+      break
     case "credential.changed":
       v.limitHit = undefined
       notice(

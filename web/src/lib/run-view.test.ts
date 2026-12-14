@@ -110,6 +110,18 @@ test("what the agent started for its turn is stopped after it, and says why", ()
   ])
 })
 
+test("a new session breaks the conversation and empties the context", () => {
+  seq = 0
+  const v = apply(emptyView, [
+    ev("usage", { used: 300000, size: 1000000 }),
+    ev("session.new", { role: "worker", session: "s-1", by: "Ada" }),
+  ])
+  assert.deepEqual(v.items.map((it) => (it.kind === "notice" ? it.text : "")), [
+    "New session, as Ada asked: the agent takes the next message without the conversation so far. Its files stay.",
+  ])
+  assert.equal(v.usage?.used, 0)
+})
+
 test("a change of the MCP servers says who made it and when it counts", () => {
   seq = 0
   const v = apply(emptyView, [
