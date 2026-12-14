@@ -98,6 +98,8 @@ const (
 	// and the run asks people whether it may; and their decision.
 	ReachAsked   = "reach.asked"
 	ReachDecided = "reach.decided"
+	// The run's caller replaced its MCP servers.
+	MCPChanged = "mcp.changed"
 )
 
 // Event is one entry in a run's append-only log. Seq is gapless per run and
@@ -407,6 +409,23 @@ type Command struct {
 	// it, and Preface what a session new to the thread reads first.
 	Aside   *Aside `json:"aside,omitempty"`
 	Preface string `json:"preface,omitempty"`
+	// MCP, in start and session, are the MCP servers the worker's session
+	// gets.
+	MCP []MCPServer `json:"mcp,omitempty"`
+}
+
+// MCPServer is an MCP server of a run by name and address. In a command it
+// is where the agent reaches it, the host's gateway. It holds no secret.
+type MCPServer struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
+}
+
+// MCPChange is the payload of mcp.changed: the run's MCP servers from now
+// on, without their headers, and who changed them.
+type MCPChange struct {
+	Servers []MCPServer `json:"servers"`
+	By      string      `json:"by,omitempty"`
 }
 
 // Aside is a person's question about lines of the code. Thread is the id

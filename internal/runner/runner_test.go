@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -27,7 +28,9 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// fakeAgent implements just enough of ACP. Prompts select the behaviour:
+// fakeAgent implements just enough of ACP. It notes the MCP servers each
+// session gets in the file FAKE_MCP_LOG names, and with FAKE_NO_HTTP_MCP=1
+// takes none over HTTP. Prompts select the behaviour:
 //
 //	do it     streams text, asks for a permission, and once granted reports a tool call
 //	ask       asks a question through a form and repeats the answer
@@ -86,8 +89,9 @@ func fakeAgent() {
 				Prompt []struct {
 					Text string `json:"text"`
 				} `json:"prompt"`
-				ConfigID string `json:"configId"`
-				Value    string `json:"value"`
+				ConfigID   string          `json:"configId"`
+				Value      string          `json:"value"`
+				MCPServers json.RawMessage `json:"mcpServers"`
 			} `json:"params"`
 			Result struct {
 				Outcome struct {
@@ -102,9 +106,16 @@ func fakeAgent() {
 			continue
 		}
 		mu.Lock()
+		if p := os.Getenv("FAKE_MCP_LOG"); p != "" && (m.Method == "session/new" || m.Method == "session/load") {
+			if f, err := os.OpenFile(p, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
+				fmt.Fprintf(f, "%s %s\n", m.Method, m.Params.MCPServers)
+				f.Close()
+			}
+		}
 		switch {
 		case m.Method == "initialize":
-			reply(m.ID, fmt.Sprintf(`{"protocolVersion":1,"agentInfo":{"name":"fake-agent","version":"1.2.3"},"agentCapabilities":{"_meta":{"claudeCode":{"promptQueueing":%v}}}}`, steering))
+			reply(m.ID, fmt.Sprintf(`{"protocolVersion":1,"agentInfo":{"name":"fake-agent","version":"1.2.3"},"agentCapabilities":{"mcpCapabilities":{"http":%v},"_meta":{"claudeCode":{"promptQueueing":%v}}}}`,
+				os.Getenv("FAKE_NO_HTTP_MCP") == "", steering))
 		case m.Method == "session/new":
 			reply(m.ID, `{"sessionId":"s1","configOptions":`+options()+`}`)
 			notify(`{"sessionUpdate":"available_commands_update","availableCommands":[{"name":"review","description":"Review the changes","input":{"hint":"what to review"}}]}`)
@@ -590,6 +601,48 @@ func TestAdvisorStartsAFreshSessionWhenHandedOver(t *testing.T) {
 		t.Fatalf("a handed-over session went on: %q", fresh.Text)
 	}
 	s.close()
+}
+
+func TestTheWorkersSessionsGetTheRunsMCPServers(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "mcp")
+	t.Setenv("FAKE_MCP_LOG", log)
+	wb := []event.MCPServer{{Name: "workbench", URL: "http://10.0.0.1:47200/mcp/workbench"}}
+	s := startSession(t, event.Command{MCP: wb})
+	s.until(event.SessionStarted)
+	// A fresh session gets the servers as they are now.
+	s.send(event.Command{Type: "session", MCP: []event.MCPServer{{Name: "lagebrief", URL: "http://10.0.0.1:47200/mcp/lagebrief"}}})
+	s.until(event.SessionStarted)
+	// The advisor, which only reads, gets none.
+	s.send(event.Command{Type: "advise", Turn: 1, Text: "count", Advisor: &event.Advisor{Profile: "p1", Name: "Advisor", Agent: []string{os.Args[0]}}})
+	s.until(event.AdvisorNotes)
+	s.close()
+	// A resumed session gets them as well.
+	r := startSession(t, event.Command{SessionID: "s1", MCP: wb})
+	r.until(event.SessionStarted)
+	r.close()
+
+	b, _ := os.ReadFile(log)
+	want := []string{
+		`session/new [{"headers":[],"name":"workbench","type":"http","url":"http://10.0.0.1:47200/mcp/workbench"}]`,
+		`session/new [{"headers":[],"name":"lagebrief","type":"http","url":"http://10.0.0.1:47200/mcp/lagebrief"}]`,
+		`session/new []`,
+		`session/load [{"headers":[],"name":"workbench","type":"http","url":"http://10.0.0.1:47200/mcp/workbench"}]`,
+	}
+	if got := strings.Split(strings.TrimSpace(string(b)), "\n"); !slices.Equal(got, want) {
+		t.Fatalf("sessions got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestAnAgentWithoutHTTPMCPGoesWithoutTheServers(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "mcp")
+	t.Setenv("FAKE_MCP_LOG", log)
+	t.Setenv("FAKE_NO_HTTP_MCP", "1")
+	s := startSession(t, event.Command{MCP: []event.MCPServer{{Name: "workbench", URL: "http://10.0.0.1:47200/mcp/workbench"}}})
+	s.until(event.SessionStarted)
+	s.close()
+	if b, _ := os.ReadFile(log); strings.TrimSpace(string(b)) != "session/new []" {
+		t.Fatalf("sessions got %s", b)
+	}
 }
 
 func TestParseNotes(t *testing.T) {

@@ -53,6 +53,10 @@ type session struct {
 	// folds it into the work in progress. Without it, prompts wait here.
 	steering bool
 	images   bool // the agent accepts pictures in a prompt
+	// httpMCP: the agent takes MCP servers over HTTP, the only kind the
+	// run's MCP servers come as.
+	httpMCP bool
+	errw    io.Writer
 
 	adv    *advisor // reads along when the run has one
 	asides *asides  // answers questions about the code on the side
@@ -212,6 +216,9 @@ func Run(ctx context.Context, in io.Reader, out, errw io.Writer) error {
 			PromptCapabilities struct {
 				Image bool `json:"image"`
 			} `json:"promptCapabilities"`
+			MCPCapabilities struct {
+				HTTP bool `json:"http"`
+			} `json:"mcpCapabilities"`
 			Meta struct {
 				ClaudeCode struct {
 					PromptQueueing bool `json:"promptQueueing"`
@@ -240,6 +247,7 @@ func Run(ctx context.Context, in io.Reader, out, errw io.Writer) error {
 	}
 	s.steering = init.AgentCapabilities.Meta.ClaudeCode.PromptQueueing || init.Meta.Steering.Supported
 	s.images = init.AgentCapabilities.PromptCapabilities.Image
+	s.httpMCP, s.errw = init.AgentCapabilities.MCPCapabilities.HTTP, errw
 
 	var opened struct {
 		SessionID     string            `json:"sessionId"`
@@ -249,13 +257,13 @@ func Run(ctx context.Context, in io.Reader, out, errw io.Writer) error {
 	resumed := s.id != ""
 	if resumed {
 		replaying.Store(true)
-		err = client.Call(ctx, "session/load", map[string]any{"sessionId": s.id, "cwd": start.Cwd, "mcpServers": []any{}}, &opened)
+		err = client.Call(ctx, "session/load", map[string]any{"sessionId": s.id, "cwd": start.Cwd, "mcpServers": s.mcpServers(start.MCP)}, &opened)
 		replaying.Store(false)
 		if err != nil {
 			return fmt.Errorf("session/load: %w", err)
 		}
 	} else {
-		if err := client.Call(ctx, "session/new", map[string]any{"cwd": start.Cwd, "mcpServers": []any{}}, &opened); err != nil {
+		if err := client.Call(ctx, "session/new", map[string]any{"cwd": start.Cwd, "mcpServers": s.mcpServers(start.MCP)}, &opened); err != nil {
 			return fmt.Errorf("session/new: %w", err)
 		}
 		s.id = opened.SessionID
@@ -395,7 +403,7 @@ func (s *session) serve(cmds <-chan event.Command) error {
 				if inflight > 0 {
 					stop()
 				}
-				if err := s.fresh(c.Config); err != nil {
+				if err := s.fresh(c.Config, c.MCP); err != nil {
 					return fmt.Errorf("a fresh session: %w", err)
 				}
 			case "compose":
@@ -413,14 +421,15 @@ func (s *session) serve(cmds <-chan event.Command) error {
 	}
 }
 
-// fresh opens a new session of the agent in place of the current one and
-// sets the run's options in it again.
-func (s *session) fresh(config map[string]string) error {
+// fresh opens a new session of the agent in place of the current one, with
+// the run's MCP servers as they are now, and sets the run's options in it
+// again.
+func (s *session) fresh(config map[string]string, mcp []event.MCPServer) error {
 	var opened struct {
 		SessionID     string            `json:"sessionId"`
 		ConfigOptions []json.RawMessage `json:"configOptions"`
 	}
-	if err := s.client.Call(s.ctx, "session/new", map[string]any{"cwd": s.cwd, "mcpServers": []any{}}, &opened); err != nil {
+	if err := s.client.Call(s.ctx, "session/new", map[string]any{"cwd": s.cwd, "mcpServers": s.mcpServers(mcp)}, &opened); err != nil {
 		return err
 	}
 	s.mu.Lock()
@@ -437,6 +446,21 @@ func (s *session) fresh(config map[string]string) error {
 		s.applyConfig(id, config[id])
 	}
 	return nil
+}
+
+// mcpServers are the run's MCP servers as ACP passes them to the agent. They
+// are the host's gateway, which adds what they need on the way out, so they
+// carry no headers here.
+func (s *session) mcpServers(list []event.MCPServer) []any {
+	out := []any{}
+	if len(list) > 0 && !s.httpMCP {
+		fmt.Fprintf(s.errw, "runner: the agent takes no MCP servers over HTTP, so it goes without the run's %d\n", len(list))
+		return out
+	}
+	for _, m := range list {
+		out = append(out, map[string]any{"type": "http", "name": m.Name, "url": m.URL, "headers": []any{}})
+	}
+	return out
 }
 
 // cancel stops the agent's work, drops prompts that never reached it, and
