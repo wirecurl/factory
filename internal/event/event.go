@@ -76,6 +76,9 @@ const (
 	// A session's context was handed over to a fresh session with a
 	// briefing, so it does not grow without end.
 	ContextHandedOver = "context.handed_over"
+	// A message asked for a new session of the worker: it starts without
+	// what was said before, and without a briefing.
+	SessionNew = "session.new"
 	// The host had the agent compact its context, before the sandbox
 	// sleeps.
 	ContextCompacted = "context.compacted"

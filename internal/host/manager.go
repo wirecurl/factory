@@ -86,6 +86,9 @@ type TurnOptions struct {
 	// MCP, when not nil, become the run's MCP servers; they apply from its
 	// next session on.
 	MCP []MCPServer
+	// NewSession has the worker take the message in a new session, without
+	// what was said before and without a briefing. The sandbox stays.
+	NewSession bool
 }
 
 // Manager owns the live sandboxes of this process. A sandbox serves any
@@ -277,12 +280,11 @@ func (sb *sandbox) send(c event.Command) {
 
 // acquire returns the run's live sandbox, starting one if needed. The
 // caller holds m.mu.
-func (m *Manager) acquire(ctx context.Context, o TurnOptions) (*sandbox, error) {
-	if m.live == nil {
-		m.live = map[string]*sandbox{}
-	}
-	sb := m.live[o.RunID]
-	// A sandbox that is shutting down cannot be used; wait until it is gone.
+// settledLocked returns the run's live sandbox, if any, once one that is
+// shutting down is gone: it cannot be used. The caller holds m.mu, which is
+// let go while waiting.
+func (m *Manager) settledLocked(runID string) *sandbox {
+	sb := m.live[runID]
 	for sb != nil {
 		sb.mu.Lock()
 		stopping := sb.stopping
@@ -293,8 +295,16 @@ func (m *Manager) acquire(ctx context.Context, o TurnOptions) (*sandbox, error) 
 		m.mu.Unlock()
 		<-sb.gone
 		m.mu.Lock()
-		sb = m.live[o.RunID]
+		sb = m.live[runID]
 	}
+	return sb
+}
+
+func (m *Manager) acquire(ctx context.Context, o TurnOptions) (*sandbox, error) {
+	if m.live == nil {
+		m.live = map[string]*sandbox{}
+	}
+	sb := m.settledLocked(o.RunID)
 
 	if sb == nil {
 		var run *Run
@@ -389,6 +399,11 @@ func (m *Manager) Prompt(ctx context.Context, o TurnOptions) (Run, <-chan error,
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if o.NewSession && o.RunID != "" {
+		if err := m.newSessionLocked(o); err != nil {
+			return Run{}, nil, err
+		}
+	}
 	sb, err := m.acquire(ctx, o)
 	if err != nil {
 		return Run{}, nil, err
