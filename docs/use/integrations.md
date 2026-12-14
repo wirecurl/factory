@@ -25,6 +25,21 @@ claude mcp add --transport http factory https://factory.example.com/mcp \
 
 A key acts as the person who made it: runs started through it carry their name.
 
+## MCP servers for a run
+
+The other way round, a run's agent can use the tools of an MCP server elsewhere, such as the ticket system that started it. Its caller names the servers with `mcp` when it starts the run, with the headers they need:
+
+```json
+POST /api/runs
+{
+  "prompt": "Summarise this week's open tickets",
+  "owner": "alex",
+  "mcp": [{ "name": "tracker", "url": "https://tracker.example.com/mcp", "headers": { "Authorization": "Bearer …" } }]
+}
+```
+
+The agent uses their tools (`mcp__tracker__…`) without asking. The headers stay on the server; the sandbox never sees them. To rotate a token, the caller sends the list again with `PUT /api/runs/{id}/mcp`; the next request uses it. The run page lists the servers by name and address. See [MCP servers for a run](../reference/api.md#mcp-servers-for-a-run).
+
 ## Starting runs from a ticket
 
 A ticket system starts a run with `POST /api/runs` (or `start_run`) and says where it comes from:

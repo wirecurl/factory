@@ -18,10 +18,12 @@ What Factory protects, and how.
 - The GitHub token is used the same way: Git in the sandbox talks plain HTTP to the gateway, and the server adds the token only to requests for the run's own repository. A push may update only the run's branch, unless the settings allow any branch; the server reads the ref updates at the start of the push and refuses others before anything reaches GitHub. Pushes to other repositories are refused, and fetches from them go without the token. Agents cannot reach the GitHub API.
 - A run's own GitHub token, handed over through the API, is kept the same way, sealed to its run so that it cannot be moved to another, and used only for that run's repository. It is never in the sandbox, its Git configuration, the agent's instructions, the event log, the network log or an answer of the API. What Factory cannot limit is what the token itself may do on GitHub: give it the fewest repositories and permissions it needs (contents and pull requests).
 
+- The headers of a run's MCP servers are kept the same way, sealed to their run. The agent's MCP client talks plain HTTP to the gateway; the server adds the headers as the request leaves, only for the run's own servers. What a server's tools may do is up to the credentials the caller gave.
+
 ## Network
 
 - Sandboxes reach nothing directly. Their traffic goes through the host's gateway, which identifies the run by the sandbox's address, and over the host's authenticated connection to the server.
-- The server allows model APIs, the destinations on the list (or any public address, if chosen), and never addresses that are not public: loopback, private ranges, link-local, carrier-grade NAT. This is checked on the address actually connected to, after name resolution.
+- The server allows model APIs, a run's own MCP servers, the destinations on the list (or any public address, if chosen), and never addresses that are not public: loopback, private ranges, link-local, carrier-grade NAT. This is checked on the address actually connected to, after name resolution.
 - A host can only use its own runs' egress: the server checks that a request's run lives on the host whose connection it came through.
 
 ## Hosts and the server

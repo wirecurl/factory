@@ -12,6 +12,7 @@ On the server:
 | `central/fleet/` | the certificate authority (`ca/`), hosts (`hosts.json`) and join tokens |
 | `central/vault/credentials.json` | stored credentials, encrypted |
 | `central/vault/run-tokens.json` | GitHub tokens runs were given by their callers, encrypted |
+| `central/vault/run-mcp.json` | the MCP servers runs were given by their callers, their headers encrypted |
 | `central/profiles.json` | agent profiles and role settings |
 | `central/library.json` | skills, helpers, changed role texts |
 | `central/server.json` | settings changed in the interface: join address, preview domain, network rules |

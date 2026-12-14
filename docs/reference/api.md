@@ -17,6 +17,7 @@ Requests and answers are JSON. Errors are `{"error": "message"}` with a status: 
 | `POST /api/runs/{id}/cancel` | Stops what the agent is doing; the sandbox stays awake. For a run that waits in the queue, takes its start or message out; a new run that never started is gone with it. |
 | `POST /api/runs/{id}/requests/{req}` | Answers a permission request or a question. |
 | `POST /api/runs/{id}/reach` | Allows a destination off the server's allowlist for the run, declines it or takes it back. See [What a run may reach](#what-a-run-may-reach). |
+| `PUT /api/runs/{id}/mcp` | Replaces the run's MCP servers. See [MCP servers for a run](#mcp-servers-for-a-run). |
 | `PUT /api/runs/{id}/config` | Sets agent options, such as `{"model": "opus"}`. Kept with the run. |
 | `POST /api/runs/{id}/asides` | Asks about lines of the code on the side, in a session that only reads, while the agent goes on: `{"path", "from", "to", "side", "lang", "snippet", "text"}`, or `{"thread", "text"}` to ask more in a thread. Wakes a sleeping sandbox. Answers `{"id", "thread", …}`; the answer comes as `aside.answered`. |
 | `POST /api/runs/{id}/handover` | The agent goes on in a fresh session. An awake, idle agent first writes a handover; for a sleeping run Factory's own briefing does. The briefing goes ahead of the next message. 409 while the agent or the advisor is working. |
@@ -57,6 +58,7 @@ POST /api/runs
   "base": "main",
   "github": { "token": "ghs_…", "expiresAt": "2026-12-12T15:04:05Z" },
   "reach": ["ui.shadcn.com", "*.example.com", "db.example.com:5432"],
+  "mcp": [{ "name": "workbench", "url": "https://wb.example.com/mcp", "headers": { "Authorization": "Bearer …" } }],
   "app": true,
   "idleTimeout": "0s",
   "keep": "30d",
@@ -73,6 +75,7 @@ Only `prompt` (or `images`) and `owner` are needed.
 - `repo`: a GitHub repository as `owner/name` or its address; the run clones it and works on a branch of its own. `base`: the branch to start from, default the repository's default branch. See [Git and GitHub](../use/git.md).
 - `github`: a GitHub token of the run's own, used for all its GitHub access instead of the server's. Needs `repo`. See [GitHub tokens per run](#github-tokens-per-run).
 - `reach`: destinations the run may reach beyond the server's allowlist, for this run alone. See [What a run may reach](#what-a-run-may-reach).
+- `mcp`: MCP servers whose tools the run's agent uses. See [MCP servers for a run](#mcp-servers-for-a-run).
 - `app`: set up and start the repository's app, as its `factory.yml` says, whenever the run's sandbox starts, so the agent can use it, for example for screenshots. See [Workspace](../use/workspace.md#the-app-factoryyml).
 - `idleTimeout`: `0s`, a duration, `never` or `default`. `keep`: a duration.
 - `images`: up to 10, PNG, JPEG, GIF or WebP, up to 5 MB each. `data` may also be a `data:` URL.
@@ -192,6 +195,42 @@ The run's record (`GET /api/runs/{id}`) has `reach`, left out while it is empty:
 When the sandbox is refused a destination, the log gets `reach.asked` with `target`, `host` and `port`, once per destination and run. Decisions come as `reach.decided`, with `by`; destinations allowed at the start come as `reach.decided` right after `run.created`. Both can go to [webhooks](../use/integrations.md#webhooks). They carry the host and port only, never a path, header or body. The latest connections of a run, refused ones included, are in `GET /api/egress?run={id}`.
 
 The agent is told the refusal in the connection's answer: that the run asks people, that the destination was declined for this run, or that the run waits on too many decisions already. Its standing instructions say not to work around it but to name the host and wait. A decision does not wake a sleeping run or start a turn: the agent learns of it ahead of the next message it gets, such as `Factory: ada allowed ui.shadcn.com for this run. You may reach it now; try again what was refused.` The `user.message` in the log keeps the message as written. Send the next message once you decided.
+
+### MCP servers for a run
+
+A run's caller can give its agent the tools of MCP servers elsewhere, such as the caller's own, when it starts the run (`mcp`) and at any time after:
+
+```json
+PUT /api/runs/{id}/mcp
+[
+  { "name": "workbench", "url": "https://wb.example.com/mcp", "headers": { "Authorization": "Bearer …" } }
+]
+```
+
+- `name`: 1 to 32 lower-case letters, digits and inner hyphens, unique in the run. The agent's tools of the server are `mcp__<name>__<tool>`.
+- `url`: the server's Streamable HTTP address, HTTPS to a public host, as for [destinations](#what-a-run-may-reach) and webhooks. No user or password in it, no fragment.
+- `headers`: what the server needs, such as `Authorization`, up to 20, each value up to 8 KB. Headers that Factory or the agent's MCP client set (`Accept`, `Content-Type`, `Host`, `Mcp-Session-Id`, `Mcp-Protocol-Version`, anything starting with `Factory-` and the like) are refused.
+
+A run has at most 10 servers. The list replaces the one before; `[]` removes them all. The answer is the list without headers. Only the run's owner and admins may change it.
+
+| Status | When |
+|---|---|
+| 400 | The list is not valid, or the server keeps no credentials (it has no vault). |
+| 403 | Neither the run's owner nor an admin. |
+| 404 | There is no such run. |
+| 409 | The run's work state is gone. |
+
+`POST /api/runs` refuses the same lists with 400; `mcp` on `POST /api/runs/{id}/turns` is refused too.
+
+**Secrets.** Headers are kept encrypted on the server, sealed to the run, and forgotten with the run's work state. They are never in the sandbox, the event log, the network log or an answer of the API. The agent reaches each server at its host's gateway (`http://<gateway>/mcp/<name>`); the server adds the headers as the request leaves and sends it on over HTTPS. The servers need no entry on the allowlist. Answers, including streamed events, pass through as they come.
+
+**When it takes effect.** New headers count from the agent's next request to the server, without a new session; so does a changed address. A server added or removed counts from the agent's next session: the next run that starts, a handover, or a message after the sandbox slept.
+
+**Asking.** The agent uses the servers' tools without asking for permission. The advisor's read-only session gets none.
+
+**Failures.** When the server refuses the headers (401 or 403), the agent gets 403 with `Factory: the MCP server <name> refused this run's credentials (HTTP 401). …`; give the run new ones with `PUT`. When it cannot be reached, the agent gets 502 saying so. Neither ends the turn; the agent decides what to do without the tools.
+
+The run's record (`GET /api/runs/{id}`) has `mcp`, with `name` and `url` of each server, left out while there are none. A change goes into the log as `mcp.changed`, with the servers' names and addresses and `by`. Requests to the servers show in `GET /api/egress` with `kind` `mcp` and `target` `<name> <host>`.
 
 ### When the repository has no factory.yml
 

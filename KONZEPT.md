@@ -136,8 +136,8 @@ Der Host-Dienst erkennt, was die Maschine kann. Die Oberfläche zeigt die Stufe 
 Pro Sandbox:
 - eigene UID, CPU- und RAM-Limit
 - kein Docker-Socket, keine Host-Dateien
-- eigenes Netz, ausgehender Verkehr nur über einen Proxy mit Allowlist (Anbieter, Git, Paket-Registries, MCP-Ziele
-  des Laufs)
+- eigenes Netz, ausgehender Verkehr nur über einen Proxy mit Allowlist (Anbieter, Git, Paket-Registries); die
+  MCP-Server des Laufs erreicht der Agent über das Gateway, ohne Eintrag in der Allowlist (Abschnitt 6)
 - ein Volume für den Arbeitsstand (Repo und Sitzungsstand des Agenten)
 
 ### 4.1 Aufräumen
@@ -490,6 +490,17 @@ zurück. Läuft es ab, scheitert der Lauf nicht: Der Agent arbeitet weiter, nur 
 bis zu einer Minute, dann eine klare Ablehnung; Push und PR mit 409 und `github_token_expired`), und das Log
 bekommt einmal `github.token_expired`, auch als Webhook.
 
+**Stand 2026-12-14:** Auch die MCP-Server pro Lauf stehen. Der Aufrufer gibt sie beim Start mit (`mcp` in
+`POST /api/runs`: Name, HTTPS-Adresse, Header) und ersetzt die Liste mit `PUT /api/runs/{id}/mcp`, etwa um ein
+Token zu tauschen; ändern dürfen Besitzer und Admins. Die Header liegen verschlüsselt in der Zentrale, an die
+Lauf-ID gebunden, und werden mit dem Arbeitsstand vergessen. Der Agent bekommt die Server als HTTP-MCP-Server unter
+`http://<gateway>/mcp/<name>`; das Gateway reicht die Anfrage an die Zentrale, die die Header einsetzt und per HTTPS
+weiterschickt, Antworten und SSE ungepuffert zurück. Neue Header gelten ab der nächsten Anfrage, neue oder
+entfernte Server ab der nächsten Sitzung. Die Werkzeuge laufen ohne Rückfrage (`mcp__<name>` in den verwalteten
+Regeln), der Advisor bekommt keine. Lehnt der Server die Header ab (401/403), bekommt der Agent 403 mit einer klaren
+Meldung statt einer Aufforderung zum OAuth-Login; ist er nicht erreichbar, 502. Ein eigenes, nur für den Lauf
+gültiges Token stellt der Aufrufer selbst aus; Factory sorgt dafür, dass es die Sandbox nie erreicht.
+
 **Limits.** Das 5-Stunden- und das Wochenlimit gelten pro User und Abo. Der Stand kommt im Event-Strom des Agenten
 mit (Auslastung und Rücksetzzeit beider Fenster). Factory zeigt ihn und stellt Läufe in eine Warteschlange.
 
@@ -658,7 +669,8 @@ Arbeitsstand, Zugangsdaten, Events, Vorschau und MCP-Anbindung in einem Stück.
 
 - Abo über den Proxy: so gebaut und in Betrieb. Dokumentiert ist für Abo-Tokens nur der direkte Weg; geht der
   Proxy-Weg einmal nicht mehr, ist der direkte Weg die Rückfalllösung (Abschnitt 6).
-- Allowlist: Standard sind Git-Hoster und Paket-Registries. MCP-Ziele eines Laufs kommen dazu, sobald es sie gibt.
+- Allowlist: Standard sind Git-Hoster und Paket-Registries. MCP-Server eines Laufs brauchen keinen Eintrag
+  (Abschnitt 6).
 - Domains: welche für die Oberfläche, welche getrennte für die Vorschau, bei welchem DNS-Anbieter (für das
   Wildcard-Zertifikat).
 - Erstes Repo als Testfall und erster Aufrufer.

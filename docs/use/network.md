@@ -4,7 +4,7 @@ Sandboxes have no direct way out. Everything they send goes through their host's
 
 ## What is always allowed
 
-Requests to the model providers' APIs, through the gateway's API address. The server adds the credential on the way.
+Requests to the model providers' APIs, through the gateway's API address. The server adds the credential on the way. The same holds for the MCP servers a run's caller gave it: the agent reaches them at the gateway, and the server adds their headers. See [MCP servers for a run](../reference/api.md#mcp-servers-for-a-run).
 
 ## Destinations
 
@@ -36,7 +36,7 @@ Allow only what you know: a run that read something untrusted could try to send 
 
 ## Recent traffic
 
-A live list of the latest requests and connections from all sandboxes: time, decision (status, refused, failed), target, run, host, credential used, bytes in each direction and duration. Filter for refused and failed ones or for model requests. Headers and contents are never recorded. Totals since the server started are shown at the top.
+A live list of the latest requests and connections from all sandboxes: time, decision (status, refused, failed), target, run, host, credential used, bytes in each direction and duration. Filter for refused and failed ones, model requests, Git or MCP requests; an MCP request names the run's server and its host. Headers and contents are never recorded. Totals since the server started are shown at the top.
 
 ## Gateways and firewall
 
