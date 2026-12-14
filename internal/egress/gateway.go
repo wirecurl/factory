@@ -22,8 +22,9 @@ import (
 const serverURL = "https://factory-server"
 
 // Gateway runs on a host and listens on the sandboxes' network. Sandboxes
-// use it as their HTTP proxy, for everything else, and as the base address
-// of the model APIs (/<provider>/...). It knows which run a request is from
+// use it as their HTTP proxy, for everything else, as the base address of
+// the model APIs (/<provider>/...), and as the address of their run's MCP
+// servers (/mcp/<name>/...). It knows which run a request is from
 // by the address it comes from, and sends it on over the egress connection.
 type Gateway struct {
 	// Link carries requests to the server: the host's egress connection.
@@ -83,6 +84,8 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.forward(w, r)
 	case strings.HasPrefix(r.URL.Path, "/git/"):
 		g.git(w, r, run)
+	case strings.HasPrefix(r.URL.Path, "/mcp/"):
+		g.mcp(w, r, run)
 	default:
 		g.api(w, r, run)
 	}

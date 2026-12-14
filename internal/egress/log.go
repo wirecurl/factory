@@ -12,8 +12,8 @@ type Entry struct {
 	Time       time.Time `json:"time"`
 	Host       string    `json:"host"`
 	Run        string    `json:"run"`
-	Kind       string    `json:"kind"`   // api or tunnel
-	Target     string    `json:"target"` // provider and path, or host:port
+	Kind       string    `json:"kind"`   // api, tunnel, git or mcp
+	Target     string    `json:"target"` // provider and path, host:port, repository, or MCP server and host
 	Decision   string    `json:"decision"`
 	Status     int       `json:"status,omitempty"`
 	Up         int64     `json:"up"`

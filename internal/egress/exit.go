@@ -3,6 +3,8 @@ package egress
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -62,6 +64,9 @@ type Exit struct {
 	// Dial connects to destinations; the default reaches public addresses
 	// only.
 	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
+	// RootCAs, for tests, are the authorities trusted instead of the
+	// system's.
+	RootCAs *x509.CertPool
 	// Repo returns a run's GitHub repository (owner/name) and its own
 	// branch, "" for none.
 	Repo func(runID string) (repo, branch string)
@@ -106,6 +111,7 @@ func (e *Exit) init() {
 		}
 		e.tr = &http.Transport{
 			DialContext:         e.Dial,
+			TLSClientConfig:     &tls.Config{RootCAs: e.RootCAs},
 			ForceAttemptHTTP2:   true,
 			TLSHandshakeTimeout: 10 * time.Second,
 			IdleConnTimeout:     90 * time.Second,
@@ -153,6 +159,8 @@ func (e *Exit) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		e.api(w, r, hostID, runID, cred)
 	case strings.HasPrefix(r.URL.Path, PathGit):
 		e.git(w, r, hostID, runID)
+	case strings.HasPrefix(r.URL.Path, PathMCP):
+		e.mcp(w, r, hostID, runID)
 	default:
 		plain(w, http.StatusNotFound, "Factory: no such egress path")
 	}
