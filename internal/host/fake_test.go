@@ -350,7 +350,8 @@ func newTestManager(t *testing.T, set Settings) (*Manager, *fakeDocker) {
 // spawn starts a fake runner for a sandbox Docker was asked to run.
 func (f *fakeDocker) spawn(args []string) *exec.Cmd {
 	cmd := exec.Command(os.Args[0])
-	cmd.Env = append(os.Environ(), "FACTORY_TEST_ROLE=runner")
+	// The race detector would hold every runner for a second as it exits.
+	cmd.Env = append(os.Environ(), "FACTORY_TEST_ROLE=runner", "GORACE=atexit_sleep_ms=0")
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.spawned = append(f.spawned, slices.Clone(args))
