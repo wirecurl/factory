@@ -250,6 +250,8 @@ type TurnRequest struct {
 	// MCP replaces the run's MCP servers when not null; an empty list
 	// removes them, so it is sent even when empty.
 	MCP []host.MCPServer `json:"mcp"`
+	// NewSession has the worker take the message in a new session.
+	NewSession bool `json:"newSession,omitempty"`
 }
 
 func (h *Host) turn(w http.ResponseWriter, r *http.Request) {
@@ -274,7 +276,7 @@ func (h *Host) turn(w http.ResponseWriter, r *http.Request) {
 	o.Prompt, o.Images, o.Config, o.IdleTimeout, o.Keep = req.Prompt, req.Images, req.Config, req.IdleTimeout, req.Keep
 	o.Credential, o.Env, o.Profile, o.Roles, o.Kit = req.Credential, req.Env, req.Profile, req.Roles, req.Kit
 	o.Advisor, o.SetAdvisor, o.Source, o.Repo = req.Advisor, req.AdvisorSet, req.Source, req.Repo
-	o.StartApp, o.AppQuiet, o.Reach, o.MCP = req.StartApp, req.AppQuiet, req.Reach, req.MCP
+	o.StartApp, o.AppQuiet, o.Reach, o.MCP, o.NewSession = req.StartApp, req.AppQuiet, req.Reach, req.MCP, req.NewSession
 	if o.NewID != "" && strings.HasPrefix(req.Image, images.RepoPrefix) {
 		if host.ImageExists(r.Context(), req.Image) {
 			o.Image = req.Image

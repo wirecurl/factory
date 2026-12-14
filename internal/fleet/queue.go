@@ -225,12 +225,21 @@ func (f *Fleet) dropQueued(runID, why string) {
 	_ = f.Store.Put(run)
 }
 
+// ErrQueuedSession refuses a message for a new session while another one
+// waits for the run: that one belongs to the session it was written for. A
+// new run has no session yet, so its first message may be joined.
+var ErrQueuedSession = errors.New("a message waits for room on the run's machine; send the one for a new session once it has started")
+
 // sendQueued adds a message to a run whose turn waits already: it joins
 // the waiting one.
-func (f *Fleet) sendQueued(runID string, req hostapi.TurnRequest) (host.Run, bool) {
+func (f *Fleet) sendQueued(runID string, req hostapi.TurnRequest) (host.Run, bool, error) {
 	q := f.waits()
 	q.mu.Lock()
 	w := q.find(runID)
+	if w != nil && req.NewSession && !w.Req.NewSession && !w.New {
+		q.mu.Unlock()
+		return host.Run{}, false, ErrQueuedSession
+	}
 	if w != nil {
 		switch {
 		case w.Req.Prompt == "":
@@ -243,14 +252,14 @@ func (f *Fleet) sendQueued(runID string, req hostapi.TurnRequest) (host.Run, boo
 	}
 	q.mu.Unlock()
 	if w == nil {
-		return host.Run{}, false
+		return host.Run{}, false, nil
 	}
 	run, err := f.Store.Load(runID)
 	if err != nil {
-		return host.Run{}, false
+		return host.Run{}, false, nil
 	}
 	f.Decorate(run)
-	return *run, true
+	return *run, true, nil
 }
 
 // unqueue takes the run's waiting turn out of the queue and tells whether

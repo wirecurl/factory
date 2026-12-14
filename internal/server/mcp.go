@@ -81,8 +81,11 @@ var mcpTools = []mcpTool{
 		Description: "Wait until the run stops working (done, waiting for an answer, or failed), at most timeout seconds, then return what get_run returns.",
 		InputSchema: obj(map[string]any{"run": str("Run id"), "timeout": map[string]any{"type": "integer", "description": "Seconds, at most 300 (default 120)."}}, "run")},
 	{Name: "send_message", Title: "Send a message",
-		Description: "Send the run's agent a message: a follow-up task, a correction or more detail. It joins the work if the agent is busy.",
-		InputSchema: obj(map[string]any{"run": str("Run id"), "text": str("The message")}, "run", "text")},
+		Description: "Send the run's agent a message: a follow-up task, a correction or more detail. It joins the work if the agent is busy. With session \"new\" the agent takes it in a new session, without the conversation so far; its files stay. That is refused while the agent or its advisor is working.",
+		InputSchema: obj(map[string]any{
+			"run": str("Run id"), "text": str("The message"),
+			"session": map[string]any{"type": "string", "enum": []string{"new"}, "description": "\"new\" for a new session of the agent"},
+		}, "run", "text")},
 	{Name: "answer_request", Title: "Answer a request",
 		Description: "Answer what the agent asked: a permission (give option, from get_run) or a question (give answers as an object of field to value, or decline).",
 		InputSchema: obj(map[string]any{
@@ -261,6 +264,7 @@ func (s *Server) mcpTool(r *http.Request, name string, args json.RawMessage) (st
 		Draft   *bool             `json:"draft"`
 		Issue   string            `json:"issue"`
 		App     bool              `json:"app"`
+		Session string            `json:"session"`
 	}
 	if len(args) > 0 && json.Unmarshal(args, &a) != nil {
 		return "", fmt.Errorf("the arguments are not an object")
@@ -335,7 +339,11 @@ func (s *Server) mcpTool(r *http.Request, name string, args json.RawMessage) (st
 			}
 		}
 	case "send_message":
-		b, err := s.inner(r, "POST", run+"/turns", map[string]any{"prompt": a.Text})
+		msg := map[string]any{"prompt": a.Text}
+		if a.Session != "" {
+			msg["session"] = a.Session
+		}
+		b, err := s.inner(r, "POST", run+"/turns", msg)
 		if err != nil {
 			return "", err
 		}

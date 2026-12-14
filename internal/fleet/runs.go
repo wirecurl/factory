@@ -218,8 +218,8 @@ func (f *Fleet) Start(ctx context.Context, hostID string, req hostapi.TurnReques
 // a run whose turn waits already joins it.
 func (f *Fleet) Send(ctx context.Context, runID string, req hostapi.TurnRequest) (host.Run, error) {
 	if w := f.waitingFor(runID); w != nil && w.New {
-		if run, ok := f.sendQueued(runID, req); ok {
-			return run, nil
+		if run, ok, err := f.sendQueued(runID, req); ok || err != nil {
+			return run, err
 		}
 	}
 	c, run, err := f.hostOf(runID)
@@ -236,8 +236,8 @@ func (f *Fleet) Send(ctx context.Context, runID string, req hostapi.TurnRequest)
 	if _, _, err := f.Store.SaveUploads(runID, req.Images); err != nil {
 		return host.Run{}, err
 	}
-	if run, ok := f.sendQueued(runID, req); ok {
-		return run, nil
+	if run, ok, err := f.sendQueued(runID, req); ok || err != nil {
+		return run, err
 	}
 	if f.awakeOn(ctx, run.Host, runID) {
 		return c.Turn(ctx, runID, req)

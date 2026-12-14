@@ -340,6 +340,9 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		// MCP, for a new run, are MCP servers its worker gets, with headers
 		// the egress adds to their requests.
 		MCP []vault.MCPServer `json:"mcp"`
+		// Session "new", for a message, has the worker take it in a new
+		// session.
+		Session string `json:"session"`
 	}
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, (maxImages*maxImageBytes*4/3)+(1<<20))).Decode(&body)
 	var tooLarge *http.MaxBytesError
@@ -388,6 +391,17 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, "reach: "+err.Error())
 			return
 		}
+	}
+	switch {
+	case body.Session == "":
+	case body.Session != "new":
+		fail(w, http.StatusBadRequest, `session: "new" or nothing`)
+		return
+	case id == "":
+		fail(w, http.StatusBadRequest, "session is for a message to a run; a new run starts with a new session anyway")
+		return
+	default:
+		req.NewSession = true
 	}
 	if body.MCP != nil {
 		if id != "" {

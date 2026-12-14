@@ -248,11 +248,20 @@ func TestTurnsWaitForRoomAndGoInOrder(t *testing.T) {
 		t.Fatalf("message queued at %+v, want first of 3", q)
 	}
 	// A second message joins the first.
-	if _, ok := f.sendQueued("old", hostapi.TurnRequest{Prompt: "and this"}); !ok {
+	if _, ok, _ := f.sendQueued("old", hostapi.TurnRequest{Prompt: "and this"}); !ok {
 		t.Fatal("the second message did not join")
 	}
 	if w := f.waitingFor("old"); w.Req.Prompt != "fix\n\nand this" {
 		t.Fatalf("prompt = %q", w.Req.Prompt)
+	}
+	// One for a new session does not: the waiting one was written for
+	// the session there is.
+	if _, ok, err := f.sendQueued("old", hostapi.TurnRequest{Prompt: "start over", NewSession: true}); ok || !errors.Is(err, ErrQueuedSession) {
+		t.Fatalf("a message for a new session joined: %v, %v", ok, err)
+	}
+	// A new run's first message has no session to keep.
+	if _, ok, err := f.sendQueued(second.ID, hostapi.TurnRequest{Prompt: "fresh", NewSession: true}); !ok || err != nil {
+		t.Fatalf("a message for a new session did not join a new run: %v, %v", ok, err)
 	}
 	// A wake that a person waits for does not overtake them.
 	_, _, err = f.admit(context.Background(), ask{run: "w", host: "a", prio: forPerson, ahead: func(h string) int { return f.aheadOf(h, forPerson) }})
