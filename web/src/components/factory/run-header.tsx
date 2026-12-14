@@ -3,7 +3,7 @@ import { toast } from "sonner"
 import { Link } from "wouter"
 import {
   BotIcon, ChartNoAxesColumnIcon, ClockIcon, EllipsisIcon, ExternalLinkIcon, GitBranchIcon, GitCommitHorizontalIcon,
-  GitPullRequestIcon, Link2Icon, MoonIcon, PanelRightCloseIcon, PanelRightOpenIcon, ServerIcon, SquareIcon, TicketIcon,
+  GitPullRequestIcon, Link2Icon, MoonIcon, PlugIcon, PanelRightCloseIcon, PanelRightOpenIcon, ServerIcon, SquareIcon, TicketIcon,
 } from "lucide-react"
 
 import {
@@ -359,6 +359,24 @@ export function RunHeader({ run, view, title, host, b, busy, owner, pending, cha
               </>
             }>
             {host.name}{!host.connected && <Dim>· offline</Dim>}
+          </MetaChip>
+        )}
+        {run.mcp && run.mcp.length > 0 && (
+          <MetaChip icon={<PlugIcon />} label="MCP servers" width="w-96"
+            popover={
+              <>
+                <PopoverHead title={run.mcp.length === 1 ? "1 MCP server" : `${run.mcp.length} MCP servers`} sub="The agent uses their tools without asking. Their credentials stay on the server." />
+                <dl className="grid grid-cols-[96px_minmax(0,1fr)] gap-y-2 text-sm">
+                  {run.mcp.map((m) => (
+                    <div key={m.name} className="contents">
+                      <dt className="truncate text-muted-foreground">{m.name}</dt>
+                      <dd className="mono break-all text-xs leading-5">{m.url}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </>
+            }>
+            <span className="truncate">{run.mcp.length === 1 ? run.mcp[0].name : `${run.mcp.length} MCP servers`}</span>
           </MetaChip>
         )}
         {(prof || model) && (

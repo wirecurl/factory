@@ -25,6 +25,9 @@ export interface Run {
   source?: RunSource
   repo?: RunRepo
   services?: Service[]
+  // mcp are the MCP servers the run's agent may use; their headers never
+  // leave the server.
+  mcp?: MCPServer[]
   // wakeOnVisit false keeps a visit to the preview from starting the app.
   wakeOnVisit?: boolean
   // startApp starts the app with every sandbox of the run.
@@ -40,6 +43,11 @@ export interface Run {
   updated: string
   expiresAt?: string
   expiredWhy?: string
+}
+
+export interface MCPServer {
+  name: string
+  url: string
 }
 
 // Service is how a server of the run is started again after the sandbox
@@ -940,7 +948,8 @@ export interface EgressEntry {
   time: string
   host: string
   run: string
-  kind: "api" | "tunnel" | "git"
+  // mcp targets are the server's name and its host
+  kind: "api" | "tunnel" | "git" | "mcp"
   target: string
   decision: "allowed" | "denied" | "failed" | ""
   status?: number

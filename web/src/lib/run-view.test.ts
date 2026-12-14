@@ -110,6 +110,18 @@ test("what the agent started for its turn is stopped after it, and says why", ()
   ])
 })
 
+test("a change of the MCP servers says who made it and when it counts", () => {
+  seq = 0
+  const v = apply(emptyView, [
+    ev("mcp.changed", { servers: [{ name: "lagebrief", url: "https://lb.example.com/mcp" }, { name: "wb", url: "https://wb.example.com/mcp" }], by: "Bob" }),
+    ev("mcp.changed", { by: "Ada" }),
+  ])
+  assert.deepEqual(v.items.map((it) => (it.kind === "notice" ? it.text : "")), [
+    "Bob set the MCP servers to lagebrief, wb. New credentials count from the agent's next request, added or removed servers from its next session.",
+    "Ada set the MCP servers to none. New credentials count from the agent's next request, added or removed servers from its next session.",
+  ])
+})
+
 test("destinations decided without a question are lines of their own", () => {
   seq = 0
   const v = apply(emptyView, [

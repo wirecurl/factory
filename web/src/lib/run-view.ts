@@ -433,6 +433,14 @@ function step(prev: RunView, e: FactoryEvent): RunView {
           (d.restart === "now" ? "; the sandbox restarts for it" : d.restart === "after the turn" ? "; it takes over when the agent has finished, with a new sandbox" : ""),
       )
       break
+    case "mcp.changed": {
+      const names = ((d.servers ?? []) as { name: string }[]).map((m) => m.name)
+      notice(
+        `${d.by ? `${d.by} set` : "Set"} the MCP servers${names.length ? ` to ${names.join(", ")}` : " to none"}. ` +
+          "New credentials count from the agent's next request, added or removed servers from its next session.",
+      )
+      break
+    }
     case "service.started":
       if (!d.alreadyRunning) notice(`Started the server for port ${d.port} again: ${d.command}`, "info", "server")
       break

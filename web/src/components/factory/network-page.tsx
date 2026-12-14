@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils"
 import { Empty, ListCard, Page, PageHeader, SaveBar, Row, RowText, Segmented, SectionLabel } from "./bits"
 import { bytes, clock, runTitle } from "./format"
 
-type Filter = "all" | "denied" | "api" | "git"
+type Filter = "all" | "denied" | "api" | "git" | "mcp"
 
 function hostOf(target: string): string {
   const i = target.lastIndexOf(":")
@@ -139,7 +139,7 @@ export function NetworkPage() {
           label="Show"
           value={filter}
           onChange={setFilter}
-          options={[{ value: "all", label: "All" }, { value: "denied", label: "Refused and failed" }, { value: "api", label: "Model requests" }, { value: "git", label: "Git" }]}
+          options={[{ value: "all", label: "All" }, { value: "denied", label: "Refused and failed" }, { value: "api", label: "Model requests" }, { value: "git", label: "Git" }, { value: "mcp", label: "MCP" }]}
           className="self-start"
         />
         <ListCard className="max-h-[36rem] overflow-y-auto">
