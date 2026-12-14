@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -45,9 +46,12 @@ type factory struct {
 	dirs     []string
 	// accept sets the header the upstream wants for a host.
 	accept func(host, auth string)
+	// down makes a host of the upstream unreachable, or reachable again.
+	down func(host string, down bool)
 }
 
-func newFactory(t *testing.T) *factory {
+// newFactory starts the factory; settings change the hosts' defaults.
+func newFactory(t *testing.T, settings ...func(*host.Settings)) *factory {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	f := &factory{upstream: make(chan *http.Request, 100)}
@@ -82,6 +86,14 @@ func newFactory(t *testing.T) *factory {
 		want[host] = auth
 		mu.Unlock()
 	}
+	unreachable := map[string]bool{"down.example.com:443": true}
+	f.down = func(host string, down bool) {
+		mu.Lock()
+		unreachable[host+":443"] = down
+		mu.Unlock()
+		// The exit keeps connections open; a host that goes down drops them.
+		up.CloseClientConnections()
+	}
 	closed, _ := net.Listen("tcp", "127.0.0.1:0")
 	down := closed.Addr().String()
 	closed.Close()
@@ -109,7 +121,10 @@ func newFactory(t *testing.T) *factory {
 		},
 		Dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			var d net.Dialer
-			if addr == "down.example.com:443" {
+			mu.Lock()
+			gone := unreachable[addr]
+			mu.Unlock()
+			if gone {
 				return d.DialContext(ctx, network, down)
 			}
 			return d.DialContext(ctx, network, up.Listener.Addr().String())
@@ -128,12 +143,15 @@ func newFactory(t *testing.T) *factory {
 	m := &host.Manager{Store: f.host, Settings: func() host.Settings {
 		s := host.DefaultSettings()
 		s.IdleTimeout = host.Never
+		for _, change := range settings {
+			change(&s)
+		}
 		return s
 	}}
-	// Sandboxes reach the gateway at 10.9.0.1 from 127.0.0.1; here the
-	// fake runner finds it at FAKE_GATEWAY.
+	// Sandboxes reach the gateway at 10.9.0.1 from 127.0.0.1, one at a
+	// time; here the fake runner finds it at FAKE_GATEWAY.
 	m.Egress = &host.Egress{Network: "factory-sandboxes-test", Gateway: "10.9.0.1"}
-	f.spawned = host.UseFakeSandboxes(t, m, "127.0.0.1")
+	f.spawned = host.UseFakeSandboxes(t, m, slices.Repeat([]string{"127.0.0.1"}, 500)...)
 	h.Manager = m
 	id, err := fl.AddLocal("test", ln.Addr().String(), f.dirs[3])
 	if err != nil {
