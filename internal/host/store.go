@@ -119,6 +119,9 @@ type Run struct {
 	// MCP are the MCP servers the run's caller chose, which the worker's
 	// sessions get. Their headers stay on the central server.
 	MCP []MCPServer `json:"mcp,omitempty"`
+	// Standing runs come back again and again: their work state stays until
+	// someone deletes it, and their sandbox is never ended in a turn.
+	Standing bool `json:"standing,omitempty"`
 
 	// AdvisorSaid are the advisor's latest notes, so that a fresh advisor
 	// session knows what was said already. AdvisorTokens estimates what its

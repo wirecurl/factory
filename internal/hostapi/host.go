@@ -252,6 +252,8 @@ type TurnRequest struct {
 	MCP []host.MCPServer `json:"mcp"`
 	// NewSession has the worker take the message in a new session.
 	NewSession bool `json:"newSession,omitempty"`
+	// Standing, for a new run, keeps its work state until it is deleted.
+	Standing bool `json:"standing,omitempty"`
 }
 
 func (h *Host) turn(w http.ResponseWriter, r *http.Request) {
@@ -277,6 +279,7 @@ func (h *Host) turn(w http.ResponseWriter, r *http.Request) {
 	o.Credential, o.Env, o.Profile, o.Roles, o.Kit = req.Credential, req.Env, req.Profile, req.Roles, req.Kit
 	o.Advisor, o.SetAdvisor, o.Source, o.Repo = req.Advisor, req.AdvisorSet, req.Source, req.Repo
 	o.StartApp, o.AppQuiet, o.Reach, o.MCP, o.NewSession = req.StartApp, req.AppQuiet, req.Reach, req.MCP, req.NewSession
+	o.Standing = req.Standing
 	if o.NewID != "" && strings.HasPrefix(req.Image, images.RepoPrefix) {
 		if host.ImageExists(r.Context(), req.Image) {
 			o.Image = req.Image
@@ -381,6 +384,9 @@ type UpdateRequest struct {
 	Reach *host.ReachDecision `json:"reach,omitempty"`
 	// MCP, when set, replaces the run's MCP servers.
 	MCP *event.MCPChange `json:"mcp,omitempty"`
+	// Standing, when set, makes the run standing or not. It comes before
+	// Keep, which may be "never" only for a standing run.
+	Standing *host.StandingChange `json:"standing,omitempty"`
 }
 
 func (h *Host) update(w http.ResponseWriter, r *http.Request) {
@@ -406,6 +412,12 @@ func (h *Host) update(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Reach != nil {
 		if _, err := h.Manager.DecideReach(id, *req.Reach); err != nil {
+			fail(w, http.StatusConflict, CodeConflict, err)
+			return
+		}
+	}
+	if req.Standing != nil {
+		if _, err := h.Manager.SetStanding(id, *req.Standing); err != nil {
 			fail(w, http.StatusConflict, CodeConflict, err)
 			return
 		}

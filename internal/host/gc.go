@@ -55,6 +55,8 @@ func (o GCOptions) mine(labels map[string]string) bool {
 //  4. Volumes: remove those without a run record, and the package caches
 //     of repositories no run on the host works in any more.
 //  5. Disk pressure: expire idle runs early, oldest first.
+//
+// Standing runs never expire here; only a person deletes their work state.
 //  6. Images of repositories no run uses, with RepoImages.
 func GC(ctx context.Context, s Store, o GCOptions) ([]Action, error) {
 	var actions []Action
@@ -92,7 +94,8 @@ func GC(ctx context.Context, s Store, o GCOptions) ([]Action, error) {
 		deadline, _ := strconv.ParseInt(c.Config.Labels[LabelDeadline], 10, 64)
 		reason := ""
 		switch {
-		case deadline > 0 && now.Unix() > deadline:
+		case deadline > 0 && now.Unix() > deadline && !(run != nil && run.Standing && run.working()):
+			// A standing run's sandbox ends after its turn; its host does that.
 			reason = "past its maximum runtime"
 		case run == nil && !young:
 			reason = "no run record"
@@ -146,11 +149,10 @@ func GC(ctx context.Context, s Store, o GCOptions) ([]Action, error) {
 		switch {
 		case (r.State == StateRunning || r.State == StateWaiting) && !live[r.ID] && now.Sub(r.Updated) > o.Grace:
 			act(Action{Kind: "run", Name: r.ID, Run: r.ID, Do: "mark interrupted", Reason: "its sandbox is gone although a turn was in progress"}, func() error {
-				exp := now.Add(time.Duration(r.Keep))
-				r.State, r.Container, r.ExpiresAt = StateInterrupted, "", &exp
+				r.State, r.Container, r.ExpiresAt = StateInterrupted, "", r.expiry(now)
 				return s.Save(r)
 			})
-		case r.State != StateRunning && r.State != StateWaiting && r.State != StateExpired && !live[r.ID] && r.ExpiresAt != nil && now.After(*r.ExpiresAt):
+		case !r.Standing && !r.working() && r.State != StateExpired && !live[r.ID] && r.ExpiresAt != nil && now.After(*r.ExpiresAt):
 			expire(r, fmt.Sprintf("retention of %s after the last turn ended", r.Keep), now.Before(r.ExpiresAt.Add(24*time.Hour)))
 		}
 	}
@@ -191,7 +193,7 @@ func GC(ctx context.Context, s Store, o GCOptions) ([]Action, error) {
 	if o.MinFree > 0 {
 		candidates := []*Run{}
 		for _, r := range runs {
-			if !live[r.ID] && (r.State == StateIdle || r.State == StateFailed || r.State == StateInterrupted) {
+			if !live[r.ID] && !r.Standing && (r.State == StateIdle || r.State == StateFailed || r.State == StateInterrupted) {
 				candidates = append(candidates, r)
 			}
 		}

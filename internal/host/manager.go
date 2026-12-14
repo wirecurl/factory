@@ -89,6 +89,8 @@ type TurnOptions struct {
 	// NewSession has the worker take the message in a new session, without
 	// what was said before and without a briefing. The sandbox stays.
 	NewSession bool
+	// Standing, for a new run, keeps its work state until it is deleted.
+	Standing bool
 }
 
 // Manager owns the live sandboxes of this process. A sandbox serves any
@@ -153,6 +155,7 @@ type sandbox struct {
 	clock      turnClock
 	idleTimer  *time.Timer
 	lifeTimer  *time.Timer
+	lifeOver   string // why the sandbox ends once nothing works in it
 	stopping   bool
 	stopReason string
 	gone       chan struct{}
@@ -323,7 +326,7 @@ func (m *Manager) acquire(ctx context.Context, o TurnOptions) (*sandbox, error) 
 			}
 			run = &Run{
 				ID: id, Owner: o.Owner, Image: o.Image, Runtime: o.Runtime, Keep: m.settings().Keep, Source: o.Source, Repo: o.Repo.clone(),
-				StartApp: o.StartApp, AppQuiet: o.AppQuiet, Reach: reach,
+				StartApp: o.StartApp, AppQuiet: o.AppQuiet, Reach: reach, Standing: o.Standing,
 				WorkVolume: "factory-" + id + "-work", HomeVolume: "factory-" + id + "-home",
 				Created: time.Now().UTC(),
 			}
@@ -383,7 +386,7 @@ func (m *Manager) acquire(ctx context.Context, o TurnOptions) (*sandbox, error) 
 	if o.IdleTimeout != nil {
 		sb.run.IdleTimeout = o.IdleTimeout
 	}
-	if o.Keep != nil && *o.Keep > 0 {
+	if o.Keep != nil && (*o.Keep > 0 || *o.Keep == Never && sb.run.Standing) {
 		sb.run.Keep = *o.Keep
 	}
 	sb.mu.Unlock()
@@ -629,11 +632,10 @@ func (m *Manager) Update(runID string, setIdle bool, idle, keep *Duration) (Run,
 		if setIdle {
 			r.IdleTimeout = idle
 		}
-		if keep != nil && *keep > 0 {
+		if keep != nil && (*keep > 0 || *keep == Never && r.Standing) {
 			r.Keep = *keep
 			if r.ExpiresAt != nil {
-				exp := time.Now().UTC().Add(time.Duration(r.Keep))
-				r.ExpiresAt = &exp
+				r.ExpiresAt = r.expiry(time.Now())
 			}
 		}
 	}
@@ -712,6 +714,11 @@ func (sb *sandbox) armIdleLocked(justWoke bool) {
 	// The turn that compacted the context before sleep has ended.
 	if reason := sb.ctx.sleepAfter; reason != "" {
 		sb.ctx.sleepAfter = ""
+		sb.stopLocked(reason)
+		return
+	}
+	// A standing run's sandbox outlived its lifetime in a turn.
+	if reason := sb.lifeOver; reason != "" {
 		sb.stopLocked(reason)
 		return
 	}
@@ -878,9 +885,7 @@ func (m *Manager) startSandbox(run *Run, o TurnOptions, created bool) (*sandbox,
 			sb.startAppLocked("")
 		}
 	}
-	sb.lifeTimer = time.AfterFunc(lifetime, func() {
-		sb.kill(fmt.Sprintf("sandbox reached its maximum lifetime of %s", Duration(lifetime)))
-	})
+	sb.lifeTimer = time.AfterFunc(lifetime, func() { sb.lifeEnded(lifetime) })
 	sb.mu.Unlock()
 	go sb.readLoop(stdout, logf)
 	if m.spawn == nil {
@@ -977,9 +982,11 @@ func (sb *sandbox) readLoop(stdout io.Reader, logf *os.File) {
 		go unlockSandbox(context.Background(), sb.veth)
 		sb.veth = ""
 	}
-	expires := time.Now().UTC().Add(time.Duration(sb.run.Keep))
-	sb.run.ExpiresAt = &expires
-	stopped := map[string]any{"reason": reason, "state": sb.run.State, "expiresAt": expires}
+	sb.run.ExpiresAt = sb.run.expiry(time.Now())
+	stopped := map[string]any{"reason": reason, "state": sb.run.State}
+	if sb.run.ExpiresAt != nil {
+		stopped["expiresAt"] = *sb.run.ExpiresAt
+	}
 	// What the sandbox used tells the central server how much the run's
 	// repository needs, with and without its app.
 	mem := map[string]any{"limit": sb.mem.limit, "peak": sb.mem.peak, "app": sb.appRan}
@@ -1205,8 +1212,7 @@ func (sb *sandbox) endBusyLocked(failure string) {
 	if failure != "" {
 		sb.run.State = StateFailed
 	}
-	expires := time.Now().UTC().Add(time.Duration(sb.run.Keep))
-	sb.run.ExpiresAt = &expires
+	sb.run.ExpiresAt = sb.run.expiry(time.Now())
 	_ = sb.m.Store.Save(sb.run)
 }
 

@@ -103,6 +103,8 @@ const (
 	ReachDecided = "reach.decided"
 	// The run's caller replaced its MCP servers.
 	MCPChanged = "mcp.changed"
+	// Someone made the run standing, or no longer.
+	StandingChanged = "standing.changed"
 )
 
 // Event is one entry in a run's append-only log. Seq is gapless per run and
