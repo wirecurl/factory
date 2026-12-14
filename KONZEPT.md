@@ -576,7 +576,7 @@ Netz und Domains, Sandbox-Vorgaben, später Benutzer). Alles, was Factory steuer
   - Zugangsdaten: verbinden, trennen, Limits
   - Aufrufer: API-Schlüssel, Webhook-Ziele
 
-## 9. Regeln der Anbieter (gelesen am 2026-11-19)
+## 9. Regeln der Anbieter (gelesen am 2026-11-19, geprüft am 2026-12-14)
 
 ### Anthropic / Claude Code
 
@@ -586,13 +586,17 @@ Netz und Domains, Sandbox-Vorgaben, später Benutzer). Alles, was Factory steuer
   → https://code.claude.com/docs/en/authentication
 - Übergabe über die Umgebungsvariable `CLAUDE_CODE_OAUTH_TOKEN`.
 - **Kein `--bare`.** Bare mode liest weder OAuth noch `CLAUDE_CODE_OAUTH_TOKEN` und braucht einen API-Key.
-  Anthropic will ihn künftig zum Standard für `-p` machen, man muss ihn dann also ausdrücklich abschalten.
+  Anthropic will ihn künftig zum Standard für `-p` machen und empfiehlt ihn schon jetzt für Skripte; man muss ihn
+  dann also ausdrücklich abschalten.
   → https://code.claude.com/docs/en/headless
 - Agent SDK: „Unless previously approved, Anthropic does not allow third party developers to offer claude.ai login
   or rate limits for their products, including agents built on the Claude Agent SDK.“
   → https://code.claude.com/docs/en/agent-sdk/overview
-- Consumer Terms (gültig ab 2025-10-08): kein Teilen von Logins oder Zugangsdaten; automatisierter Zugriff nur, wo
-  ausdrücklich erlaubt; „Non-commercial use only“ für Pro und Max.
+- Consumer Terms (gültig ab 2025-10-08): kein Teilen von Logins oder Zugangsdaten; Zugriff „through automated or
+  non-human means, whether through a bot, script, or otherwise“ nur mit API-Key oder wo Anthropic es ausdrücklich
+  erlaubt; „Non-commercial use only“ für Pro und Max. Den Token aus `setup-token` beschreibt Anthropic selbst als
+  Weg für „CI pipelines, scripts“; ob das ein Programm deckt, das einem Lauf auf Dauer Züge schickt, sagt die Doku
+  nicht.
   → https://www.anthropic.com/legal/consumer-terms
 
 ### OpenAI / Codex
@@ -601,6 +605,7 @@ Netz und Domains, Sandbox-Vorgaben, später Benutzer). Alles, was Factory steuer
 - Auf einem Rechner ohne Browser: `codex login --device-auth` (beta) oder `~/.codex/auth.json` kopieren. Die Datei
   ist wie ein Passwort zu behandeln.
 - Für Automatisierung nennt die Doku API-Keys den „recommended default“. Das ist eine Empfehlung, kein Verbot.
+  ChatGPT Enterprise bietet daneben Zugangstoken für „trusted scripts, schedulers, and private CI runners“.
   → https://learn.chatgpt.com/docs/auth (vorher developers.openai.com/codex/auth)
 - Programm „ChatGPT plan usage“ für Apps von Dritten: Open-Source- und lokal gehostete Apps sind abgedeckt,
   bezahlte oder gehostete Apps brauchen das Interessenformular.
@@ -612,6 +617,7 @@ Netz und Domains, Sandbox-Vorgaben, später Benutzer). Alles, was Factory steuer
 |---|---|
 | Jemand betreibt Factory selbst und nutzt das eigene Abo für die eigene Arbeit | gedeckt, `setup-token` ist dafür dokumentiert |
 | Ein Token für mehrere Personen, Account-Rotation bei Limits | nicht erlaubt, Factory bietet es nicht an |
+| Ein Programm schickt dem Lauf einer Person mit deren Schlüssel regelmäßig Züge, der Lauf nutzt ihr Abo | Graubereich: `setup-token` ist für Skripte gedacht, die Consumer Terms erlauben automatisierten Zugriff aber nur mit API-Key oder ausdrücklicher Erlaubnis. Für solche Läufe API-Key oder Team/Enterprise; Pro und Max nur für die eigene, nicht gewerbliche Arbeit (eigene Lesart) |
 | Jemand bietet Factory als bezahlten Dienst an, Kunden melden sich mit ihrem Abo an | nur mit Freigabe (Anthropic: vorher genehmigt; OpenAI: Formular). Gehört als Hinweis in die README |
 | Firmeneinsatz | sauber mit Claude Team/Enterprise oder API-Keys (eigene Lesart, keine Rechtsberatung) |
 
