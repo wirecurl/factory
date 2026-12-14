@@ -1,12 +1,14 @@
 # Events
 
-Every run has an event log: one JSON object per event, in order, never changed afterwards.
+Every run has an event log: one JSON object per event, in order, never changed afterwards. Only a standing run's log loses its oldest turns, see below.
 
 ```json
 { "seq": 42, "time": "2026-11-20T09:15:02.31Z", "run": "20261120-091500-a1b2c3", "type": "tool.started", "data": { … } }
 ```
 
 `seq` counts from 0 without gaps. Read the log with `GET /api/runs/{id}/events` (server-sent events, resumable with `?after=<seq>`), or from `events.jsonl` in the run's directory.
+
+A [standing run](api.md#standing-runs) keeps the events of the last 30 days (`standingEvents`). Older turns are dropped whole; the events that stay keep their `seq`, and new ones count on, so the log starts at a later number. A reader that asks for events after a position that is gone gets the oldest kept, the first marked `"truncated": true`.
 
 ## Run and sandbox
 
@@ -22,6 +24,7 @@ Every run has an event log: one JSON object per event, in order, never changed a
 | `config.failed` | An option could not be set. | `id`, `value`, `message` |
 | `agent.commands` | The agent's slash commands. | `commands` |
 | `preview.ports` | Ports listening in the sandbox changed. | `ports`: `port`, `url`, and when it could be told, `command` and `dir` that started the server |
+| `standing.changed` | The run's owner or an admin made the run standing, or ended that. | `standing`, `by` |
 | `credential.changed` | The run's credential was switched. | `credential` and `from` (names), `by`; `restart`: `now` or `after the turn` when it needs a new sandbox |
 | `service.started` | A woken sandbox started a server the run remembers. | `port`, `command`, `dir`; `alreadyRunning` when something listened there already |
 | `service.exited` | Such a server ended, or could not start. | `port`, `command`, `dir`, `code` (`-1`: did not start), `output` (the end of what it printed) |

@@ -150,7 +150,7 @@ beides ab und erklärt jede Aktion mit einem Grund. Es fasst nur an, was Factory
 |---|---|---|
 | Container (Sandbox) | beliebig viele Züge eines Laufs, bis zur Leerlaufzeit (Standard 15 Minuten nach der letzten Antwort) | die Leerlaufzeit abläuft; jemand sie stoppt; ein Zug seine Höchstlaufzeit überschreitet; die Höchstlebensdauer (Standard 12 Stunden) erreicht ist; es keine Lauf-Akte dazu gibt; sie nicht die aktuelle Sandbox ihres Laufs ist |
 | Volumes (Arbeitsstand) | der Lauf plus Aufbewahrungsfrist (Standard 7 Tage nach dem letzten Zug) | die Frist abgelaufen ist; es keine Lauf-Akte dazu gibt; der Plattenplatz knapp wird (älteste ruhende Läufe zuerst) |
-| Event-Log und Lauf-Akte | länger als der Arbeitsstand | eigene, längere Frist (noch nicht umgesetzt) |
+| Event-Log und Lauf-Akte | länger als der Arbeitsstand | eigene, längere Frist (noch nicht umgesetzt); beim stehenden Lauf fallen Züge älter als 30 Tage aus dem Event-Log |
 | Images der Umgebungen | bis sie ersetzt sind | ältere Fassungen einer Umgebung, die kein Lauf auf dem Host mehr nutzt |
 | Zugangsdaten in der Sandbox | so lange wie die Sandbox | mit dem Container |
 
@@ -163,21 +163,28 @@ Regeln:
   „unterbrochen“ markiert. Arbeitsstand und Sitzung bleiben, der Lauf lässt sich fortsetzen.
 - **Abgelaufen heißt: Arbeitsstand weg, Verlauf bleibt.** Ein abgelaufener Lauf lässt sich nicht fortsetzen, sein
   Event-Log ist weiter lesbar, und der Grund steht in der Akte.
+- **Stehende Läufe** (Stand 2026-12-14): Ein Lauf, den ein Programm auf Dauer hält, etwa mit einer Nachricht
+  pro Stunde, wird auf Wunsch seines Besitzers oder eines Admins „stehend“. Sein Arbeitsstand läuft nie ab und
+  fällt auch bei knappem Plattenplatz nicht weg; nur wer ihn ausdrücklich löscht, entfernt ihn. Die
+  Höchstlebensdauer beendet seine Sandbox nie mitten im Zug, sondern ersetzt sie nach dem Zug. Damit sein
+  Event-Log nicht ohne Ende wächst, behält er die Ereignisse der letzten 30 Tage (einstellbar) und verliert ältere
+  Züge ganz. Das Umschalten ist ein Ereignis mit dem Namen dessen, der umgeschaltet hat.
 - **Probelauf:** Jede Aufräumrunde lässt sich ohne Wirkung ausführen und zeigt, was sie täte.
 - **Auslöser:** am Ende jedes Zugs, regelmäßig im Host-Dienst, beim Start des Host-Dienstes und bei knappem
   Plattenplatz. In der ersten Ausbaustufe ist es der Befehl `factory gc`.
 
 ### 4.2 Lebensdauer einstellen und von Hand steuern
 
-Vier Werte gelten für den ganzen Host und lassen sich im laufenden Betrieb ändern, über die API oder die
+Fünf Werte gelten für den ganzen Host und lassen sich im laufenden Betrieb ändern, über die API oder die
 Einstellungen in der Oberfläche:
 
 | Einstellung | Standard | Bedeutung |
 |---|---|---|
 | Leerlaufzeit | 15 Minuten | wie lange eine Sandbox nach einer Antwort wach bleibt; `0s` legt sie sofort schlafen, `never` lässt sie wach, bis jemand sie stoppt |
-| Höchstlebensdauer | 12 Stunden | harte Grenze für eine Sandbox |
+| Höchstlebensdauer | 12 Stunden | harte Grenze für eine Sandbox; die eines stehenden Laufs endet erst nach dem Zug |
 | Höchstlaufzeit eines Zugs | 2 Stunden | harte Grenze für einen Auftrag |
 | Aufbewahrung | 7 Tage | wie lange der Arbeitsstand nach dem letzten Zug bleibt; gilt für neue Läufe |
+| Verlauf stehender Läufe | 30 Tage | wie weit ein stehender Lauf sein Event-Log zurück behält; mindestens ein Tag |
 
 Jeder Lauf kann Leerlaufzeit und Aufbewahrung für sich überschreiben, beim Start oder später. Ein Ticketsystem
 startet einen Lauf zum Beispiel mit Leerlaufzeit `0s`: Die Sandbox geht nach der Bearbeitung sofort schlafen, der
@@ -514,6 +521,12 @@ mit (Auslastung und Rücksetzzeit beider Fenster). Factory zeigt ihn und stellt 
 **Event-Log pro Lauf als einzige Wahrheit:** nur anhängend, versioniert, fortlaufend nummeriert. Jeder Client kann
 ab einer Position wieder einsteigen, ohne etwas zu verlieren. Chat, Webhooks und Nachlesen bauen darauf auf.
 Gestreamt wird bis auf Token-Ebene.
+
+Ausnahme seit 2026-12-14: Ein stehender Lauf (Abschnitt 4.1) verliert Züge, die älter als die eingestellte Frist
+sind (Standard 30 Tage), immer ganze Züge, nie den letzten. Die Nummern laufen weiter, das Log beginnt also bei
+einer späteren Nummer. Wer ab einer Position einsteigen will, die es nicht mehr gibt, bekommt ab dem ältesten
+erhaltenen Ereignis, und dieses trägt `truncated: true`. Ein Log ohne Ende widerspräche dem Zweck des stehenden
+Laufs; was weg ist, kann ein Client so erkennen statt es stillschweigend zu verpassen.
 
 Zugänge, alle mit demselben Funktionsumfang:
 

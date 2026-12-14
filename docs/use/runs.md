@@ -69,9 +69,10 @@ The button at the top right of a run ("Sandbox on factory-test · sleeps in 12:3
 - the machine and isolation level (gVisor or runc), the profile and credential,
 - **Model use**: what the run's agents used so far, as cost and tokens; hover for the breakdown by model and kind of token,
 - **Stay awake**: how long the sandbox waits after a turn before it sleeps: as set for all hosts, right away, 5 or 15 minutes, 1 hour, or until you put it to sleep,
-- **Keep work**: how long the work state stays after the last turn (1, 7 or 30 days, or the run's own value),
+- **Keep work**: how long the work state stays after the last turn (1, 7 or 30 days, or the run's own value); a standing run keeps it until deleted,
 - **Advisor**: whether an advisor reads along in this run, and which,
-- **Sleep now**, **Wake** (start a sandbox without a task, for example to use a preview), **Delete run** (removes the work state now; the conversation stays).
+- **Sleep now**, **Wake** (start a sandbox without a task, for example to use a preview), **Delete run** (removes the work state now; the conversation stays),
+- **Make it standing** or **End standing**, for the run's owner and admins: a standing run keeps its work until someone deletes it, finishes a turn even past the sandbox's longest life, and keeps the last 30 days of its conversation. It suits a run a program sends work at intervals. The conversation notes each switch with who made it, and where older turns were dropped. See [Lifetimes](../operate/lifetimes.md#standing-runs).
 
 ## When the machines are full
 
@@ -105,7 +106,7 @@ A subscription belongs to one person (see [Credentials](credentials.md)): a run 
 
 ## The Runs page
 
-**Runs** lists every run in a table, what needs you first. Each row says in plain words what is happening, in which repository and pull request, on which machine, who started it and when it last moved. Search at the top; filter by what a run needs (Needs you, Working, Resting, Ended), by owner and by repository. Tick runs to put several to sleep or delete their work at once.
+**Runs** lists every run in a table, what needs you first. Each row says in plain words what is happening, in which repository and pull request, on which machine, who started it and when it last moved. Search at the top; filter by what a run needs (Needs you, Working, Resting, Ended), by owner, by repository and, once a run stands, by whether it stands. Standing runs carry a **standing** mark. Tick runs to put several to sleep or delete their work at once.
 
 The list beside the navigation shows the runs too: what needs you, what is active, what is ready, stopped, asleep or expired, or grouped by repository if you prefer. With several people on a server, the filter above the list narrows it to your own.
 

@@ -21,13 +21,13 @@ Requests and answers are JSON. Errors are `{"error": "message"}` with a status: 
 | `PUT /api/runs/{id}/config` | Sets agent options, such as `{"model": "opus"}`. Kept with the run. |
 | `POST /api/runs/{id}/asides` | Asks about lines of the code on the side, in a session that only reads, while the agent goes on: `{"path", "from", "to", "side", "lang", "snippet", "text"}`, or `{"thread", "text"}` to ask more in a thread. Wakes a sleeping sandbox. Answers `{"id", "thread", …}`; the answer comes as `aside.answered`. |
 | `POST /api/runs/{id}/handover` | The agent goes on in a fresh session. An awake, idle agent first writes a handover; for a sleeping run Factory's own briefing does. The briefing goes ahead of the next message. 409 while the agent or the advisor is working. |
-| `PATCH /api/runs/{id}` | Changes the run's idle timeout, retention, roles, services, wake on visit or credential. |
+| `PATCH /api/runs/{id}` | Changes the run's idle timeout, retention, roles, services, wake on visit or credential, or whether it stands. |
 | `POST /api/runs/{id}/sandbox` | Wakes the run: starts a sandbox without a task. With `{"services": true}` it also starts the servers the run remembers. |
 | `POST /api/previews/{key}/{port}/wake` | Wakes the run a preview address belongs to and starts its services. Answers `{"run", "url"}`, the preview address to return to. |
 | `POST /api/runs/{id}/app/stop` | Stops the run's app: its servers end, also those the agent started, and its Compose services stop, keeping their data. The sandbox and the agent go on. Answers 202 at once; `app.stopped` follows. Starting the app again (`POST /api/runs/{id}/sandbox` with `services`) brings the Compose services back first. |
 | `DELETE /api/runs/{id}/sandbox` | Puts the run to sleep now. |
 | `DELETE /api/runs/{id}` | Removes the run's work state now; record and event log stay. |
-| `GET /api/runs/{id}/events` | The event log as server-sent events, then live. Resume with `?after=<seq>` or `Last-Event-ID`. |
+| `GET /api/runs/{id}/events` | The event log as server-sent events, then live. Resume with `?after=<seq>` or `Last-Event-ID`. When the events after that position are gone, the stream starts at the oldest kept, and that first event has `"truncated": true`; see [Standing runs](#standing-runs). |
 | `GET /api/runs/{id}/files` | The tree of `/work`. Also while the run sleeps. |
 | `GET /api/runs/{id}/files/{path}` | One file, as JSON: its text up to 512 KB, no content for a binary file. With `?raw=1` the file as it is; see [A file as it is](#a-file-as-it-is). |
 | `GET /api/runs/{id}/diff` | Everything the run changed since its first sandbox started. |
@@ -62,6 +62,7 @@ POST /api/runs
   "app": true,
   "idleTimeout": "0s",
   "keep": "30d",
+  "standing": false,
   "images": [{ "name": "screen.png", "mimeType": "image/png", "data": "<base64>" }]
 }
 ```
@@ -77,7 +78,8 @@ Only `prompt` (or `images`) and `owner` are needed.
 - `reach`: destinations the run may reach beyond the server's allowlist, for this run alone. See [What a run may reach](#what-a-run-may-reach).
 - `mcp`: MCP servers whose tools the run's agent uses. See [MCP servers for a run](#mcp-servers-for-a-run).
 - `app`: set up and start the repository's app, as its `factory.yml` says, whenever the run's sandbox starts, so the agent can use it, for example for screenshots. See [Workspace](../use/workspace.md#the-app-factoryyml).
-- `idleTimeout`: `0s`, a duration, `never` or `default`. `keep`: a duration.
+- `idleTimeout`: `0s`, a duration, `never` or `default`. `keep`: a duration, or `never` for a standing run.
+- `standing`: the run stands; see [Standing runs](#standing-runs).
 - `images`: up to 10, PNG, JPEG, GIF or WebP, up to 5 MB each. `data` may also be a `data:` URL.
 
 ### GitHub tokens per run
@@ -245,6 +247,21 @@ A run has at most 10 servers. The list replaces the one before; `[]` removes the
 
 The run's record (`GET /api/runs/{id}`) has `mcp`, with `name` and `url` of each server, left out while there are none. A change goes into the log as `mcp.changed`, with the servers' names and addresses and `by`. Requests to the servers show in `GET /api/egress` with `kind` `mcp` and `target` `<name> <host>`.
 
+### Standing runs
+
+A standing run is one a program keeps for good, such as one that gets a message every hour. `"standing": true` makes it one, at the start or later:
+
+```json
+PATCH /api/runs/{id}
+{ "standing": true }
+```
+
+Only the run's owner and admins switch it; anyone else gets 403. The switch is a `standing.changed` event with who made it. A standing run differs in three ways:
+
+- **Its work state stays until someone deletes it.** Retention does not run out, cleanup for disk space (`--min-free-gb`) passes it over, and `expiresAt` is absent. Only `DELETE /api/runs/{id}` removes it. Its `keep` may be `never`; for any other run `never` is refused with 400. When it stops standing, a `keep` of `never` becomes the hosts' retention, counted from then.
+- **The sandbox's lifetime does not cut a turn short.** A sandbox past `maxLifetime` is replaced once its turn ends, not during it.
+- **Its event log keeps the last 30 days** (`standingEvents` in the settings, at least a day). Cleanup drops older events whole turns at a time: a turn goes once all its events are older, the latest turn always stays. The events that stay keep their numbers, and new ones go on from the last. A reader that asks for events after a position that is gone gets the oldest kept, the first with `"truncated": true`.
+
 ### When the repository has no factory.yml
 
 ```json
@@ -272,10 +289,10 @@ When a run's sandbox ended without anyone stopping it, the run's record has `cra
 PATCH /api/runs/{id}
 { "idleTimeout": "15m", "keep": "7d", "roles": { "advisor": "" },
   "services": [{ "port": 3000, "command": "npm run dev", "dir": "/work/app" }],
-  "wakeOnVisit": false, "startApp": true }
+  "wakeOnVisit": false, "startApp": true, "standing": true }
 ```
 
-All fields are optional. `idleTimeout: "default"` goes back to the host setting. In `roles`, a profile id turns a role on, `""` turns it off, and roles not named stay. `services` replaces how the run's servers start again after sleep: one per port, the command run with `sh -c`, `dir` absolute or left out for the work directory; services the runner detects later never replace these. `wakeOnVisit: false` keeps a visit to the preview from starting the app; `true` or `"default"` lets it, which is the default. `startApp` starts the app with every sandbox of the run. `credential` switches the credential the agent uses, by id: of the same kind with the next request, of another kind with a new sandbox once the agent is idle. A subscription of someone other than the run's owner is refused with 403.
+All fields are optional. `idleTimeout: "default"` goes back to the host setting. In `roles`, a profile id turns a role on, `""` turns it off, and roles not named stay. `services` replaces how the run's servers start again after sleep: one per port, the command run with `sh -c`, `dir` absolute or left out for the work directory; services the runner detects later never replace these. `wakeOnVisit: false` keeps a visit to the preview from starting the app; `true` or `"default"` lets it, which is the default. `startApp` starts the app with every sandbox of the run. `credential` switches the credential the agent uses, by id: of the same kind with the next request, of another kind with a new sandbox once the agent is idle. A subscription of someone other than the run's owner is refused with 403. `standing` is for the run's owner and admins; see [Standing runs](#standing-runs).
 
 ### A file as it is
 
@@ -315,8 +332,8 @@ Reading is the same as for the file tree: in the awake sandbox, or, while the ru
 | Request | What it does |
 |---|---|
 | `GET /api/agent` | What the hosts last learned about the agent: its options (models, effort, modes), commands and limits. |
-| `GET /api/settings`, `PUT /api/settings` | Lifetime defaults for all hosts: `idleTimeout`, `maxLifetime`, `maxTurnRuntime`, `keep`, `compactAt`, `handOverAt`. |
-| `POST /api/gc` | Cleanup on every host; `?dryRun=1` only reports. |
+| `GET /api/settings`, `PUT /api/settings` | Lifetime defaults for all hosts: `idleTimeout`, `maxLifetime`, `maxTurnRuntime`, `keep`, `standingEvents`, `compactAt`, `handOverAt`. |
+| `POST /api/gc` | Cleanup on every host and of the server's copies of the event logs; `?dryRun=1` only reports. Answers the actions: `kind` (`container`, `volume`, `run`, `image`, `events`), `name`, `run`, `do`, `reason`, `error`. |
 
 ## Hosts and server
 
