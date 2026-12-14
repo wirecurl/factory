@@ -92,6 +92,9 @@ type Settings struct {
 	// on in a fresh session that starts from it; 0 never. A fresh session
 	// with a briefing costs less per step than a full one.
 	HandOverAt int `json:"handOverAt"`
+	// StandingEvents is how long a standing run keeps its events; older
+	// turns are dropped whole.
+	StandingEvents Duration `json:"standingEvents"`
 }
 
 func DefaultSettings() Settings {
@@ -102,6 +105,7 @@ func DefaultSettings() Settings {
 		Keep:           Duration(7 * 24 * time.Hour),
 		CompactAt:      200_000,
 		HandOverAt:     400_000,
+		StandingEvents: Duration(30 * 24 * time.Hour),
 	}
 }
 
@@ -113,6 +117,8 @@ func (s Settings) Validate() error {
 		return errors.New("maxTurnRuntime must be a positive duration")
 	case s.Keep <= 0:
 		return errors.New("keep must be a positive duration")
+	case s.StandingEvents < Duration(24*time.Hour):
+		return errors.New("standingEvents must be a day or more")
 	case s.CompactAt < 0 || s.CompactAt > 0 && s.CompactAt < 10_000:
 		return errors.New("compactAt must be 0 (never) or at least 10000 tokens")
 	case s.HandOverAt < 0 || s.HandOverAt > 0 && s.HandOverAt < 10_000:

@@ -199,7 +199,8 @@ func (h *Host) info(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Host) putSettings(w http.ResponseWriter, r *http.Request) {
-	var set host.Settings
+	// A server older than the host leaves out settings it does not know.
+	set := host.DefaultSettings()
 	if !decode(w, r, &set, 1<<16) {
 		return
 	}
@@ -845,13 +846,15 @@ func (h *Host) gc(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, CodeConflict, err)
 		return
 	}
+	actions = append(actions, h.Manager.PruneEvents(time.Now(), o.DryRun)...)
 	if actions == nil {
 		actions = []host.Action{}
 	}
 	reply(w, http.StatusOK, actions)
 }
 
-// SyncRequest names, per run, how many events the server has already.
+// SyncRequest names, per run, the next event the server needs: one past the
+// last it has.
 type SyncRequest struct {
 	Have map[string]int64 `json:"have"`
 }
@@ -896,7 +899,7 @@ func (h *Host) sync(w http.ResponseWriter, r *http.Request) {
 		}
 		cur := cursors[id]
 		if cur == nil {
-			cur = &cursor{path: h.Store.EventsPath(id), skip: req.Have[id]}
+			cur = &cursor{path: h.Store.EventsPath(id), next: req.Have[id]}
 			cursors[id] = cur
 		}
 		return cur.each(func(e *event.Event) error { return enc.Encode(SyncItem{Type: "event", Event: e}) })
@@ -939,12 +942,14 @@ func (h *Host) sync(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// cursor reads a run's event log from where it stopped.
+// cursor reads a run's event log from where it stopped. A log whose oldest
+// events were dropped is a new file; the cursor then reads it from its
+// start and passes over what it sent already.
 type cursor struct {
 	path   string
-	skip   int64 // events to pass over before sending
+	next   int64 // the next event to send
+	file   os.FileInfo
 	offset int64
-	seen   int64
 }
 
 func (c *cursor) each(fn func(*event.Event) error) error {
@@ -953,6 +958,14 @@ func (c *cursor) each(fn func(*event.Event) error) error {
 		return nil
 	}
 	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if c.file != nil && !os.SameFile(c.file, st) {
+		c.offset = 0
+	}
+	c.file = st
 	if _, err := f.Seek(c.offset, io.SeekStart); err != nil {
 		return err
 	}
@@ -963,17 +976,20 @@ func (c *cursor) each(fn func(*event.Event) error) error {
 			return nil // a line without its end is still being written
 		}
 		c.offset += int64(len(line))
-		if len(line) <= 1 {
-			continue
+		// What the server has is passed over without reading it whole.
+		var head struct {
+			Seq int64 `json:"seq"`
 		}
-		c.seen++
-		if c.seen <= c.skip {
+		if len(line) <= 1 || json.Unmarshal(line, &head) != nil || head.Seq < c.next {
 			continue
 		}
 		var e event.Event
 		if json.Unmarshal(line, &e) != nil {
 			continue
 		}
+		// What the reader needed next is gone.
+		e.Truncated = e.Truncated || e.Seq > c.next
+		c.next = e.Seq + 1
 		if err := fn(&e); err != nil {
 			return err
 		}

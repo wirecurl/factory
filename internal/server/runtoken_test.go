@@ -97,7 +97,7 @@ func (e *env) mirror(t *testing.T, run *host.Run) {
 	}
 	e.waitFor(t, "the run is mirrored", func() bool {
 		r, err := e.central.Load(run.ID)
-		return err == nil && r.State == run.State && e.central.EventCount(run.ID) >= 1
+		return err == nil && r.State == run.State && e.central.NextSeq(run.ID) >= 1
 	})
 	c, _ := e.central.Load(run.ID)
 	c.Host = e.fleet.Hosts()[0].ID

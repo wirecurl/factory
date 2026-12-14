@@ -295,13 +295,13 @@ func (f *Fleet) mirror(ctx context.Context, hostID string, s *syncer) {
 	}
 }
 
-// have lists, for each run of the host, how many events the server holds.
+// have lists, for each run of the host, the next event the server needs.
 func (f *Fleet) have(hostID string) map[string]int64 {
 	have := map[string]int64{}
 	runs, _ := f.Store.List()
 	for _, r := range runs {
 		if r.Host == hostID {
-			have[r.ID] = f.Store.EventCount(r.ID)
+			have[r.ID] = f.Store.NextSeq(r.ID)
 		}
 	}
 	return have
@@ -385,12 +385,12 @@ func (f *Fleet) appendEvent(e *event.Event) error {
 	defer f.logMu.Unlock()
 	next, ok := f.nextSeq[e.Run]
 	if !ok {
-		next = f.Store.EventCount(e.Run)
+		next = f.Store.NextSeq(e.Run)
 	}
 	switch {
 	case e.Seq < next:
 		return nil // already here
-	case e.Seq > next:
+	case e.Seq > next && !e.Truncated:
 		return fmt.Errorf("run %s: event %d arrived, %d expected", e.Run, e.Seq, next)
 	}
 	if err := os.MkdirAll(filepath.Dir(f.Store.EventsPath(e.Run)), 0o700); err != nil {
@@ -406,7 +406,7 @@ func (f *Fleet) appendEvent(e *event.Event) error {
 	if err != nil {
 		return err
 	}
-	f.nextSeq[e.Run] = next + 1
+	f.nextSeq[e.Run] = e.Seq + 1
 	return nil
 }
 

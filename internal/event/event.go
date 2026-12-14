@@ -107,14 +107,18 @@ const (
 	StandingChanged = "standing.changed"
 )
 
-// Event is one entry in a run's append-only log. Seq is gapless per run and
+// Event is one entry in a run's log. Seq grows by one per event and
 // continues across containers, so a client can resume from any position.
+// Only a standing run's log loses events: its oldest, whole turns at once.
 type Event struct {
 	Seq  int64           `json:"seq"`
 	Time time.Time       `json:"time"`
 	Run  string          `json:"run,omitempty"`
 	Type string          `json:"type"`
 	Data json.RawMessage `json:"data,omitempty"`
+	// Truncated marks the first event a reader gets after events it had
+	// not read yet were dropped, as a standing run's oldest are.
+	Truncated bool `json:"truncated,omitempty"`
 }
 
 // New builds an event without Seq and Run; the host fills those in.

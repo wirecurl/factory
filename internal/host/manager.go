@@ -845,7 +845,7 @@ func (m *Manager) startSandbox(run *Run, o TurnOptions, created bool) (*sandbox,
 		return nil, err
 	}
 	sb := &sandbox{m: m, run: run, cmd: cmd, stdin: stdin, events: events, mirror: o.Out,
-		seq: m.Store.eventCount(run.ID), open: map[string]string{}, gone: make(chan struct{}),
+		seq: m.Store.NextSeq(run.ID), open: map[string]string{}, gone: make(chan struct{}),
 		fwdKey: newForwardKey(), env: maps.Clone(run.Env)}
 	sb.since = time.Now().UTC()
 	sb.active = sb.since

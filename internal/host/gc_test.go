@@ -136,7 +136,7 @@ func TestGCExpiresARunWhenItsRetentionEnds(t *testing.T) {
 	if err != nil || got.State != StateExpired || got.ExpiredWhy == "" {
 		t.Fatalf("expired run record = %+v, %v", got, err)
 	}
-	if s.eventCount(done.ID) != 1 {
+	if s.NextSeq(done.ID) != 1 {
 		t.Error("the event log did not survive expiry")
 	}
 }

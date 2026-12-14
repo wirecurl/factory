@@ -162,7 +162,7 @@ func TestPullRequestsAreOpenedAndRecorded(t *testing.T) {
 	}
 	e.waitFor(t, "the run is mirrored", func() bool {
 		r, err := e.central.Load(run.ID)
-		return err == nil && r.Repo != nil && e.central.EventCount(run.ID) == 5
+		return err == nil && r.Repo != nil && e.central.NextSeq(run.ID) == 5
 	})
 	c, _ := e.central.Load(run.ID)
 	c.Host = hostID
@@ -179,6 +179,6 @@ func TestPullRequestsAreOpenedAndRecorded(t *testing.T) {
 	}
 	e.waitFor(t, "the pull request is recorded", func() bool {
 		r, err := e.central.Load(run.ID)
-		return err == nil && r.Repo.PullRequest != nil && r.Repo.PullRequest.Number == 7 && e.central.EventCount(run.ID) == 6
+		return err == nil && r.Repo.PullRequest != nil && r.Repo.PullRequest.Number == 7 && e.central.NextSeq(run.ID) == 6
 	})
 }

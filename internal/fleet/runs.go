@@ -9,6 +9,7 @@ import (
 	"net"
 	"sort"
 	"strings"
+	"time"
 
 	"factory/internal/event"
 	"factory/internal/host"
@@ -612,7 +613,37 @@ func (f *Fleet) GC(ctx context.Context, dryRun bool) ([]host.Action, error) {
 		}
 		all = append(all, actions...)
 	}
+	all = append(all, f.pruneEvents(time.Now(), dryRun)...)
 	return all, errors.Join(errs...)
+}
+
+// pruneEvents drops the old events of standing runs from the server's own
+// copies of their logs, as their hosts do. New events wait meanwhile.
+func (f *Fleet) pruneEvents(now time.Time, dryRun bool) []host.Action {
+	keep := time.Duration(f.Store.LoadSettings().StandingEvents)
+	runs, err := f.Store.List()
+	if err != nil {
+		return []host.Action{{Kind: "events", Do: "drop old events", Error: err.Error()}}
+	}
+	var actions []host.Action
+	for _, r := range runs {
+		if !r.Standing {
+			continue
+		}
+		f.logMu.Lock()
+		n, err := host.PruneEvents(f.Store.EventsPath(r.ID), now.Add(-keep), dryRun)
+		f.logMu.Unlock()
+		if n == 0 && err == nil {
+			continue
+		}
+		a := host.Action{Kind: "events", Name: r.ID, Run: r.ID, Do: "drop old events",
+			Reason: fmt.Sprintf("%d events of turns older than %s from the server's copy; the run stands", n, host.Duration(keep))}
+		if err != nil {
+			a.Error = err.Error()
+		}
+		actions = append(actions, a)
+	}
+	return actions
 }
 
 // SaveSettings stores the host defaults and hands them to every connected

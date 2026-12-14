@@ -1,11 +1,12 @@
 package host
 
 import (
-	"bufio"
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -365,26 +366,43 @@ func (s Store) List() ([]*Run, error) {
 	return runs, nil
 }
 
-// EventCount is how many events the run's log holds.
-func (s Store) EventCount(id string) int64 { return s.eventCount(id) }
+// NextSeq is the sequence number the run's next event gets: one past the
+// last in its log. A standing run's log loses its oldest events, so the
+// lines cannot be counted for it.
+func (s Store) NextSeq(id string) int64 { return nextSeq(s.EventsPath(id)) }
 
-// eventCount returns how many events the run's log holds, which is also the
-// next sequence number. Counting the file keeps Seq correct after a crash.
-func (s Store) eventCount(id string) int64 {
-	f, err := os.Open(s.EventsPath(id))
+// nextSeq reads the log from its end until a whole event shows its number.
+func nextSeq(path string) int64 {
+	f, err := os.Open(path)
 	if err != nil {
 		return 0
 	}
 	defer f.Close()
-	var n int64
-	br := bufio.NewReaderSize(f, 1<<20)
-	for {
-		line, err := br.ReadBytes('\n')
-		if len(line) > 1 {
-			n++
+	st, err := f.Stat()
+	if err != nil {
+		return 0
+	}
+	size := st.Size()
+	for chunk := int64(64 << 10); ; chunk *= 4 {
+		start := max(0, size-chunk)
+		buf := make([]byte, size-start)
+		if _, err := f.ReadAt(buf, start); err != nil && err != io.EOF {
+			return 0
 		}
-		if err != nil {
-			return n
+		lines := bytes.Split(buf, []byte{'\n'})
+		if start > 0 {
+			lines = lines[1:] // cut in the middle
+		}
+		for i := len(lines) - 1; i >= 0; i-- {
+			var head struct {
+				Seq *int64 `json:"seq"`
+			}
+			if json.Unmarshal(lines[i], &head) == nil && head.Seq != nil {
+				return *head.Seq + 1
+			}
+		}
+		if start == 0 {
+			return 0
 		}
 	}
 }

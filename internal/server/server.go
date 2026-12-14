@@ -664,6 +664,7 @@ func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request) {
 	}()
 	var br *bufio.Reader
 	var partial []byte
+	first := true
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
 	for {
@@ -681,18 +682,30 @@ func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request) {
 			}
 			line := partial[:len(partial)-1]
 			var head struct {
-				Seq int64 `json:"seq"`
+				Seq       int64 `json:"seq"`
+				Truncated bool  `json:"truncated"`
 			}
 			if json.Unmarshal(line, &head) == nil && head.Seq > after {
+				// The events the reader asked for start before the oldest
+				// kept: it learns so with the first one it gets.
+				if first && head.Seq > after+1 && !head.Truncated && line[0] == '{' {
+					line = append([]byte(`{"truncated":true,`), line[1:]...)
+				}
 				_, _ = w.Write([]byte("id: " + strconv.FormatInt(head.Seq, 10) + "\ndata: "))
 				_, _ = w.Write(line)
 				_, _ = w.Write([]byte("\n\n"))
-				after, sent = head.Seq, true
+				after, sent, first = head.Seq, true, false
 			}
 			partial = partial[:0]
 		}
 		if sent {
 			flusher.Flush()
+		} else if f != nil && replaced(f, s.Store.EventsPath(id)) {
+			// The oldest events were dropped into a new file; go on in it
+			// after the last event sent.
+			f.Close()
+			f, br, partial = nil, nil, partial[:0]
+			continue
 		}
 		select {
 		case <-r.Context().Done():
@@ -702,6 +715,16 @@ func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request) {
 		case <-tick.C:
 		}
 	}
+}
+
+// replaced tells whether the file at path is no longer the one open in f.
+func replaced(f *os.File, path string) bool {
+	open, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	now, err := os.Stat(path)
+	return err == nil && !os.SameFile(open, now)
 }
 
 func (s *Server) runGC(w http.ResponseWriter, r *http.Request) {
