@@ -103,6 +103,7 @@ func (s *Server) authRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/auth/login/finish", s.loginFinish)
 	mux.HandleFunc("POST /api/auth/logout", s.logout)
 	mux.HandleFunc("GET /api/me", s.me)
+	mux.HandleFunc("PUT /api/me/defaults", s.putDefaults)
 	mux.HandleFunc("DELETE /api/me/passkeys/{id}", s.removePasskey)
 	mux.HandleFunc("POST /api/me/keys", s.newKey)
 	mux.HandleFunc("DELETE /api/me/keys/{id}", s.removeKey)
@@ -116,12 +117,13 @@ func (s *Server) authRoutes(mux *http.ServeMux) {
 
 // UserView is a person without their passkeys' keys.
 type UserView struct {
-	ID       string        `json:"id"`
-	Name     string        `json:"name"`
-	Role     auth.Role     `json:"role"`
-	Created  time.Time     `json:"created"`
-	LastSeen *time.Time    `json:"lastSeen,omitempty"`
-	Passkeys []PasskeyView `json:"passkeys"`
+	ID       string           `json:"id"`
+	Name     string           `json:"name"`
+	Role     auth.Role        `json:"role"`
+	Created  time.Time        `json:"created"`
+	LastSeen *time.Time       `json:"lastSeen,omitempty"`
+	Passkeys []PasskeyView    `json:"passkeys"`
+	Defaults auth.RunDefaults `json:"defaults,omitzero"`
 }
 
 type PasskeyView struct {
@@ -134,7 +136,7 @@ type PasskeyView struct {
 }
 
 func viewOf(u auth.User) UserView {
-	v := UserView{ID: u.ID, Name: u.Name, Role: u.Role, Created: u.Created, LastSeen: u.LastSeen, Passkeys: []PasskeyView{}}
+	v := UserView{ID: u.ID, Name: u.Name, Role: u.Role, Created: u.Created, LastSeen: u.LastSeen, Passkeys: []PasskeyView{}, Defaults: u.Defaults}
 	for _, p := range u.Passkeys {
 		v.Passkeys = append(v.Passkeys, PasskeyView{ID: p.ID, Name: p.Name, RPID: p.RPID, Created: p.Created, LastUsed: p.LastUsed,
 			Synced: p.Credential.Flags.BackupState})

@@ -144,3 +144,28 @@ func TestSessionsKeysAndAdmins(t *testing.T) {
 		t.Fatal("a removed person's key still works")
 	}
 }
+
+func TestRunDefaultsAreKeptPerPerson(t *testing.T) {
+	dir := t.TempDir()
+	st, _ := Open(dir)
+	ada, _ := st.AddUser(NewHandle(), "Ada", Admin, Passkey{ID: "p1"})
+	bob, _ := st.AddUser(NewHandle(), "Bob", Member, Passkey{ID: "p2"})
+	cfg := map[string]string{"model": "sonnet"}
+	if _, err := st.SetDefaults(ada.ID, RunDefaults{Profile: "p-careful", Config: cfg}); err != nil {
+		t.Fatal(err)
+	}
+	cfg["model"] = "changed afterwards"
+	st2, _ := Open(dir)
+	if u, _ := st2.User(ada.ID); u.Defaults.Profile != "p-careful" || u.Defaults.Config["model"] != "sonnet" {
+		t.Fatalf("Ada's defaults after restart: %+v", u.Defaults)
+	}
+	if u, _ := st2.User(bob.ID); u.Defaults.Profile != "" || u.Defaults.Config != nil {
+		t.Fatalf("Bob got defaults: %+v", u.Defaults)
+	}
+	if u, err := st2.SetDefaults(ada.ID, RunDefaults{Config: map[string]string{}}); err != nil || u.Defaults.Profile != "" || u.Defaults.Config != nil {
+		t.Fatalf("clearing: %+v, %v", u.Defaults, err)
+	}
+	if _, err := st2.SetDefaults("u-nobody", RunDefaults{}); err != ErrNotFound {
+		t.Fatalf("defaults of nobody: %v", err)
+	}
+}

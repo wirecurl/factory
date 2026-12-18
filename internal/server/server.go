@@ -520,16 +520,20 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		req.AppQuiet = s.Config.Get().AppQuiet[strings.ToLower(req.Repo.Name)]
 	}
 	if id == "" && s.Profiles != nil {
+		var mine map[string]string
+		profileID, mine = s.personalDefaults(r, profileID)
 		p, err := s.Profiles.Pick(profileID, profile.Worker)
 		if err != nil {
 			fail(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		// The profile's options, with what the caller picked on top.
+		// The profile's options, the person's on top, and what the caller
+		// picked on top of those.
 		cfg := maps.Clone(p.Config)
 		if cfg == nil {
 			cfg = map[string]string{}
 		}
+		maps.Copy(cfg, mine)
 		maps.Copy(cfg, body.Config)
 		req.Config, req.Profile = cfg, p.ID
 		if req.Credential == "" {

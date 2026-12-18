@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -43,6 +44,16 @@ type User struct {
 	Created  time.Time  `json:"created"`
 	LastSeen *time.Time `json:"lastSeen,omitempty"`
 	Passkeys []Passkey  `json:"passkeys"`
+	// Defaults are what the person's new runs start with when the caller
+	// names nothing else.
+	Defaults RunDefaults `json:"defaults,omitzero"`
+}
+
+// RunDefaults are a person's choices for their new runs: a worker profile,
+// and options such as the model on top of a profile's.
+type RunDefaults struct {
+	Profile string            `json:"profile,omitempty"`
+	Config  map[string]string `json:"config,omitempty"`
 }
 
 // Passkey is one of a person's passkeys. A passkey belongs to the address
@@ -357,6 +368,22 @@ func (s *Store) SetRole(userID string, role Role) (User, error) {
 		return User{}, ErrLastAdmin
 	}
 	u.Role = role
+	return *u, s.saveLocked()
+}
+
+// SetDefaults replaces what the person's new runs start with.
+func (s *Store) SetDefaults(userID string, d RunDefaults) (User, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u := s.userLocked(userID)
+	if u == nil {
+		return User{}, ErrNotFound
+	}
+	d.Config = maps.Clone(d.Config)
+	if len(d.Config) == 0 {
+		d.Config = nil
+	}
+	u.Defaults = d
 	return *u, s.saveLocked()
 }
 
