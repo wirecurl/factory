@@ -111,8 +111,9 @@ func (f *Fleet) advisor(roles map[string]string) *event.Advisor {
 }
 
 // kit builds a run's managed files; nil leaves the host's as they are. A
-// run with a repository gets told how to work with it.
-func (f *Fleet) kit(profile string, r *host.Repo) map[string]string {
+// run gets its own instructions after its profile's, and with a repository
+// is told how to work with it.
+func (f *Fleet) kit(runID, profile string, r *host.Repo) map[string]string {
 	if f.Kit == nil {
 		return nil
 	}
@@ -120,13 +121,21 @@ func (f *Fleet) kit(profile string, r *host.Repo) map[string]string {
 	if k == nil {
 		k = map[string]string{}
 	}
-	if r != nil {
-		k = maps.Clone(k)
-		text := k["CLAUDE.md"]
-		if text != "" {
-			text += "\n\n"
+	var more []string
+	if f.Instructions != nil {
+		if t := strings.TrimSpace(f.Instructions(runID)); t != "" {
+			more = append(more, t)
 		}
-		k["CLAUDE.md"] = text + repoInstructions(r)
+	}
+	if r != nil {
+		more = append(more, repoInstructions(r))
+	}
+	if len(more) > 0 {
+		k = maps.Clone(k)
+		if t := k["CLAUDE.md"]; t != "" {
+			more = append([]string{t}, more...)
+		}
+		k["CLAUDE.md"] = strings.Join(more, "\n\n")
 	}
 	return k
 }
@@ -206,7 +215,7 @@ func (f *Fleet) Start(ctx context.Context, hostID string, req hostapi.TurnReques
 	if req.Repo != nil {
 		req.Repo.Branch = strings.ReplaceAll(req.Repo.Branch, "{run}", id)
 	}
-	req.Kit, req.MCP = f.kit(req.Profile, req.Repo), f.mcp(id)
+	req.Kit, req.MCP = f.kit(id, req.Profile, req.Repo), f.mcp(id)
 	req.Advisor, req.AdvisorSet = f.advisor(req.Roles), true
 	if _, _, err := f.Store.SaveUploads(id, req.Images); err != nil {
 		return host.Run{}, err
@@ -232,7 +241,7 @@ func (f *Fleet) Send(ctx context.Context, runID string, req hostapi.TurnRequest)
 	}
 	// Profile changes reach the run with its next sandbox, its MCP servers
 	// with its next session.
-	req.Kit, req.MCP = f.kit(run.Profile, run.Repo), f.mcp(runID)
+	req.Kit, req.MCP = f.kit(runID, run.Profile, run.Repo), f.mcp(runID)
 	req.Advisor, req.AdvisorSet = f.advisor(run.Roles), true
 	if _, _, err := f.Store.SaveUploads(runID, req.Images); err != nil {
 		return host.Run{}, err
@@ -313,7 +322,7 @@ func (f *Fleet) Ask(ctx context.Context, runID string, q event.Aside) (event.Asi
 	if req.Credential, req.Env, err = f.lend(run.Owner, "", run.Credential); err != nil {
 		return event.Aside{}, err
 	}
-	req.Kit, req.MCP = f.kit(run.Profile, run.Repo), f.mcp(runID)
+	req.Kit, req.MCP = f.kit(runID, run.Profile, run.Repo), f.mcp(runID)
 	return c.Ask(ctx, runID, req)
 }
 
@@ -383,7 +392,7 @@ func (f *Fleet) wake(ctx context.Context, runID string, services bool, prio prio
 	if req.Credential, req.Env, err = f.lend(run.Owner, "", run.Credential); err != nil {
 		return host.Run{}, err
 	}
-	req.Kit, req.MCP = f.kit(run.Profile, run.Repo), f.mcp(runID)
+	req.Kit, req.MCP = f.kit(runID, run.Profile, run.Repo), f.mcp(runID)
 	return c.Wake(ctx, runID, req)
 }
 

@@ -83,6 +83,9 @@ type Fleet struct {
 	// Kit, when set, builds the files a run's agent gets as managed
 	// settings from its profile (empty: the default worker profile).
 	Kit func(profile string) map[string]string
+	// Instructions, when set, returns what a run's agent is told besides
+	// its profile's instructions, such as its project's.
+	Instructions func(runID string) string
 	// MCP, when set, returns the MCP servers a run's caller chose for it,
 	// without their headers.
 	MCP func(runID string) []host.MCPServer
