@@ -104,6 +104,7 @@ type Server struct {
 	mux   *http.ServeMux
 	git   gitState
 	links linkState
+	keys  keyState
 }
 
 // ServerInfo is what the settings page shows about the server's setup that
@@ -358,8 +359,19 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "body must be JSON with a prompt or pictures")
 		return
 	}
+	caller := body.Owner
 	if u, ok := UserFrom(r.Context()); ok {
 		body.Owner = u.Name // a signed-in person triggers the run, whatever the body says
+		caller = u.ID
+	}
+	key := r.Header.Get("Idempotency-Key")
+	switch {
+	case key != "" && r.PathValue("id") != "":
+		fail(w, http.StatusBadRequest, "an Idempotency-Key is for starting a run")
+		return
+	case len(key) > maxIdempotencyKey:
+		fail(w, http.StatusBadRequest, fmt.Sprintf("the Idempotency-Key is longer than %d characters", maxIdempotencyKey))
+		return
 	}
 	req := hostapi.TurnRequest{Prompt: body.Prompt, Config: body.Config, Owner: body.Owner, Credential: body.Credential}
 	if r.PathValue("id") == "" {
@@ -512,14 +524,23 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Standing = body.Standing
+	var claim *keyClaim
+	if key != "" {
+		if claim = s.claimKey(w, caller, key, requestHash(body)); claim == nil {
+			return
+		}
+		defer claim.unlock()
+		req.NewID = claim.runID
+	}
 	// The run's token and MCP servers are kept before it starts: its first
 	// sandbox clones with the token, and its first session gets the
 	// servers.
-	if body.GitHub != nil || len(body.MCP) > 0 {
+	if req.NewID == "" && (body.GitHub != nil || len(body.MCP) > 0) {
 		req.NewID = host.NewRunID()
 	}
 	if body.GitHub != nil {
 		if _, err := s.Vault.SetRunToken(req.NewID, body.GitHub.Token, body.GitHub.ExpiresAt); err != nil {
+			claim.drop()
 			fail(w, http.StatusBadRequest, "github: "+err.Error())
 			return
 		}
@@ -527,6 +548,7 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 	if len(body.MCP) > 0 {
 		if err := s.Vault.SetRunMCP(req.NewID, body.MCP); err != nil {
 			_ = s.Vault.RemoveRunToken(req.NewID)
+			claim.drop()
 			fail(w, http.StatusInternalServerError, "mcp: "+err.Error())
 			return
 		}
@@ -1077,6 +1099,8 @@ func (s *Server) deleteRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.forgetRunSecrets(id)
+	// A key that started the run may start a new one now.
+	s.forgetKeys(id)
 	writeJSON(w, http.StatusOK, run)
 }
 

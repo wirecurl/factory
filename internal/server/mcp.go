@@ -70,6 +70,8 @@ var mcpTools = []mcpTool{
 			"repo":    str("GitHub repository to work in, as owner/name. The agent works on a branch of its own; open_pull_request makes a pull request from it."),
 			"base":    str("Branch to start from; the repository's default branch when left out."),
 			"app":     map[string]any{"type": "boolean", "description": "Set up and start the repository's app whenever the run's sandbox starts, as its factory.yml says, so the agent can use it, e.g. for screenshots. Left out: the app starts only when asked for."},
+			"idempotencyKey": str("A key of your own for this start, up to 200 characters, such as the ticket's id. " +
+				"start_run again with the same key and arguments returns the run it started instead of starting another."),
 		}, "prompt")},
 	{Name: "list_runs", Title: "List runs", Annotations: readOnly,
 		Description: "List recent runs with their state: running, waiting (for a person), idle (done for now), failed.",
@@ -213,6 +215,12 @@ func (rc *recorder) WriteHeader(c int)           { rc.code = c }
 // inner calls the server's own API as the person behind the MCP request,
 // so tools follow the same rules as the interface.
 func (s *Server) inner(r *http.Request, method, path string, body any) ([]byte, error) {
+	b, _, err := s.innerWith(r, method, path, body, nil)
+	return b, err
+}
+
+// innerWith is inner with headers for the request, and the answer's.
+func (s *Server) innerWith(r *http.Request, method, path string, body any, header http.Header) ([]byte, http.Header, error) {
 	var rd io.Reader
 	if body != nil {
 		b, _ := json.Marshal(body)
@@ -220,7 +228,10 @@ func (s *Server) inner(r *http.Request, method, path string, body any) ([]byte, 
 	}
 	req, err := http.NewRequestWithContext(r.Context(), method, path, rd)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	for k, v := range header {
+		req.Header[k] = v
 	}
 	req.Header.Set("Content-Type", "application/json")
 	rc := &recorder{h: http.Header{}, code: 200}
@@ -230,11 +241,11 @@ func (s *Server) inner(r *http.Request, method, path string, body any) ([]byte, 
 			Error string `json:"error"`
 		}
 		if json.Unmarshal(rc.body.Bytes(), &e) == nil && e.Error != "" {
-			return nil, fmt.Errorf("%s", e.Error)
+			return nil, rc.h, fmt.Errorf("%s", e.Error)
 		}
-		return nil, fmt.Errorf("the server answered %d", rc.code)
+		return nil, rc.h, fmt.Errorf("the server answered %d", rc.code)
 	}
-	return rc.body.Bytes(), nil
+	return rc.body.Bytes(), rc.h, nil
 }
 
 func pretty(v any) string {
@@ -265,6 +276,8 @@ func (s *Server) mcpTool(r *http.Request, name string, args json.RawMessage) (st
 		Issue   string            `json:"issue"`
 		App     bool              `json:"app"`
 		Session string            `json:"session"`
+		// IdempotencyKey makes start_run safe to repeat.
+		IdempotencyKey string `json:"idempotencyKey"`
 	}
 	if len(args) > 0 && json.Unmarshal(args, &a) != nil {
 		return "", fmt.Errorf("the arguments are not an object")
@@ -290,12 +303,19 @@ func (s *Server) mcpTool(r *http.Request, name string, args json.RawMessage) (st
 				body["roles"] = map[string]string{"advisor": ""}
 			}
 		}
-		b, err := s.inner(r, "POST", "/api/runs", body)
+		header := http.Header{}
+		if a.IdempotencyKey != "" {
+			header.Set("Idempotency-Key", a.IdempotencyKey)
+		}
+		b, h, err := s.innerWith(r, "POST", "/api/runs", body, header)
 		if err != nil {
 			return "", err
 		}
 		var created host.Run
 		_ = json.Unmarshal(b, &created)
+		if h.Get("Idempotent-Replay") == "true" {
+			return fmt.Sprintf("Run %s was started before with this idempotency key; call wait_for_run with this id.", created.ID), nil
+		}
 		if q := created.Queue; q != nil {
 			return fmt.Sprintf("Run %s waits for room on a host (position %d of %d): %s It starts by itself; call wait_for_run with this id.", created.ID, q.Position, q.Of, q.Reason), nil
 		}
