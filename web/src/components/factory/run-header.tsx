@@ -13,17 +13,19 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem,
+  DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { useAuth } from "@/hooks/use-auth"
-import { useNow, usePolled } from "@/hooks/use-run"
+import { useNow, usePolled, useProjects } from "@/hooks/use-run"
 import { api, type ConfigOption, type CredentialKind, type HostView, type Run, type RunUsage } from "@/lib/api"
 import { branchSummary, needsPush } from "@/lib/branch"
 import { groupLinks } from "@/lib/links"
+import { noProject } from "@/lib/run-groups"
 import { keepWords, statusLine } from "@/lib/run-status"
 import type { RunView } from "@/lib/run-view"
 import { isolationLabel, stateWord, viewState, type ViewState } from "@/lib/states"
@@ -217,6 +219,7 @@ export function RunHeader({ run, view, title, host, b, busy, owner, pending, cha
   const { data: profiles } = usePolled(api.profiles, 60000)
   const { data: use } = usePolled(() => api.runUsage(run.id), 15000, [run.id])
   const { user } = useAuth()
+  const { data: projects } = useProjects()
   const [confirm, setConfirm] = useState(false)
   const state = viewState(run)
   const expired = state === "expired"
@@ -241,9 +244,9 @@ export function RunHeader({ run, view, title, host, b, busy, owner, pending, cha
   const act = (p: Promise<unknown>, ok?: string) =>
     p.then(() => { if (ok) toast.success(ok); onChange() }, (e) => toast.error(e.message))
   const total = use && use.requests > 0 ? tokenTotal(use.tokens) : 0
-  // Only the run's owner and admins decide whether it stands; without
-  // sign-in there is no one but admins.
-  const mayStand = !user || user.role === "admin" || run.owner.toLowerCase() === user.name.toLowerCase()
+  // Only the run's owner and admins decide whether it stands, where it
+  // belongs and who sees it; without sign-in there is no one but admins.
+  const owns = !user || user.role === "admin" || run.owner.toLowerCase() === user.name.toLowerCase()
   const kept = expired ? undefined : run.standing ? "standing" : run.expiresAt ? `kept until ${new Date(run.expiresAt).toLocaleDateString([], { month: "short", day: "numeric" })}` : `kept ${keepWords(run.keep)} after sleep`
   const blocked = busy ? "The agent is working; wait for it, or stop it first." : undefined
   const lastTurn = view.items.findLast((i) => i.kind === "turn")
@@ -316,12 +319,35 @@ export function RunHeader({ run, view, title, host, b, busy, owner, pending, cha
             <DropdownMenuItem disabled={expired} onSelect={() => act(api.wake(run.id), "The sandbox is awake")}>Wake the sandbox</DropdownMenuItem>
           )}
           <DropdownMenuItem
-            disabled={expired || !mayStand}
-            title={mayStand ? undefined : "Only its owner and admins decide"}
+            disabled={expired || !owns}
+            title={owns ? undefined : "Only its owner and admins decide"}
             onSelect={() => act(api.update(run.id, { standing: !run.standing }), run.standing ? "The run no longer stands" : "The run stands")}
           >
             {run.standing ? "End standing" : "Make it standing"}
           </DropdownMenuItem>
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger disabled={!owns}>Project</DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className="w-56">
+              <DropdownMenuRadioGroup
+                value={run.project ?? noProject}
+                onValueChange={(v) => {
+                  const to = projects?.find((p) => p.id === v)
+                  act(api.update(run.id, { project: to ? to.id : "" }), to ? `Moved to ${to.name}` : "The run is in no project now")
+                }}
+              >
+                {(projects ?? []).map((p) => <DropdownMenuRadioItem key={p.id} value={p.id}>{p.name}</DropdownMenuRadioItem>)}
+                <DropdownMenuRadioItem value={noProject}>No project</DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+          <DropdownMenuCheckboxItem
+            checked={run.visibility === "project"}
+            disabled={!owns || !run.project}
+            title={!owns ? "Only its owner and admins decide" : !run.project ? "Put it in a project first" : undefined}
+            onCheckedChange={(on) => act(api.update(run.id, { visibility: on ? "project" : "private" }), on ? "Everyone in the project sees the run" : "The run is private again")}
+          >
+            Shared with the project
+          </DropdownMenuCheckboxItem>
           {git?.branchUrl && (
             <DropdownMenuItem asChild>
               <a href={git.branchUrl} target="_blank" rel="noreferrer">The branch on GitHub<ExternalLinkIcon className="ml-auto" /></a>
