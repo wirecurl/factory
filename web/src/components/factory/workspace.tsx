@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react"
-import { ChevronLeftIcon, CodeXmlIcon, EyeIcon, Maximize2Icon, Minimize2Icon, XIcon } from "lucide-react"
+import { ChevronLeftIcon, CodeXmlIcon, EyeIcon, FileSearchIcon, Maximize2Icon, Minimize2Icon, XIcon } from "lucide-react"
 
 import { api, type Run, type RunDiff } from "@/lib/api"
 import { splitPatch } from "@/lib/patch"
@@ -129,7 +129,7 @@ function ViewTab({ icon, label, count, active, onShow }: { icon: ReactNode; labe
 // Workspace is the result box beside the conversation: what changed, the
 // files, the preview, and files kept open in tabs. It is a borderless box
 // on the content ground; nothing parts its tabs from its content but space.
-export function Workspace({ run, record, onRunChange, view, code, target, tabs, width, sheet, onCollapse, focused, onFocus, onContent }: {
+export function Workspace({ run, record, onRunChange, view, code, target, tabs, width, sheet, onCollapse, focused, onFocus, onContent, onFind }: {
   run: string
   // the run's changes and work tree, loaded by the run's page
   code: RunCode
@@ -150,6 +150,8 @@ export function Workspace({ run, record, onRunChange, view, code, target, tabs, 
   // told whether there is anything to see: changes, a preview or an open
   // file, and how many files changed. Undefined until the changes loaded.
   onContent?: (has: boolean | undefined, changed?: number) => void
+  // opens the search for a file of the run
+  onFind: () => void
 }) {
   const { diff, error } = code
   const changed = diff?.files.length
@@ -181,6 +183,7 @@ export function Workspace({ run, record, onRunChange, view, code, target, tabs, 
           <FileTab key={p} path={p} active={file === p} onShow={() => tabs.show(`file:${p}`)} onClose={() => tabs.close(p)} />
         ))}
         <span className="flex-1" />
+        <IconButton label="Open a file" keys="⌘P" className="shrink-0" onClick={onFind}><FileSearchIcon /></IconButton>
         {onFocus && (
           <IconButton label={focused ? "Back beside the conversation" : "Use the whole width"} keys="⇧⌘\" className="shrink-0" onClick={onFocus}>
             {focused ? <Minimize2Icon /> : <Maximize2Icon />}

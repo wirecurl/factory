@@ -9,6 +9,7 @@ import { usePhone } from "@/hooks/use-media"
 import { useOwner, useOwns, usePolled, useRun, useRunView, useRuns } from "@/hooks/use-run"
 import { api, type AsideQuestion, type Catalog, type ConfigOption, type Issue, type Profile, type Run, type Skill } from "@/lib/api"
 import { withSkills } from "@/lib/commands"
+import { mod } from "@/lib/keys"
 import { type OtherRun, runMentions } from "@/lib/mentions"
 import { switchable } from "@/lib/profile-view"
 import { formatMessage, touchesOf, turnsOf, type Known, type Ref } from "@/lib/refs"
@@ -20,6 +21,7 @@ import { OpenPullDialog, useBranch } from "./branch"
 import { Chat } from "./chat"
 import { type CodeTarget, type Links, LinksProvider, NotePills, useNotes } from "./code-links"
 import { Composer, type PickerGroup } from "./composer"
+import { FileFinder } from "./file-finder"
 import { relPath, runTitle } from "./format"
 import { ResizeHandle } from "./resize-handle"
 import { openRequest, RequestDock } from "./requests"
@@ -133,6 +135,7 @@ function useIssues(repo: string | undefined, query: string | undefined): Issue[]
 }
 
 const noIssues: Issue[] = []
+const noPaths: string[] = []
 
 export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
   const { data: run, refresh } = useRun(id)
@@ -290,15 +293,30 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
     return () => window.removeEventListener("popstate", onPop)
   }, [phone, open])
 
-  // ⌘\ or Ctrl+\ shows and hides the result.
+  // ⌘\ shows and hides the result, ⇧⌘\ gives it the whole width; ⌘E shows
+  // the code or hides it, ⌘P finds a file. They take the key from the
+  // browser even while a dialog keeps them from acting.
+  const [finding, setFinding] = useState(false)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || (e.key !== "\\" && e.key !== "|")) return
+      if (!mod(e) || e.altKey) return
+      const key = e.key.toLowerCase()
+      const slash = key === "\\" || key === "|"
+      if (!slash && (e.shiftKey || (key !== "e" && key !== "p"))) return
       e.preventDefault()
-      if (e.shiftKey) {
+      if (document.querySelector("[role=dialog]")) return
+      if (slash && e.shiftKey) {
         if (!over) toggleFocus()
-      } else if (open) hide()
-      else show()
+      } else if (slash) {
+        if (open) hide()
+        else show()
+      } else if (key === "e") {
+        if (open && tabs.active === "code") hide()
+        else {
+          show()
+          tabs.show("code")
+        }
+      } else setFinding(true)
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
@@ -399,7 +417,7 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
               )}
             >
               <Workspace run={id} record={run} onRunChange={refresh} view={view} code={code} target={target} tabs={tabs} width={bodyWidth} sheet
-                onCollapse={phone ? () => window.history.back() : hide} onContent={onContent} />
+                onCollapse={phone ? () => window.history.back() : hide} onContent={onContent} onFind={() => setFinding(true)} />
             </div>,
           )
         ) : (
@@ -434,10 +452,12 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
             doubleHint="give the result the whole width"
           />}
           <Workspace run={id} record={run} onRunChange={refresh} view={view} code={code} target={target} tabs={tabs} width={focused ? bodyWidth - 12 : wsPx}
-            onCollapse={hide} focused={focused} onFocus={toggleFocus} onContent={onContent} />
+            onCollapse={hide} focused={focused} onFocus={toggleFocus} onContent={onContent} onFind={() => setFinding(true)} />
         </div>
         )}
       </div>
+      <FileFinder open={finding} onOpenChange={setFinding} files={code.files} changed={changedPaths?.map((f) => f.path) ?? noPaths}
+        onPick={(path) => openRef({ kind: "file", path })} />
       {run?.repo && <OpenPullDialog run={id} title={title} open={pull} onOpenChange={setPull} onDone={branch.reload} />}
     </div>
     </WorkspaceProvider>

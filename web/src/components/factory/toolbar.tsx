@@ -11,6 +11,7 @@ import { useHosts } from "@/hooks/use-hosts"
 import { useLayout } from "@/hooks/use-layout"
 import { usePolled, useProjects, useRuns } from "@/hooks/use-run"
 import { api, type Run } from "@/lib/api"
+import { mod } from "@/lib/keys"
 import { listedIn } from "@/lib/run-groups"
 import { newRun } from "@/lib/intents"
 import { crumbs, noProjectHref, type Crumb } from "@/lib/nav"
@@ -173,7 +174,7 @@ export function Toolbar({ onSlot }: { onSlot: (el: HTMLElement | null) => void }
         newRun(navigate, location)
         return
       }
-      if (!(e.metaKey || e.ctrlKey)) return
+      if (!mod(e) || e.altKey || e.shiftKey) return
       const key = e.key.toLowerCase()
       if (key === "k") {
         e.preventDefault()
@@ -181,6 +182,10 @@ export function Toolbar({ onSlot }: { onSlot: (el: HTMLElement | null) => void }
       } else if (key === "b") {
         e.preventDefault()
         set({ navOpen: !layout.navOpen })
+      } else if (key === "[" || key === "]") {
+        e.preventDefault()
+        if (key === "[") window.history.back()
+        else window.history.forward()
       }
     }
     window.addEventListener("keydown", onKey)
@@ -202,8 +207,8 @@ export function Toolbar({ onSlot }: { onSlot: (el: HTMLElement | null) => void }
     <header className="@container flex h-13 shrink-0 items-center gap-1 pr-4 pl-3">
       <IconButton label={layout.navOpen ? "Hide navigation" : "Show navigation"} keys="⌘B" onClick={() => set({ navOpen: !layout.navOpen })}><PanelLeftIcon /></IconButton>
       {/* A narrow toolbar keeps its room for the page's name and actions. */}
-      <IconButton label="Back" className="@max-3xl:hidden" onClick={() => window.history.back()}><ChevronLeftIcon /></IconButton>
-      <IconButton label="Forward" className="@max-3xl:hidden" onClick={() => window.history.forward()}><ChevronRightIcon /></IconButton>
+      <IconButton label="Back" keys="⌘[" className="@max-3xl:hidden" onClick={() => window.history.back()}><ChevronLeftIcon /></IconButton>
+      <IconButton label="Forward" keys="⌘]" className="@max-3xl:hidden" onClick={() => window.history.forward()}><ChevronRightIcon /></IconButton>
       <span aria-hidden className="mx-2 h-4 w-px shrink-0 bg-border" />
       <Breadcrumb path={path} runs={all} />
       <div ref={onSlot} className="ml-2 flex shrink-0 items-center empty:hidden" />
