@@ -10,6 +10,7 @@ import { RunPage } from "@/components/factory/run-page"
 import { RunsPage } from "@/components/factory/runs-page"
 import { CredentialsPage } from "@/components/factory/credentials-page"
 import { NetworkPage } from "@/components/factory/network-page"
+import { OperationPage } from "@/components/factory/operation-page"
 import { LibraryPage } from "@/components/factory/library-page"
 import { ProfilePage, ProfilesPage } from "@/components/factory/profiles-page"
 import { DomainsPage } from "@/components/factory/domains-page"
@@ -57,7 +58,7 @@ function Favicon() {
 
 // The pages of Settings. A phone lists them on /settings; a wider screen
 // has them in the navigation beside and opens the first.
-function SettingsRoutes({ phone }: { phone: boolean }) {
+function SettingsRoutes({ catalog, phone }: { catalog?: Catalog; phone: boolean }) {
   return (
     <Switch>
       <Route path="/settings">{phone ? <SettingsIndex /> : <Redirect to={settingsHome} replace />}</Route>
@@ -67,6 +68,7 @@ function SettingsRoutes({ phone }: { phone: boolean }) {
       <Route path="/settings/sandboxes"><SandboxesPage /></Route>
       <Route path="/settings/cleanup"><Redirect to="/settings/sandboxes" replace /></Route>
       <Route path="/settings/lifetimes"><Redirect to="/settings/sandboxes" replace /></Route>
+      <Route path="/settings/operation"><OperationPage catalog={catalog} /></Route>
       <Route path="/settings/server"><ServerPage /></Route>
       <Route path="/settings/domains"><DomainsPage /></Route>
       <Route path="/settings/account"><AccountPage /></Route>
@@ -100,8 +102,8 @@ function Pages({ catalog, phone }: { catalog?: Catalog; phone: boolean }) {
       <Route path="/invite"><Redirect to="/" /></Route>
       <Route path="/hosts"><Redirect to="/settings/hosts" /></Route>
       <Route path="/new"><Redirect to="/" /></Route>
-      <Route path="/settings"><SettingsRoutes phone={phone} /></Route>
-      <Route path="/settings/*"><SettingsRoutes phone={phone} /></Route>
+      <Route path="/settings"><SettingsRoutes catalog={catalog} phone={phone} /></Route>
+      <Route path="/settings/*"><SettingsRoutes catalog={catalog} phone={phone} /></Route>
       <Route><Home catalog={catalog} /></Route>
     </Switch>
   )

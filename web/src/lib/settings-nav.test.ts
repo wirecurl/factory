@@ -11,6 +11,8 @@ test("members do not see what only admins may open", () => {
   const titles = (admin: boolean) => settingsNav(admin).flatMap((g) => g.links.map((l) => l.title))
   assert.ok(titles(true).includes("People and access"))
   assert.ok(!titles(false).includes("People and access"))
+  assert.ok(titles(true).includes("Operation"))
+  assert.ok(!titles(false).includes("Operation"))
   assert.ok(titles(false).includes("Your account"))
 })
 

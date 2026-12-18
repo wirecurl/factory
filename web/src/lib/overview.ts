@@ -28,7 +28,7 @@ function title(run: Pick<Run, "title" | "id">): string {
 // "5 runs are active on 3 machines. 2 are waiting for you." A server with
 // nothing going on says what rests instead.
 export function statusSentence(runs: Pick<Run, "state" | "container" | "host">[]): string {
-  if (runs.length === 0) return "Nothing has run here yet. Describe a task below and an agent starts on it."
+  if (runs.length === 0) return "Nothing has run here yet."
   const active = runs.filter((r) => bucket(r) === "working")
   const waiting = runs.filter((r) => bucket(r) === "needs-you").length
   const parts: string[] = []

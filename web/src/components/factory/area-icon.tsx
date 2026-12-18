@@ -1,6 +1,6 @@
 import type { ComponentType } from "react"
 import {
-  BookOpenIcon, BotIcon, BoxIcon, FoldersIcon, GitBranchIcon, GlobeIcon, HardDriveIcon, KeyRoundIcon, LayoutGridIcon, PaletteIcon,
+  BookOpenIcon, BotIcon, BoxIcon, FoldersIcon, GaugeIcon, GitBranchIcon, GlobeIcon, HardDriveIcon, KeyRoundIcon, LayoutGridIcon, PaletteIcon,
   PlugIcon, ServerCogIcon, ServerIcon, ShieldIcon, SlidersHorizontalIcon, SquareTerminalIcon, UserRoundIcon, UsersIcon,
 } from "lucide-react"
 
@@ -32,6 +32,7 @@ export const settingsIcons: Record<string, Icon> = {
   "/settings/sandboxes": HardDriveIcon,
   "/settings/image": BoxIcon,
   "/settings/network": GlobeIcon,
+  "/settings/operation": GaugeIcon,
   "/settings/people": UsersIcon,
   "/settings/domains": ShieldIcon,
   "/settings/server": ServerCogIcon,

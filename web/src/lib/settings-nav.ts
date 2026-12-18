@@ -52,6 +52,7 @@ const groups: SettingsGroup[] = [
   {
     label: "Server",
     links: [
+      { href: "/settings/operation", title: "Operation", words: "overview dashboard activity week usage", admin: true },
       { href: "/settings/people", title: "People and access", words: "members invitations", admin: true },
       { href: "/settings/domains", title: "Domains and HTTPS", words: "certificates previews" },
       { href: "/settings/server", title: "Server and updates", words: "version address channel" },
