@@ -4,13 +4,15 @@ The web interface uses only this API. It is served by `factory serve` on `--addr
 
 Every answer under `/api/`, refused ones included, carries `X-Factory-Build`: a short hash of the web interface the server embeds. It changes exactly when the interface does, so a page can tell that it runs an older one.
 
+A run that is not yours answers 404, as if it did not exist, on every request about it; admins may reach every run.
+
 Requests and answers are JSON. Errors are `{"error": "message"}` with a status: 400 for a bad request, 404 for something that does not exist, 409 when the action does not fit the current state, 503 when the run's host is not connected or has no room. When there is no room, the error also has `"code": "host_full"` and `"retryAfter"` in seconds, also as the `Retry-After` header; see [Room on the machines](#room-on-the-machines). When a run's own GitHub token has expired or GitHub refuses it, the error has `"code": "github_token_expired"` or `"github_token_refused"`; see [GitHub tokens per run](#github-tokens-per-run).
 
 ## Runs
 
 | Request | What it does |
 |---|---|
-| `GET /api/runs` | All runs, newest first. |
+| `GET /api/runs` | Your runs. Admins get every run on the server with `?scope=all`; anyone else gets 403 for it. |
 | `GET /api/runs/{id}` | One run. |
 | `POST /api/runs` | Starts a run. Answers once the turn has begun, or with the run in the queue (`queue`) when no machine has room. |
 | `POST /api/runs/{id}/turns` | Sends a message. While the agent works, it joins the turn in progress. When the run sleeps and its machine has no room to wake it, the message waits in the queue (`queue`); another message joins it. With `"session": "new"` the agent takes it in a new session; see [A new session](#a-new-session). |
@@ -398,7 +400,7 @@ Reading is the same as for the file tree: in the awake sandbox, or, while the ru
 
 | Request | What it does |
 |---|---|
-| `GET /api/egress?run=&limit=` | The policy, the default list, the latest traffic (newest first) and totals. Open to everyone signed in. |
+| `GET /api/egress?run=&limit=` | The policy, the default list, the latest traffic (newest first) and totals. Open to everyone signed in; members get only the traffic of their own runs among the latest entries, and the totals of the whole server. |
 | `PUT /api/egress/policy` | `{"open": false, "allow": ["github.com", "*.npmjs.org"]}`. Addresses that are not public are refused. Admins. |
 
 ## Profiles and library

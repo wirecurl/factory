@@ -28,8 +28,10 @@ Admins invite people in **Settings → People and access**: a name, a role, and 
 
 | Role | May |
 |---|---|
-| Member | Start and continue runs, answer requests, decide what their own runs may reach off the allowlist, see everything, make their own API keys |
-| Admin | Also change settings, credentials, network rules, hosts, profiles, skills, domains, and who may use Factory |
+| Member | Start and continue their own runs, answer their requests, decide what their runs may reach off the allowlist, see the settings, make their own API keys |
+| Admin | Also see and act on every run (the run list's **All runs**), change settings, credentials, network rules, hosts, profiles, skills, domains, and who may use Factory |
+
+Members see only their own runs, in the interface, the API and MCP alike; another person's run answers as if it did not exist.
 
 Runs and answers carry the signed-in person's name. There must always be one admin; admins cannot remove themselves.
 
