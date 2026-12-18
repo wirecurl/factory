@@ -7,6 +7,10 @@ import { buildHeader, noteBuild } from "./build"
 // run on the server.
 export type RunScope = "mine" | "all"
 
+// Visibility is who sees a run besides its owner and the admins: nobody,
+// or everyone in its project.
+export type Visibility = "private" | "project"
+
 export type RunState = "queued" | "running" | "waiting" | "idle" | "failed" | "interrupted" | "expired"
 
 export interface Run {
@@ -49,6 +53,43 @@ export interface Run {
   updated: string
   expiresAt?: string
   expiredWhy?: string
+  // project is the project the run belongs to; absent for none.
+  project?: string
+  visibility?: Visibility
+}
+
+// Project is a workspace: at most one repository, defaults and
+// instructions for its new runs, and the people in it, the owner first.
+export interface Project {
+  id: string
+  name: string
+  owner: string
+  members: string[]
+  repo?: { name: string; base?: string }
+  defaults: { profile?: string; host?: string }
+  instructions?: string
+  runVisibility: Visibility
+  created: string
+  updated: string
+  people: ProjectPerson[]
+}
+
+export interface ProjectPerson {
+  id: string
+  name: string
+  owner?: boolean
+}
+
+// ProjectChange is what a person sets on a project; what is left out
+// stays. repo "" removes the repository.
+export interface ProjectChange {
+  name?: string
+  repo?: string
+  base?: string
+  instructions?: string
+  runVisibility?: Visibility
+  defaults?: Project["defaults"]
+  members?: string[]
 }
 
 export interface MCPServer {
@@ -1055,6 +1096,12 @@ export const api = {
   agent: () => call<Catalog>("GET", "/api/agent"),
   runs: (scope: RunScope) => call<Run[]>("GET", scope === "all" ? "/api/runs?scope=all" : "/api/runs"),
   run: (id: string) => call<Run>("GET", run(id)),
+  projects: (scope: RunScope) => call<Project[]>("GET", scope === "all" ? "/api/projects?scope=all" : "/api/projects"),
+  createProject: (change: ProjectChange & { name: string }) => call<Project>("POST", "/api/projects", change),
+  updateProject: (id: string, change: ProjectChange) => call<Project>("PATCH", `/api/projects/${encodeURIComponent(id)}`, change),
+  removeProject: (id: string) => call<void>("DELETE", `/api/projects/${encodeURIComponent(id)}`),
+  // people are everyone who may use the server, to add to a project
+  people: () => call<{ id: string; name: string }[]>("GET", "/api/people"),
   start: (body: {
     prompt: string
     images?: ImageUpload[]
@@ -1066,6 +1113,8 @@ export const api = {
     roles?: Record<string, string>
     repo?: string
     base?: string
+    project?: string
+    visibility?: Visibility
   }) =>
     call<Run>("POST", "/api/runs", body),
   send: (id: string, prompt: string, owner: string, images?: ImageUpload[]) =>
@@ -1089,6 +1138,9 @@ export const api = {
       startApp?: boolean
       credential?: string
       standing?: boolean
+      // project "" takes the run out of every project
+      project?: string
+      visibility?: Visibility
     },
   ) => call<Run>("PATCH", run(id), body),
   // decideApp answers what to do when the repository has no factory.yml:

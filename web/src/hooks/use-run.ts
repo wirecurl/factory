@@ -1,7 +1,7 @@
 import { signedInName } from "@/hooks/use-auth"
 import { createContext, createElement, useContext, useEffect, useRef, useState, type ReactNode } from "react"
 
-import { api, eventsURL, type FactoryEvent, type Run, type RunScope } from "@/lib/api"
+import { api, eventsURL, type FactoryEvent, type Project, type Run, type RunScope } from "@/lib/api"
 import { apply, emptyView, type RunView } from "@/lib/run-view"
 
 // useRunView follows a run's event stream and folds it into a view. The
@@ -63,25 +63,50 @@ export function usePolled<T>(load: () => Promise<T>, intervalMs: number, deps: u
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, tick])
-  return { data, error, refresh: () => setTick((n) => n + 1) }
+  // set shows what a change answered at once, ahead of the next load.
+  return { data, error, refresh: () => setTick((n) => n + 1), set: setData }
 }
 
-interface RunsState {
-  data?: Run[]
+interface Listed<T> {
+  data?: T[]
   error?: string
   refresh: () => void
+  set: (data: T[]) => void
 }
 
-const RunsContext = createContext<RunsState>({ refresh: () => {} })
+const RunsContext = createContext<Listed<Run>>({ refresh: () => {}, set: () => {} })
+const ProjectsContext = createContext<Listed<Project>>({ refresh: () => {}, set: () => {} })
 
-// RunsProvider polls the list of runs once for the whole interface: one's
-// own, or with scope "all" every run, which the server allows admins only.
+// RunsProvider polls the runs and the projects once for the whole
+// interface: one's own, or with scope "all" every one, which the server
+// allows admins only. Projects change seldom; a change made here refreshes
+// them at once.
 export function RunsProvider({ scope, children }: { scope: RunScope; children: ReactNode }) {
-  return createElement(RunsContext.Provider, { value: usePolled<Run[]>(() => api.runs(scope), 3000, [scope]) }, children)
+  const runs = usePolled<Run[]>(() => api.runs(scope), 3000, [scope])
+  const projects = usePolled<Project[]>(() => api.projects(scope), 20000, [scope])
+  return createElement(RunsContext.Provider, { value: runs }, createElement(ProjectsContext.Provider, { value: projects }, children))
 }
 
-export function useRuns(): RunsState {
+export function useRuns(): Listed<Run> {
   return useContext(RunsContext)
+}
+
+export function useProjects(): Listed<Project> & { put: (p: Project) => void; drop: (id: string) => void } {
+  const projects = useContext(ProjectsContext)
+  const list = projects.data ?? []
+  return {
+    ...projects,
+    // put and drop show a project as a change answered, and load the list
+    // again behind it.
+    put: (p) => {
+      projects.set(list.some((x) => x.id === p.id) ? list.map((x) => (x.id === p.id ? p : x)) : [...list, p])
+      projects.refresh()
+    },
+    drop: (id) => {
+      projects.set(list.filter((x) => x.id !== id))
+      projects.refresh()
+    },
+  }
 }
 
 // useNow re-renders at an interval, for anything that ticks.
