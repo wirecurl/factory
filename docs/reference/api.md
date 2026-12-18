@@ -4,7 +4,7 @@ The web interface uses only this API. It is served by `factory serve` on `--addr
 
 Every answer under `/api/`, refused ones included, carries `X-Factory-Build`: a short hash of the web interface the server embeds. It changes exactly when the interface does, so a page can tell that it runs an older one.
 
-A run that is not yours answers 404, as if it did not exist, on every request about it; admins may reach every run.
+A run you may not see answers 404, as if it did not exist, on every request about it. You see your own runs and those shared with a project you are in; admins see every run. Who sees a run may read it, send it messages and answer its requests; only its owner and admins delete it, move it, share it, and decide what it may reach. See [Projects](#projects).
 
 Requests and answers are JSON. Errors are `{"error": "message"}` with a status: 400 for a bad request, 404 for something that does not exist, 409 when the action does not fit the current state, 503 when the run's host is not connected or has no room. When there is no room, the error also has `"code": "host_full"` and `"retryAfter"` in seconds, also as the `Retry-After` header; see [Room on the machines](#room-on-the-machines). When a run's own GitHub token has expired or GitHub refuses it, the error has `"code": "github_token_expired"` or `"github_token_refused"`; see [GitHub tokens per run](#github-tokens-per-run).
 
@@ -12,8 +12,8 @@ Requests and answers are JSON. Errors are `{"error": "message"}` with a status: 
 
 | Request | What it does |
 |---|---|
-| `GET /api/runs` | Your runs, newest first. Admins get every run on the server with `?scope=all`; anyone else gets 403 for it. |
-| `GET /api/runs/{id}` | One run. |
+| `GET /api/runs` | Your runs and those shared with you, newest first. Admins get every run on the server with `?scope=all`; anyone else gets 403 for it. |
+| `GET /api/runs/{id}` | One run. `project` is the project it belongs to, absent for none; `visibility` is `private` or `project`. |
 | `POST /api/runs` | Starts a run. Answers once the turn has begun, or with the run in the queue (`queue`) when no machine has room. |
 | `POST /api/runs/{id}/turns` | Sends a message. While the agent works, it joins the turn in progress. When the run sleeps and its machine has no room to wake it, the message waits in the queue (`queue`); another message joins it. With `"session": "new"` the agent takes it in a new session; see [A new session](#a-new-session). |
 | `POST /api/runs/{id}/cancel` | Stops what the agent is doing; the sandbox stays awake. For a run that waits in the queue, takes its start or message out; a new run that never started is gone with it. |
@@ -23,12 +23,12 @@ Requests and answers are JSON. Errors are `{"error": "message"}` with a status: 
 | `PUT /api/runs/{id}/config` | Sets agent options, such as `{"model": "opus"}`. Kept with the run. |
 | `POST /api/runs/{id}/asides` | Asks about lines of the code on the side, in a session that only reads, while the agent goes on: `{"path", "from", "to", "side", "lang", "snippet", "text"}`, or `{"thread", "text"}` to ask more in a thread. Wakes a sleeping sandbox. Answers `{"id", "thread", …}`; the answer comes as `aside.answered`. |
 | `POST /api/runs/{id}/handover` | The agent goes on in a fresh session. An awake, idle agent first writes a handover; for a sleeping run Factory's own briefing does. The briefing goes ahead of the next message. 409 while the agent or the advisor is working. |
-| `PATCH /api/runs/{id}` | Changes the run's idle timeout, retention, roles, services, wake on visit or credential, or whether it stands. |
+| `PATCH /api/runs/{id}` | Changes the run's idle timeout, retention, roles, services, wake on visit or credential, whether it stands, its project or who sees it. |
 | `POST /api/runs/{id}/sandbox` | Wakes the run: starts a sandbox without a task. With `{"services": true}` it also starts the servers the run remembers. |
 | `POST /api/previews/{key}/{port}/wake` | Wakes the run a preview address belongs to and starts its services. Answers `{"run", "url"}`, the preview address to return to. |
 | `POST /api/runs/{id}/app/stop` | Stops the run's app: its servers end, also those the agent started, and its Compose services stop, keeping their data. The sandbox and the agent go on. Answers 202 at once; `app.stopped` follows. Starting the app again (`POST /api/runs/{id}/sandbox` with `services`) brings the Compose services back first. |
 | `DELETE /api/runs/{id}/sandbox` | Puts the run to sleep now. |
-| `DELETE /api/runs/{id}` | Removes the run's work state now; record and event log stay. |
+| `DELETE /api/runs/{id}` | Removes the run's work state now; record and event log stay. Only the run's owner and admins. |
 | `GET /api/runs/{id}/events` | The event log as server-sent events, then live. Resume with `?after=<seq>` or `Last-Event-ID`. When the events after that position are gone, the stream starts at the oldest kept, and that first event has `"truncated": true`; see [Standing runs](#standing-runs). |
 | `GET /api/runs/{id}/files` | The tree of `/work`. Also while the run sleeps. |
 | `GET /api/runs/{id}/files/{path}` | One file, as JSON: its text up to 512 KB, no content for a binary file. With `?raw=1` the file as it is; see [A file as it is](#a-file-as-it-is). |
@@ -40,7 +40,7 @@ Requests and answers are JSON. Errors are `{"error": "message"}` with a status: 
 | `POST /api/runs/{id}/git/push` | Pushes the run's branch to GitHub. |
 | `GET /api/runs/{id}/saved/{name}` | What was kept of a removed run's work: `work.bundle` or `uncommitted.patch`. |
 | `POST /api/runs/{id}/pull-request` | Pushes, then opens a pull request from the branch, or takes up the open one. Optional `title`, `body`, `draft`. |
-| `PUT /api/runs/{id}/github-token` | Gives the run a new GitHub token of its own, `{"token", "expiresAt"}`, to renew a short-lived one. See [GitHub tokens per run](#github-tokens-per-run). |
+| `PUT /api/runs/{id}/github-token` | Gives the run a new GitHub token of its own, `{"token", "expiresAt"}`, to renew a short-lived one. Only the run's owner and admins. See [GitHub tokens per run](#github-tokens-per-run). |
 | `GET /api/runs/{id}/links` | What the run is linked with: `{"source", "links"}`. Each link has a `ref` (`{"kind": "run", "run"}` or `{"kind": "issue", "repo", "number"}`, an issue or a pull request), and `how`: `source` (the run came from it), `pull` (the run's pull request), `mentions` (a message of a person in the run names it), `mentioned` (a message in that run names this one), `shares` (another run linked with the same issue, named in `via`). Runs come with `run` (title, state, owner, repository, branch, pull request), issues with `issue` (title, state, address) as far as GitHub answers within a moment. |
 | `GET /api/links?ref=…` | The runs linked with one thing, for other systems: `ref` is `run:<id>` or `issue:owner/name#12`. Each run with `how`: `mentions`, `source` or `pull`. |
 
@@ -51,6 +51,8 @@ POST /api/runs
 {
   "prompt": "Add a dark mode toggle to the settings page",
   "owner": "alex",
+  "project": "p_…",
+  "visibility": "project",
   "profile": "p-…",
   "credential": "c-…",
   "roles": { "advisor": "p-…" },
@@ -71,6 +73,7 @@ POST /api/runs
 
 Only `prompt` (or `images`) and `owner` are needed.
 
+- `project`: a project you are in (admins: any) to start the run in. Its repository and base, default profile and machine apply unless the request names its own; a default removed since gives way to the server's. The run's agent gets the project's instructions. `visibility`: `private` or `project`, default the project's `runVisibility`; without a project only `private`.
 - `profile`: the profile to start from; default the default worker. `config` goes on top of its options.
 - `credential`: another credential than the profile's. Without either, or when the profile's is not the owner's to use, the run gets the default if the owner may use it, else the owner's own subscription, else a shared API key. Someone else's subscription, or one given to nobody, is refused with 403, also as the default when there is no other. A message to a run whose credential its owner may no longer use is refused with 403 as well.
 - `roles`: per role a profile id, or `""` for none. Roles not named follow their default setting.
@@ -306,6 +309,8 @@ PATCH /api/runs/{id}
 
 All fields are optional. `idleTimeout: "default"` goes back to the host setting. In `roles`, a profile id turns a role on, `""` turns it off, and roles not named stay. `services` replaces how the run's servers start again after sleep: one per port, the command run with `sh -c`, `dir` absolute or left out for the work directory; services the runner detects later never replace these. `wakeOnVisit: false` keeps a visit to the preview from starting the app; `true` or `"default"` lets it, which is the default. `startApp` starts the app with every sandbox of the run. `credential` switches the credential the agent uses, by id: of the same kind with the next request, of another kind with a new sandbox once the agent is idle. A subscription of someone other than the run's owner, or one given to nobody, is refused with 403. `standing` is for the run's owner and admins; see [Standing runs](#standing-runs).
 
+`project` moves the run into a project you are in, or out of every project with `""`; `visibility` (`private` or `project`) says who sees it. Moved without `visibility`, the run takes the new project's `runVisibility`; a run without a project is private. Both are for the run's owner and admins, and need not reach the run's machine.
+
 ### A file as it is
 
 ```sh
@@ -338,6 +343,37 @@ The body is the file's bytes, up to 10 MB (10485760 bytes, that size included). 
 | 503 | | The run's host is not connected. |
 
 Reading is the same as for the file tree: in the awake sandbox, or, while the run sleeps, has failed or was interrupted, in a short-lived container that mounts the work state read-only, without network. It neither wakes the run nor keeps it awake.
+
+## Projects
+
+A project is a workspace: a name, at most one repository, defaults for new runs, instructions every run of it gets, and the people in it. It needs only a name; the repository can come, change or go later. Projects are private: you see those you own or were added to. Their runs are private too unless the project's `runVisibility` or the run itself says `project`.
+
+| Request | What it does |
+|---|---|
+| `GET /api/projects` | The projects you are in. Admins get every project with `?scope=all`; anyone else gets 403 for it. |
+| `POST /api/projects` | Creates a project; you own it. Answers 201 with it. |
+| `GET /api/projects/{id}` | One project. |
+| `PATCH /api/projects/{id}` | Changes it. Only its owner and admins; members get 403. |
+| `DELETE /api/projects/{id}` | Removes it. Its runs stay, without a project and private. Only its owner and admins. |
+
+```json
+PATCH /api/projects/{id}
+{
+  "name": "Shop",
+  "repo": "acme/shop",
+  "base": "main",
+  "defaults": { "profile": "p-…", "host": "h-…" },
+  "instructions": "Use pnpm. Ask before changing the database schema.",
+  "runVisibility": "project",
+  "members": ["u-…"]
+}
+```
+
+All fields are optional; left out, a field stays. `repo` is `owner/name` or its address, `""` removes it; another repository starts from its own default branch unless `base` names one. `defaults` names a worker profile and a machine by id, each may be left empty. `instructions` (up to 20,000 characters) go into the agent's instructions after its profile's. `members` replaces the people besides the owner, by user id, up to 100. A project you may not see answers 404.
+
+A project answers with `id`, `owner`, `members`, `created`, `updated` and `people`: everyone in it with `id`, `name` and `owner` for the owner, who comes first.
+
+When a server first runs with projects, each repository its runs worked in becomes a project, owned by whoever started its newest run, with everyone who started one of its runs as a member. The runs stay private.
 
 ## Agent and settings
 

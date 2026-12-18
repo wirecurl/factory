@@ -13,7 +13,7 @@ claude mcp add --transport http factory https://factory.example.com/mcp \
 
 | Tool | Does |
 |---|---|
-| `start_run` | Starts an agent on a task. Optional: `profile`, `advisor` (true or false), `source` (name, ref, url of the ticket it comes from), `repo` (a GitHub repository, `owner/name`), `base` (the branch to start from), `idempotencyKey` (see [Starting runs from a ticket](#starting-runs-from-a-ticket)) and `app` (set up and start the repository's app with every sandbox, as its [`factory.yml`](workspace.md#the-app-factoryyml) says, for runs that need it, e.g. for screenshots). Returns the run id at once. |
+| `start_run` | Starts an agent on a task. Optional: `profile`, `advisor` (true or false), `source` (name, ref, url of the ticket it comes from), `repo` (a GitHub repository, `owner/name`), `base` (the branch to start from), `project` (a project to start in; its repository and defaults apply), `idempotencyKey` (see [Starting runs from a ticket](#starting-runs-from-a-ticket)) and `app` (set up and start the repository's app with every sandbox, as its [`factory.yml`](workspace.md#the-app-factoryyml) says, for runs that need it, e.g. for screenshots). Returns the run id at once. |
 | `wait_for_run` | Waits until the run is done, waits for an answer, or failed, at most `timeout` seconds (up to 300). |
 | `get_run` | State, the agent's last message, open requests, the advisor's last notes, the failure if any. |
 | `answer_request` | Answers a permission (`option`) or a question (`answers`, or `decline`). |
@@ -21,7 +21,8 @@ claude mcp add --transport http factory https://factory.example.com/mcp \
 | `get_changes` | The changed files and a unified diff. |
 | `open_pull_request` | Pushes the run's branch and opens a pull request from it, or returns the open one. Optional: `title`, `body`, `draft`. |
 | `get_links` | For a `run`: the issue or ticket it came from, its pull request, the runs and issues its conversation names, the runs that name it, and other runs of the same issues. For an `issue` (`owner/name#12` or its address): the runs that came from it, opened it or name it. |
-| `list_runs` | Your runs. With `all`, every run on the server, for admins. |
+| `list_runs` | Your runs and those shared with you. With `all`, every run on the server, for admins. |
+| `list_projects` | The projects you are in, with their repository and whether their runs are shared by default. |
 | `list_profiles`, `cancel_run` | As named. |
 
 A key acts as the person who made it: runs started through it carry their name.
