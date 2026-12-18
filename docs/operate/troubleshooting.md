@@ -3,7 +3,7 @@
 ## A run does not start
 
 - **"No credential is connected"**: connect one in Settings → Credentials.
-- **"no host is connected"**: check Settings → Hosts. The server's own host should be connected a second after the server starts.
+- **"no host is connected"**: check Settings → Machines. The server's own host should be connected a second after the server starts.
 - **"sandboxes on this host have no way out yet"**: the host could not set up the sandbox network or gateway. The host page shows the reason; usually Docker is not running or `iptables` is missing.
 - **The sandbox image is missing**: build it on the server in Settings → Sandbox image; hosts load it from there. A host whose load failed shows why on that page; "Check now" tries again.
 
@@ -26,7 +26,7 @@ Settings → Credentials shows the provider's message. Common causes: the subscr
 On the host: `journalctl -u factory-host -f`.
 
 - "refused by the server: this host was removed": it was revoked. Join it again with a new command after removing `/var/lib/factory/link`.
-- Connection errors: check that the host can reach the server's port 7443 and that the join address in Settings → Server is right.
+- Connection errors: check that the host can reach the server's port 7443 and that the join address in Settings → Server and updates is right.
 
 ## Where the logs are
 

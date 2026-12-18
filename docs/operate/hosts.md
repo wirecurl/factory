@@ -1,11 +1,11 @@
 # Hosts
 
-A host is a machine that runs sandboxes for the server. **Settings → Hosts** lists them with their state, sandboxes and load.
+A host is a machine that runs sandboxes for the server. **Settings → Machines** lists them with their state, sandboxes and load.
 
 ## Adding a host
 
 1. Prepare the machine: Linux, Docker, optionally gVisor. The [sandbox image](./install.md#sandbox-image) comes from the server by itself.
-2. In **Settings → Hosts**, choose **Add host** and give it a name.
+2. In **Settings → Machines**, choose **Add a machine** and give it a name.
 3. Run the command shown on the new machine. It looks like this:
 
 ```sh
@@ -26,7 +26,7 @@ A host keeps itself on the server's version: when the server is updated, the hos
 
 The dialog shows when the new host has joined and connected. The token is valid for one hour and only once; open commands are listed under the hosts and can be revoked.
 
-The address in the command is the server's **join address** (Settings → Server). It defaults to the server's public IPv4 and port 7443; change it if hosts reach the server under another name.
+The address in the command is the server's **join address** (Settings → Server and updates). It defaults to the server's public IPv4 and port 7443; change it if hosts reach the server under another name.
 
 ## What a host page shows
 
