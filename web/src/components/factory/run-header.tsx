@@ -1,9 +1,10 @@
-import { useState, type ReactNode } from "react"
+import { useContext, useState, type ReactNode } from "react"
+import { createPortal } from "react-dom"
 import { toast } from "sonner"
 import { Link } from "wouter"
 import {
-  BotIcon, ChartNoAxesColumnIcon, ClockIcon, EllipsisIcon, ExternalLinkIcon, GitBranchIcon, GitCommitHorizontalIcon,
-  GitPullRequestIcon, Link2Icon, MoonIcon, PlugIcon, PanelRightCloseIcon, PanelRightOpenIcon, ServerIcon, SquareIcon, TicketIcon,
+  BotIcon, EllipsisIcon, ExternalLinkIcon, GitBranchIcon, GitCommitHorizontalIcon,
+  GitPullRequestIcon, Link2Icon, MoonIcon, PanelRightCloseIcon, PanelRightOpenIcon, ServerIcon, SquareIcon, TicketIcon,
 } from "lucide-react"
 
 import {
@@ -33,6 +34,7 @@ import { Branch, type BranchState } from "./branch"
 import { inMinutes, parseDuration, spendLine, tokens, tokenTotal, usd } from "./format"
 import type { RequestItem } from "./requests"
 import { LinkList, useRunLinks } from "./run-links"
+import { PageActions } from "./page-actions"
 
 const idleChoices: [string, string][] = [
   ["default", "As set for all machines"],
@@ -77,7 +79,7 @@ function spendLines(use: RunUsage, kind?: CredentialKind): string[] {
 export function StateLabel({ state, detail, className }: { state: ViewState; detail?: string; className?: string }) {
   const [open, setOpen] = useState(false)
   const pill = cn(
-    "inline-flex h-6 shrink-0 items-center rounded-full px-2.5 font-medium text-[12px]",
+    "inline-flex h-7 shrink-0 items-center rounded-full px-3 font-medium text-[13px]",
     state === "waiting" ? "bg-foreground text-background" : "bg-secondary text-muted-foreground",
     className,
   )
@@ -181,11 +183,13 @@ function CommitAndPush({ run, b, busy, owner }: { run: string; b: BranchState; b
   )
 }
 
-// RunHeader tops the run page: the title with the state's word, the icon
-// actions and the one primary action, and below it one line of chips that
-// say where the run stands. There is no column of details beside the
-// conversation; each chip opens its own.
-export function RunHeader({ run, view, title, host, b, busy, owner, pending, changed, options, resultOpen, onToggleResult, onOpenPull, onChange }: {
+// RunHeader tops the run page: the title, and below it one line with the
+// state's word and the chips that say where the run stands. There is no
+// column of details beside the conversation; each chip opens its own. Once
+// the conversation is scrolled the title folds away, as the toolbar names
+// the run, and the line stays. The actions go into the toolbar; a phone has
+// none, so there they end the line.
+export function RunHeader({ run, view, title, host, b, busy, owner, pending, changed, options, resultOpen, scrolled, animate, onToggleResult, onOpenPull, onChange }: {
   run: Run
   view: RunView
   title: string
@@ -199,6 +203,10 @@ export function RunHeader({ run, view, title, host, b, busy, owner, pending, cha
   options: ConfigOption[]
   // whether the result box is shown; its one toggle is at the end of the facts
   resultOpen: boolean
+  // the conversation is scrolled away from its top: the title folds away
+  scrolled: boolean
+  // false while the page opens, so a long conversation starts folded
+  animate: boolean
   onToggleResult: () => void
   onOpenPull: () => void
   onChange: () => void
@@ -222,7 +230,10 @@ export function RunHeader({ run, view, title, host, b, busy, owner, pending, cha
   const repo = run.repo
   const links = useRunLinks(run.id)
   const grouped = links ? groupLinks(links.links) : undefined
-  const linked = grouped ? grouped.issues.length + grouped.runs.length : 0
+  // The issue the run was started from has its own chip.
+  const linked = grouped
+    ? [...grouped.issues, ...grouped.runs].filter((g) => !(run.source && g.hows.every((h) => h.how === "source"))).length
+    : 0
   const git = b.git
   const st = git?.status
   const pr = git?.repo?.pullRequest ?? repo?.pullRequest
@@ -230,7 +241,6 @@ export function RunHeader({ run, view, title, host, b, busy, owner, pending, cha
   const act = (p: Promise<unknown>, ok?: string) =>
     p.then(() => { if (ok) toast.success(ok); onChange() }, (e) => toast.error(e.message))
   const total = use && use.requests > 0 ? tokenTotal(use.tokens) : 0
-  const context = view.usage && view.usage.size > 0 ? Math.round((view.usage.used / view.usage.size) * 100) : undefined
   // Only the run's owner and admins decide whether it stands; without
   // sign-in there is no one but admins.
   const mayStand = !user || user.role === "admin" || run.owner.toLowerCase() === user.name.toLowerCase()
@@ -244,249 +254,227 @@ export function RunHeader({ run, view, title, host, b, busy, owner, pending, cha
     changed,
   }
 
-  return (
-    <header className="@container flex shrink-0 flex-col gap-3 px-8 pt-5 pb-4 max-md:gap-2.5 max-md:px-4 max-md:pt-0.5 max-md:pb-2">
-      <div className="flex min-w-0 flex-wrap items-center gap-3 gap-y-2 max-md:gap-2">
-        {/* On a phone the bar at the top names the run; in a narrow column
-            the title has a line of its own. */}
-        <h1 className="min-w-0 truncate font-semibold text-[22px] leading-7 tracking-[-.01em] max-md:hidden @max-2xl:basis-full">{title}</h1>
-        <StateLabel state={state} detail={statusLine(run, facts, now)} />
-        <span className="flex-1" />
-        <div className="flex shrink-0 items-center gap-1.5">
-          {stoppable && (
-            <IconButton label="Stop the run" className="bg-secondary text-foreground hover:bg-accent" onClick={() => api.cancel(run.id).catch((e) => toast.error(e.message))}>
-              <SquareIcon />
-            </IconButton>
-          )}
-          {!repo && awake && !stoppable && (
-            <IconButton label="Sleep now" className="bg-secondary text-foreground hover:bg-accent" onClick={() => act(api.sleep(run.id), "The sandbox is asleep")}>
-              <MoonIcon />
-            </IconButton>
-          )}
-          {repo && git?.canPush && st && (st.changeCount > 0 || needsPush(st)) && (
-            <Popover>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <PopoverTrigger asChild>
-                    <Button variant="ghost" size="icon" aria-label="Commit and push" className="bg-secondary text-foreground hover:bg-accent">
-                      <GitCommitHorizontalIcon />
-                    </Button>
-                  </PopoverTrigger>
-                </TooltipTrigger>
-                <TooltipContent sideOffset={6}>Commit and push</TooltipContent>
-              </Tooltip>
-              <PopoverContent align="end" className="w-80">
-                <CommitAndPush run={run.id} b={b} busy={busy} owner={owner} />
-              </PopoverContent>
-            </Popover>
-          )}
-          {repo && git?.canPush && (pr?.state === "open" ? (
-            <Button asChild variant="secondary">
-              <a href={pr.url} target="_blank" rel="noreferrer"><GitPullRequestIcon />#{pr.number} {pr.draft ? "draft" : "open"}</a>
-            </Button>
+  const slot = useContext(PageActions)
+  const sandbox = expired ? "work gone" : awake ? (at ? `sleeps in ${inMinutes(at - now)}` : "awake") : "asleep"
+
+  const actions = (
+    <div className="flex shrink-0 items-center gap-1">
+      {stoppable && (
+        <IconButton label="Stop the run" className="size-7 rounded-full bg-secondary text-foreground hover:bg-accent [&_svg]:size-3.5" onClick={() => api.cancel(run.id).catch((e) => toast.error(e.message))}>
+          <SquareIcon />
+        </IconButton>
+      )}
+      {!repo && awake && !stoppable && (
+        <IconButton label="Sleep now" className="size-7 rounded-full bg-secondary text-foreground hover:bg-accent [&_svg]:size-3.5" onClick={() => act(api.sleep(run.id), "The sandbox is asleep")}>
+          <MoonIcon />
+        </IconButton>
+      )}
+      {repo && git?.canPush && st && (st.changeCount > 0 || needsPush(st)) && (
+        <Popover>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <PopoverTrigger asChild>
+                <Button variant="ghost" size="icon-sm" aria-label="Commit and push" className="rounded-full bg-secondary text-foreground hover:bg-accent">
+                  <GitCommitHorizontalIcon />
+                </Button>
+              </PopoverTrigger>
+            </TooltipTrigger>
+            <TooltipContent sideOffset={6}>Commit and push</TooltipContent>
+          </Tooltip>
+          <PopoverContent align="end" className="w-80">
+            <CommitAndPush run={run.id} b={b} busy={busy} owner={owner} />
+          </PopoverContent>
+        </Popover>
+      )}
+      {repo && git?.canPush && (pr?.state === "open" ? (
+        <Button asChild variant="secondary" size="sm">
+          <a href={pr.url} target="_blank" rel="noreferrer"><GitPullRequestIcon />#{pr.number} {pr.draft ? "draft" : "open"}</a>
+        </Button>
+      ) : (
+        <Button
+          size="sm"
+          onClick={onOpenPull}
+          disabled={!!b.working || !!blocked || !st || st.commits.length === 0}
+          title={blocked ?? (st && st.commits.length === 0 ? "Commit something first" : undefined)}
+        >
+          <GitPullRequestIcon /><span className="@max-3xl:sr-only">Create pull request</span>
+        </Button>
+      ))}
+      <DropdownMenu>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon-sm" aria-label="More actions"><EllipsisIcon /></Button>
+            </DropdownMenuTrigger>
+          </TooltipTrigger>
+          <TooltipContent sideOffset={6}>More actions</TooltipContent>
+        </Tooltip>
+        <DropdownMenuContent align="end" className="w-60">
+          {awake ? (
+            <DropdownMenuItem disabled={expired} onSelect={() => act(api.sleep(run.id), "The sandbox is asleep")}>Sleep now</DropdownMenuItem>
           ) : (
-            <Button
-              onClick={onOpenPull}
-              disabled={!!b.working || !!blocked || !st || st.commits.length === 0}
-              title={blocked ?? (st && st.commits.length === 0 ? "Commit something first" : undefined)}
-            >
-              <GitPullRequestIcon /><span className="max-md:sr-only">Create pull request</span>
-            </Button>
-          ))}
-          <DropdownMenu>
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon" aria-label="More actions"><EllipsisIcon /></Button>
-                </DropdownMenuTrigger>
-              </TooltipTrigger>
-              <TooltipContent sideOffset={6}>More actions</TooltipContent>
-            </Tooltip>
-            <DropdownMenuContent align="end" className="w-60">
-              {awake ? (
-                <DropdownMenuItem disabled={expired} onSelect={() => act(api.sleep(run.id), "The sandbox is asleep")}>Sleep now</DropdownMenuItem>
-              ) : (
-                <DropdownMenuItem disabled={expired} onSelect={() => act(api.wake(run.id), "The sandbox is awake")}>Wake the sandbox</DropdownMenuItem>
-              )}
-              <DropdownMenuItem
-                disabled={expired || !mayStand}
-                title={mayStand ? undefined : "Only its owner and admins decide"}
-                onSelect={() => act(api.update(run.id, { standing: !run.standing }), run.standing ? "The run no longer stands" : "The run stands")}
-              >
-                {run.standing ? "End standing" : "Make it standing"}
-              </DropdownMenuItem>
-              {git?.branchUrl && (
-                <DropdownMenuItem asChild>
-                  <a href={git.branchUrl} target="_blank" rel="noreferrer">The branch on GitHub<ExternalLinkIcon className="ml-auto" /></a>
-                </DropdownMenuItem>
-              )}
-              <DropdownMenuSeparator />
-              <DropdownMenuItem disabled={expired} onSelect={() => setConfirm(true)}>Delete the work…</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+            <DropdownMenuItem disabled={expired} onSelect={() => act(api.wake(run.id), "The sandbox is awake")}>Wake the sandbox</DropdownMenuItem>
+          )}
+          <DropdownMenuItem
+            disabled={expired || !mayStand}
+            title={mayStand ? undefined : "Only its owner and admins decide"}
+            onSelect={() => act(api.update(run.id, { standing: !run.standing }), run.standing ? "The run no longer stands" : "The run stands")}
+          >
+            {run.standing ? "End standing" : "Make it standing"}
+          </DropdownMenuItem>
+          {git?.branchUrl && (
+            <DropdownMenuItem asChild>
+              <a href={git.branchUrl} target="_blank" rel="noreferrer">The branch on GitHub<ExternalLinkIcon className="ml-auto" /></a>
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem disabled={expired} onSelect={() => setConfirm(true)}>Delete the work…</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <IconButton label={resultOpen ? "Hide the result" : "Show the result"} keys="⌘\" aria-pressed={resultOpen} className="size-7 [&_svg]:size-4" onClick={onToggleResult}>
+        {resultOpen ? <PanelRightCloseIcon /> : <PanelRightOpenIcon />}
+      </IconButton>
+    </div>
+  )
+
+  return (
+    <header className="@container flex shrink-0 flex-col px-8 max-md:px-4">
+      {/* On a phone the bar at the top names the run. */}
+      <div
+        inert={scrolled}
+        className={cn(
+          "grid max-md:hidden",
+          scrolled ? "grid-rows-[0fr]" : "grid-rows-[1fr]",
+          animate && "transition-[grid-template-rows] duration-(--duration-base) ease-out motion-reduce:transition-none",
+        )}
+      >
+        <div className="min-h-0 overflow-hidden">
+          <h1 className="truncate pt-4 font-semibold text-[20px] leading-7 tracking-[-.01em]">{title}</h1>
         </div>
       </div>
 
-      {/* The facts wrap on a wide screen; in a narrow column they are one
-          row that scrolls sideways from the edge. The toggle of the result
-          ends the row, always on the right. */}
-      <div className="flex min-w-0 items-start gap-2">
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 @max-2xl:-ml-8 @max-2xl:flex-nowrap @max-2xl:overflow-x-auto @max-2xl:overscroll-x-contain @max-2xl:pl-8 @max-2xl:[scrollbar-width:none] max-md:-ml-4 max-md:pl-4">
-        {repo && (
-          <MetaChip icon={<GitBranchIcon />} label="Repository and branch" width="w-[26rem] max-h-[min(36rem,70vh)] overflow-y-auto p-0"
-            popover={<Branch run={run.id} b={b} busy={busy} owner={owner} />}>
-            <span className="truncate">{repo.name} · {repo.branch}</span>
-          </MetaChip>
-        )}
-        {run.source && (
-          <MetaChip icon={<TicketIcon />} label="Started from"
-            popover={
-              <PopoverHead
-                title={`Started from ${[run.source.name, run.source.ref].filter(Boolean).join(" ")}`}
-                sub={run.source.url && <a href={run.source.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">Open it</a>}
-              />
-            }>
-            {[run.source.name, run.source.ref].filter(Boolean).join(" ")}
-          </MetaChip>
-        )}
-        {linked > 0 && (
-          <MetaChip icon={<Link2Icon />} label="Linked issues and runs" width="w-96 max-h-[min(32rem,70vh)] overflow-y-auto p-1.5"
-            popover={<LinkList links={links!.links} repo={repo?.name} />}>
-            {linked} linked
-          </MetaChip>
-        )}
-        {host && (
-          <MetaChip icon={<ServerIcon />} label="Machine"
-            popover={
-              <>
+      <div className="flex min-w-0 items-center gap-2 py-2.5 max-md:py-2">
+        <StateLabel state={state} detail={statusLine(run, facts, now)} />
+        {/* The chips are one row; what does not fit scrolls sideways under
+            a fade. */}
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto overscroll-x-contain [mask-image:linear-gradient(to_right,#000_calc(100%-1.5rem),transparent)] pr-6 [scrollbar-width:none]">
+          {repo && (
+            <MetaChip icon={<GitBranchIcon />} label="Repository and branch" width="w-[26rem] max-h-[min(36rem,70vh)] overflow-y-auto p-0"
+              popover={<Branch run={run.id} b={b} busy={busy} owner={owner} />}>
+              <span className="truncate">{repo.name} · {repo.branch}</span>
+            </MetaChip>
+          )}
+          {run.source && (
+            <MetaChip icon={<TicketIcon />} label="Started from"
+              popover={
                 <PopoverHead
-                  title={awake ? `Awake on ${host.name}` : expired ? "The work state is gone" : `Asleep, last on ${host.name}`}
-                  sub={awake ? "Each run has its own sandbox on one machine." : "Its work is kept; it wakes up when you reply."}
+                  title={`Started from ${[run.source.name, run.source.ref].filter(Boolean).join(" ")}`}
+                  sub={run.source.url && <a href={run.source.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">Open it</a>}
                 />
-                <Facts items={[
-                  ["Machine", <Link key="machine" href={`/settings/hosts/${host.id}`} className="underline-offset-2 hover:underline">{host.name}{!host.connected && <span className="text-muted-foreground"> · offline</span>}</Link>],
-                  ["Isolation", <span key="isolation">{iso.name} <span className="text-muted-foreground">· {iso.detail}</span></span>],
-                  ["Started", <span key="started" className="tnum">{new Date(run.created).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span>],
-                ]} />
-              </>
-            }>
-            {host.name}{!host.connected && <Dim>· offline</Dim>}
-          </MetaChip>
-        )}
-        {run.mcp && run.mcp.length > 0 && (
-          <MetaChip icon={<PlugIcon />} label="MCP servers" width="w-96"
-            popover={
-              <>
-                <PopoverHead title={run.mcp.length === 1 ? "1 MCP server" : `${run.mcp.length} MCP servers`} sub="The agent uses their tools without asking. Their credentials stay on the server." />
-                <dl className="grid grid-cols-[96px_minmax(0,1fr)] gap-y-2 text-sm">
-                  {run.mcp.map((m) => (
-                    <div key={m.name} className="contents">
-                      <dt className="truncate text-muted-foreground">{m.name}</dt>
-                      <dd className="mono break-all text-xs leading-5">{m.url}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </>
-            }>
-            <span className="truncate">{run.mcp.length === 1 ? run.mcp[0].name : `${run.mcp.length} MCP servers`}</span>
-          </MetaChip>
-        )}
-        {(prof || model) && (
-          <MetaChip icon={<BotIcon />} label="Profile and model"
-            popover={
-              <>
-                <PopoverHead title={prof ? prof.name : "No profile"} sub={model ? `Model ${model}` : undefined} />
-                <div className="grid grid-cols-[96px_minmax(0,1fr)] items-center gap-y-2 text-sm">
-                  <span className="text-muted-foreground">Profile</span>
-                  {prof ? <Link href={`/settings/profiles/${prof.id}`} className="truncate underline-offset-2 hover:underline">{prof.name}</Link> : <span>{run.profile ? "a deleted profile" : "–"}</span>}
-                  <span className="text-muted-foreground">Credential</span>
-                  <span className="truncate">{cred ? cred.name : "none connected"}</span>
-                  {advisors.length > 0 && (
+              }>
+              {[run.source.name, run.source.ref].filter(Boolean).join(" ")}
+            </MetaChip>
+          )}
+          {linked > 0 && (
+            <MetaChip icon={<Link2Icon />} label="Linked issues and runs" width="w-96 max-h-[min(32rem,70vh)] overflow-y-auto p-1.5"
+              popover={<LinkList links={links!.links} repo={repo?.name} />}>
+              {linked} linked
+            </MetaChip>
+          )}
+          {(host || kept) && (
+            <MetaChip icon={<ServerIcon />} label="Sandbox" width="w-96"
+              popover={
+                <>
+                  <PopoverHead
+                    title={expired ? "The work state is gone" : awake ? (at ? `Awake${host ? ` on ${host.name}` : ""}, sleeps in ${inMinutes(at - now)}` : `Awake${host ? ` on ${host.name}` : ""}`) : `Asleep${host ? `, last on ${host.name}` : ""}`}
+                    sub={expired ? undefined : run.standing ? "The run stands: its work stays until someone deletes it, and the sandbox is only replaced between turns." : `It wakes up when you reply. Its work is ${run.expiresAt ? `kept until ${new Date(run.expiresAt).toLocaleDateString([], { dateStyle: "medium" })}` : `kept ${keepWords(run.keep)} after the last turn`}.`}
+                  />
+                  <Facts items={[
+                    ...(host ? [["Machine", <Link key="machine" href={`/settings/hosts/${host.id}`} className="underline-offset-2 hover:underline">{host.name}{!host.connected && <span className="text-muted-foreground"> · offline</span>}</Link>] as [string, ReactNode]] : []),
+                    ["Isolation", <span key="isolation">{iso.name} <span className="text-muted-foreground">· {iso.detail}</span></span>],
+                    ["Started", <span key="started" className="tnum">{new Date(run.created).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span>],
+                  ]} />
+                  {kept && (
                     <>
-                      <span className="text-muted-foreground">Reviewer</span>
-                      <Select value={run.roles?.advisor || "off"} onValueChange={(v) => act(api.update(run.id, { roles: { advisor: v === "off" ? "" : v } }))}>
-                        <SelectTrigger size="sm" className="w-full"><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="off">None</SelectItem>
-                          {advisors.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
-                        </SelectContent>
-                      </Select>
+                      <div className="grid grid-cols-[96px_minmax(0,1fr)] items-center gap-y-2 text-sm">
+                        <span className="text-muted-foreground">Stay awake</span>
+                        <Select value={run.idleTimeout ?? "default"} onValueChange={(v) => act(api.update(run.id, { idleTimeout: v }))}>
+                          <SelectTrigger size="sm" className="w-full"><SelectValue /></SelectTrigger>
+                          <SelectContent>{idleChoices.map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}</SelectContent>
+                        </Select>
+                        <span className="text-muted-foreground">Keep work</span>
+                        {run.standing ? <span>Until deleted</span> : <Select value={run.keep} onValueChange={(v) => act(api.update(run.id, { keep: v }))}>
+                          <SelectTrigger size="sm" className="w-full"><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            {keepChoices.map(([v, l]) => <SelectItem key={v} value={v}>{l} after the last turn</SelectItem>)}
+                            {!keepChoices.some(([v]) => v === run.keep) && <SelectItem value={run.keep}>{keepWords(run.keep)} after the last turn</SelectItem>}
+                          </SelectContent>
+                        </Select>}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {awake
+                          ? <Button variant="secondary" onClick={() => act(api.sleep(run.id), "The sandbox is asleep")}>Sleep now</Button>
+                          : <Button variant="secondary" onClick={() => act(api.wake(run.id), "The sandbox is awake")}>Wake</Button>}
+                        <span className="flex-1" />
+                        <Button variant="ghost" onClick={() => setConfirm(true)}>Delete the work</Button>
+                      </div>
                     </>
                   )}
-                </div>
-              </>
-            }>
-            <span className="truncate">{prof?.name ?? model}</span>{prof && model && <Dim>· {model}</Dim>}
-          </MetaChip>
-        )}
-        {use && total > 0 && (
-          <MetaChip icon={<ChartNoAxesColumnIcon />} label="Tokens and cost"
-            popover={
-              <>
-                <PopoverHead title={`${tokens(total)} tokens · ${usd(use.cost)}`} sub="What the run's agents used, by model." />
-                <ul className="flex flex-col gap-1 text-sm">
-                  {spendLines(use, cred?.kind).map((l) => <li key={l} className="text-muted-foreground">{l}</li>)}
-                </ul>
-              </>
-            }>
-            {tokens(total)} tokens<Dim>· {usd(use.cost)}</Dim>
-          </MetaChip>
-        )}
-        {context !== undefined && view.usage && (
-          <MetaChip label="Context"
-            popover={
-              <PopoverHead
-                title={`Context ${context}% full`}
-                sub={`${tokens(view.usage.used)} of ${tokens(view.usage.size)} tokens. Once it is full the agent compacts it and loses detail.`}
-              />
-            }>
-            <Dim>Context</Dim>
-            <span aria-hidden className="mx-1 block h-1 w-14 overflow-hidden rounded-full bg-track">
-              <i className="block h-full rounded-full bg-foreground" style={{ width: `${Math.min(100, context)}%` }} />
-            </span>
-            <span className="tnum">{context}%</span>
-          </MetaChip>
-        )}
-        {kept && (
-          <MetaChip icon={<ClockIcon />} label="Sleep and retention"
-            popover={
-              <>
-                <PopoverHead
-                  title={awake ? (at ? `Sleeps in ${inMinutes(at - now)}` : "Awake") : "Asleep"}
-                  sub={run.standing ? "The run stands: its work stays until someone deletes it, and the sandbox is only replaced between turns." : `Its work is ${run.expiresAt ? `kept until ${new Date(run.expiresAt).toLocaleDateString([], { dateStyle: "medium" })}` : `kept ${keepWords(run.keep)} after the last turn`}.`}
-                />
-                <div className="grid grid-cols-[96px_minmax(0,1fr)] items-center gap-y-2 text-sm">
-                  <span className="text-muted-foreground">Stay awake</span>
-                  <Select value={run.idleTimeout ?? "default"} onValueChange={(v) => act(api.update(run.id, { idleTimeout: v }))}>
-                    <SelectTrigger size="sm" className="w-full"><SelectValue /></SelectTrigger>
-                    <SelectContent>{idleChoices.map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}</SelectContent>
-                  </Select>
-                  <span className="text-muted-foreground">Keep work</span>
-                  {run.standing ? <span>Until deleted</span> : <Select value={run.keep} onValueChange={(v) => act(api.update(run.id, { keep: v }))}>
-                    <SelectTrigger size="sm" className="w-full"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {keepChoices.map(([v, l]) => <SelectItem key={v} value={v}>{l} after the last turn</SelectItem>)}
-                      {!keepChoices.some(([v]) => v === run.keep) && <SelectItem value={run.keep}>{keepWords(run.keep)} after the last turn</SelectItem>}
-                    </SelectContent>
-                  </Select>}
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {awake
-                    ? <Button variant="secondary" onClick={() => act(api.sleep(run.id), "The sandbox is asleep")}>Sleep now</Button>
-                    : <Button variant="secondary" onClick={() => act(api.wake(run.id), "The sandbox is awake")}>Wake</Button>}
-                  <span className="flex-1" />
-                  <Button variant="ghost" onClick={() => setConfirm(true)}>Delete the work</Button>
-                </div>
-              </>
-            }>
-            {at ? <>sleeps in {inMinutes(at - now)}<Dim>·</Dim>{kept}</> : kept}
-          </MetaChip>
-        )}
-      </div>
-        <IconButton label={resultOpen ? "Hide the result" : "Show the result"} keys="⌘\" aria-pressed={resultOpen}
-          className="size-7 shrink-0 [&_svg]:size-4" onClick={onToggleResult}>
-          {resultOpen ? <PanelRightCloseIcon /> : <PanelRightOpenIcon />}
-        </IconButton>
+                </>
+              }>
+              {host ? <><span className="truncate">{host.name}</span>{!host.connected && <Dim>· offline</Dim>}<Dim>· {sandbox}</Dim></> : sandbox}
+            </MetaChip>
+          )}
+          {(prof || model || total > 0) && (
+            <MetaChip icon={<BotIcon />} label="Agent and use" width="w-96"
+              popover={
+                <>
+                  <PopoverHead title={prof ? prof.name : "No profile"} sub={model ? `Model ${model}` : undefined} />
+                  <div className="grid grid-cols-[96px_minmax(0,1fr)] items-center gap-y-2 text-sm">
+                    <span className="text-muted-foreground">Profile</span>
+                    {prof ? <Link href={`/settings/profiles/${prof.id}`} className="truncate underline-offset-2 hover:underline">{prof.name}</Link> : <span>{run.profile ? "a deleted profile" : "–"}</span>}
+                    <span className="text-muted-foreground">Credential</span>
+                    <span className="truncate">{cred ? cred.name : "none connected"}</span>
+                    {advisors.length > 0 && (
+                      <>
+                        <span className="text-muted-foreground">Reviewer</span>
+                        <Select value={run.roles?.advisor || "off"} onValueChange={(v) => act(api.update(run.id, { roles: { advisor: v === "off" ? "" : v } }))}>
+                          <SelectTrigger size="sm" className="w-full"><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="off">None</SelectItem>
+                            {advisors.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+                          </SelectContent>
+                        </Select>
+                      </>
+                    )}
+                    {run.mcp?.map((m, i) => (
+                      <div key={m.name} className="contents">
+                        <span className="text-muted-foreground">{i === 0 ? "MCP servers" : ""}</span>
+                        <span className="min-w-0 truncate" title={m.url}>{m.name}</span>
+                      </div>
+                    ))}
+                    {use && total > 0 && (
+                      <>
+                        <span className="text-muted-foreground">Used</span>
+                        <span className="tnum">{tokens(total)} tokens · {usd(use.cost)}</span>
+                      </>
+                    )}
+                  </div>
+                  {use && total > 0 && (
+                    <ul className="flex flex-col gap-1 text-muted-foreground text-xs">
+                      {spendLines(use, cred?.kind).map((l) => <li key={l}>{l}</li>)}
+                    </ul>
+                  )}
+                </>
+              }>
+              <span className="truncate">{prof?.name ?? model ?? "Agent"}</span>
+              {prof && model && <Dim>· {model}</Dim>}
+              {use && total > 0 && <Dim>· {usd(use.cost)}</Dim>}
+            </MetaChip>
+          )}
+        </div>
+
+        {slot ? createPortal(actions, slot) : actions}
       </div>
 
       <AlertDialog open={confirm} onOpenChange={setConfirm}>

@@ -196,6 +196,11 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
   }, [known, id])
   const settled = known && settledFor === id
   const tabs = useTabs(id)
+  // Folding the title gives the conversation its height back, so it folds
+  // only with room to spare and unfolds only near the top: it never flips
+  // back and forth.
+  const [scrolled, setScrolled] = useState(false)
+  const onScroll = useCallback((top: number, room: number) => setScrolled((s) => (s ? top > 8 : top > 48 && room > 160)), [])
 
   // The run's code, and how the conversation, the code and the composer
   // lead to each other.
@@ -334,6 +339,8 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
           options={config.options}
           changed={changed}
           resultOpen={open}
+          scrolled={scrolled}
+          animate={settled}
           onToggleResult={open ? hide : show}
           onOpenPull={() => setPull(true)}
           onChange={refresh}
@@ -347,7 +354,7 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
             message being written is still there; the title says when the
             run needs the user. */}
         <section aria-label="Conversation" className={cn("flex min-h-0 min-w-0 flex-1 flex-col", focused && "hidden")}>
-          <Chat run={id} owner={run?.owner} view={view} openKey={pending?.key} width={open && !over ? "max-w-full" : "max-w-215"} />
+          <Chat run={id} owner={run?.owner} view={view} openKey={pending?.key} width={open && !over ? "max-w-full" : "max-w-215"} onScroll={onScroll} />
           <div className={cn("mx-auto w-full px-6 pb-4 max-md:px-2 max-md:pb-safe-3", open && !over ? "max-w-full" : "max-w-215")}>{docks}</div>
         </section>
         {over ? (

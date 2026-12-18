@@ -205,7 +205,7 @@ Runs are chosen with their checkboxes. While some are chosen, the head of the ta
 
 ### Run view
 
-Header, two lines. First the title with the state as a pill beside it (ink while it needs the user). The sentence of what the run is doing ("Waiting 12 min for your permission", "Ready, no files changed · asleep, wakes with your next message") is the pill's tooltip, opened by a tap on a phone, not a line of its own. Second, the facts as chips: the repository and branch (link), the owner, what the run was started from, and "N linked" (link icon) when it is linked with issues or other runs: its popover lists issues and pull requests, then runs, one line each with an icon, the number or title, and a muted line of how it is linked and its state; an issue opens on GitHub, a run in place. On the right only what is acted on: the pull request as an outlined button, and the sandbox ("fab-02 · sleeps in 25:48") as a ghost button. It opens a popover with machine, isolation level, profile, credential, model use, start time, the idle countdown, and the actions Sleep now, Wake, Delete run.
+Header as `factory-ui-e/SPEC.md` describes it: the title, and one line with the state as a pill (ink while it needs the user) and the chips. The sentence of what the run is doing ("Waiting 12 min for your permission", "Ready, no files changed · asleep, wakes with your next message") is the pill's tooltip, opened by a tap on a phone, not a line of its own. "N linked" (link icon) lists in its popover issues and pull requests, then runs, one line each with an icon, the number or title, and a muted line of how it is linked and its state; an issue opens on GitHub, a run in place. The actions are in the toolbar.
 
 Body, two columns:
 

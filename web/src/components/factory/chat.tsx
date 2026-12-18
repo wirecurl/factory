@@ -1,5 +1,6 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { CheckIcon, ChevronRightIcon, LoaderCircleIcon } from "lucide-react"
+import { useStickToBottomContext } from "use-stick-to-bottom"
 
 import { Conversation, ConversationContent, ConversationScrollButton } from "@/components/ai-elements/conversation"
 import { signedInName } from "@/hooks/use-auth"
@@ -247,7 +248,29 @@ function ChatItem({ item, run, owner, animating }: { item: Item; run: string; ow
   }
 }
 
-export function Chat({ run, owner, view, openKey, width }: { run: string; owner?: string; view: RunView; openKey?: string; width: string }) {
+// ScrollWatch tells how far the conversation is scrolled from its top, and
+// how far it could be.
+function ScrollWatch({ onScroll }: { onScroll: (top: number, room: number) => void }) {
+  const { scrollRef } = useStickToBottomContext()
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    const tell = () => onScroll(el.scrollTop, el.scrollHeight - el.clientHeight)
+    tell()
+    el.addEventListener("scroll", tell, { passive: true })
+    return () => el.removeEventListener("scroll", tell)
+  }, [scrollRef, onScroll])
+  return null
+}
+
+export function Chat({ run, owner, view, openKey, width, onScroll }: {
+  run: string
+  owner?: string
+  view: RunView
+  openKey?: string
+  width: string
+  onScroll?: (top: number, room: number) => void
+}) {
   const working = view.openTurns.length > 0 && !openKey
   const list = blocks(view.items, openKey)
   return (
@@ -276,6 +299,7 @@ export function Chat({ run, owner, view, openKey, width }: { run: string; owner?
         )}
       </ConversationContent>
       <ConversationScrollButton />
+      {onScroll && <ScrollWatch onScroll={onScroll} />}
     </Conversation>
   )
 }

@@ -88,8 +88,9 @@ Platform lists the configuration areas with their current status. It is filled e
 
 ### Run (`run-*`)
 
-- Header: title, state label, icon actions (stop, commit and push, more), primary action "Create pull request". For a run without repository: only "sleep now" and more.
-- Below the title: one line of metadata chips with icon: status sentence, repository and branch, machine, profile and model, tokens and cost, context as a small meter, retention. The repository chip is absent for runs without repository. Each chip is meant to open a popover with details and a link to the machine or profile. The popovers are not drawn.
+- Header: the title, and below it one line: the state label (its tooltip is the status sentence), then chips with icon, each opening a popover: repository and branch, what the run was started from, "N linked" (not counting what it was started from), the sandbox ("fab-02 · sleeps in 14 min": machine, isolation, start, stay awake, keep work, sleep or wake, delete), the agent ("Builder · Opus · $3.42": profile, model, credential, reviewer, MCP servers, tokens and cost). The repository chip is absent for runs without repository. What does not fit scrolls sideways under a fade. The context meter is in the composer only.
+- Once the conversation is scrolled away from its top, the title folds away (the toolbar names the run) and the line stays.
+- The actions sit in the toolbar: icon actions (stop, commit and push, more), primary action "Create pull request" (icon only in a narrow toolbar), and showing or hiding the result. For a run without repository: only "sleep now" and more. A phone has no toolbar; there they end the line.
 - No permanent metadata column and no step or tab bar under the title. Both were tried and rejected.
 - Body with changes: conversation (440 px at 1434, 680 px at 2436) next to the result box (tabs Changes, Files, Preview, Terminal). At 1434 the file list sits above the diff. At 2436 file list, diff and live preview sit side by side.
 - Body without changes: only the conversation, centred, max 860 px, with the composer directly under the last message.
