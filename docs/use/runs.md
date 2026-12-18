@@ -11,6 +11,8 @@ On **Home**, or on a [project](./projects.md)'s page to start it there, write wh
   - the **advisor** for this run, when there are advisor profiles,
   - the **machine**, when there is more than one host; "Any machine" picks the least busy one.
 
+Which profile and model a run starts with when you pick nothing: the project's profile, else yours from **Settings → Run defaults**, else the server's default worker. Your model counts for runs that start from your profile; a profile picked in the composer brings its own. Your defaults hold for runs you start through the API or MCP too.
+
 When no credential is connected yet, Home says so and runs cannot start.
 
 ## Modes

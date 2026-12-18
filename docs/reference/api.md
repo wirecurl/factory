@@ -74,7 +74,7 @@ POST /api/runs
 Only `prompt` (or `images`) and `owner` are needed.
 
 - `project`: a project you are in (admins: any) to start the run in. Its repository and base, default profile and machine apply unless the request names its own; a default removed since gives way to the server's. The run's agent gets the project's instructions. `visibility`: `private` or `project`, default the project's `runVisibility`; without a project only `private`.
-- `profile`: the profile to start from; default the default worker. `config` goes on top of its options.
+- `profile`: the profile to start from; default the project's, then the caller's own (`PUT /api/me/defaults`), then the default worker. `config` goes on top of its options, and of the caller's own when the run starts from the caller's profile.
 - `credential`: another credential than the profile's. Without either, or when the profile's is not the owner's to use, the run gets the default if the owner may use it, else the owner's own subscription, else a shared API key. Someone else's subscription, or one given to nobody, is refused with 403, also as the default when there is no other. A message to a run whose credential its owner may no longer use is refused with 403 as well.
 - `roles`: per role a profile id, or `""` for none. Roles not named follow their default setting.
 - `host`: a host id or name; default the connected host with the fewest sandboxes.
@@ -356,6 +356,7 @@ A project is a workspace: a name, at most one repository, defaults for new runs,
 | `PATCH /api/projects/{id}` | Changes it. Only its owner and admins; members get 403. |
 | `DELETE /api/projects/{id}` | Removes it. Its runs stay, without a project and private. Only its owner and admins. |
 | `GET /api/people` | Everyone who may use the server, as `{"id", "name"}`, to add to a project. |
+| `PUT /api/me/defaults` | `{"profile", "config"}`: what your new runs start with when the request names nothing else, a worker profile and options such as `{"model": "sonnet"}`; `{}` clears them. `GET /api/me` has them as `user.defaults`. |
 
 ```json
 PATCH /api/projects/{id}
