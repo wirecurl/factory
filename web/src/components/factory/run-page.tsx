@@ -9,7 +9,7 @@ import { usePhone } from "@/hooks/use-media"
 import { useOwner, useOwns, usePolled, useRun, useRunView, useRuns } from "@/hooks/use-run"
 import { api, type AsideQuestion, type Catalog, type ConfigOption, type Issue, type Profile, type Run, type Skill } from "@/lib/api"
 import { withSkills } from "@/lib/commands"
-import { mod } from "@/lib/keys"
+import { shortcut } from "@/lib/keys"
 import { type OtherRun, runMentions } from "@/lib/mentions"
 import { switchable } from "@/lib/profile-view"
 import { formatMessage, touchesOf, turnsOf, type Known, type Ref } from "@/lib/refs"
@@ -299,15 +299,13 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
   const [finding, setFinding] = useState(false)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!mod(e) || e.altKey) return
-      const key = e.key.toLowerCase()
-      const slash = key === "\\" || key === "|"
-      if (!slash && (e.shiftKey || (key !== "e" && key !== "p"))) return
+      const key = shortcut(e)
+      if (key !== "\\" && key !== "shift+\\" && key !== "e" && key !== "p") return
       e.preventDefault()
       if (document.querySelector("[role=dialog]")) return
-      if (slash && e.shiftKey) {
+      if (key === "shift+\\") {
         if (!over) toggleFocus()
-      } else if (slash) {
+      } else if (key === "\\") {
         if (open) hide()
         else show()
       } else if (key === "e") {
