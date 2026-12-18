@@ -207,6 +207,10 @@ func tokenView(t vault.RunToken) *host.GitHubToken {
 // as they are now, which its host learns with the next turn.
 func (s *Server) decorate(run *host.Run) {
 	s.Fleet.Decorate(run)
+	if s.Projects != nil {
+		info := s.Projects.Run(run.ID)
+		run.Project, run.Visibility = info.Project, string(info.Visibility)
+	}
 	if s.Vault != nil {
 		if t, ok := s.Vault.RunToken(run.ID); ok {
 			run.GitHubToken = tokenView(t)
@@ -221,6 +225,10 @@ func (s *Server) decorate(run *host.Run) {
 func (s *Server) putGitHubToken(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.runID(w, r)
 	if !ok {
+		return
+	}
+	if code, err := s.ownRun(r, id, "give it a GitHub token"); err != nil {
+		fail(w, code, err.Error())
 		return
 	}
 	var body GitHubTokenRequest

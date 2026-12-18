@@ -162,48 +162,51 @@ func TestLinksLeaveOutRunsOneMayNotSee(t *testing.T) {
 	}
 }
 
+// mcpAs calls an MCP tool as the person with the key; it answers the
+// tool's text and whether it failed.
+func mcpAs(t *testing.T, e *env, key, name string, args map[string]any) (string, bool) {
+	t.Helper()
+	b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+		"params": map[string]any{"name": name, "arguments": args}})
+	req, _ := http.NewRequest("POST", e.ts.URL+"/mcp", bytes.NewReader(b))
+	req.Header.Set("Authorization", "Bearer "+key)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var out struct {
+		Result struct {
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+			IsError bool `json:"isError"`
+		} `json:"result"`
+	}
+	_ = json.NewDecoder(res.Body).Decode(&out)
+	if len(out.Result.Content) == 0 {
+		t.Fatalf("%s: no content", name)
+	}
+	return out.Result.Content[0].Text, out.Result.IsError
+}
+
 func TestMCPShowsOnlyRunsOneMaySee(t *testing.T) {
 	e, keys, runs := visibilityEnv(t)
-	tool := func(key, name string, args map[string]any) (string, bool) {
-		t.Helper()
-		b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-			"params": map[string]any{"name": name, "arguments": args}})
-		req, _ := http.NewRequest("POST", e.ts.URL+"/mcp", bytes.NewReader(b))
-		req.Header.Set("Authorization", "Bearer "+key)
-		res, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer res.Body.Close()
-		var out struct {
-			Result struct {
-				Content []struct {
-					Text string `json:"text"`
-				} `json:"content"`
-				IsError bool `json:"isError"`
-			} `json:"result"`
-		}
-		_ = json.NewDecoder(res.Body).Decode(&out)
-		if len(out.Result.Content) == 0 {
-			t.Fatalf("%s: no content", name)
-		}
-		return out.Result.Content[0].Text, out.Result.IsError
-	}
 	for _, name := range []string{"get_run", "wait_for_run"} {
-		if text, failed := tool(keys["Bob"], name, map[string]any{"run": runs["Cy"], "timeout": 1}); !failed || !strings.Contains(text, "no such run") {
+		if text, failed := mcpAs(t, e, keys["Bob"], name, map[string]any{"run": runs["Cy"], "timeout": 1}); !failed || !strings.Contains(text, "no such run") {
 			t.Errorf("Bob: %s of Cy's run = %q", name, text)
 		}
 	}
-	if text, failed := tool(keys["Bob"], "get_run", map[string]any{"run": runs["Bob"]}); failed || !strings.Contains(text, runs["Bob"]) {
+	if text, failed := mcpAs(t, e, keys["Bob"], "get_run", map[string]any{"run": runs["Bob"]}); failed || !strings.Contains(text, runs["Bob"]) {
 		t.Errorf("Bob: get_run of his own run = %q", text)
 	}
-	if text, failed := tool(keys["Bob"], "list_runs", nil); failed || !strings.Contains(text, runs["Bob"]) || strings.Contains(text, runs["Cy"]) {
+	if text, failed := mcpAs(t, e, keys["Bob"], "list_runs", nil); failed || !strings.Contains(text, runs["Bob"]) || strings.Contains(text, runs["Cy"]) {
 		t.Errorf("Bob: list_runs = %q", text)
 	}
-	if _, failed := tool(keys["Bob"], "list_runs", map[string]any{"all": true}); !failed {
+	if _, failed := mcpAs(t, e, keys["Bob"], "list_runs", map[string]any{"all": true}); !failed {
 		t.Error("Bob listed every run")
 	}
-	if text, failed := tool(keys["Ada"], "list_runs", map[string]any{"all": true}); failed || !strings.Contains(text, runs["Cy"]) {
+	if text, failed := mcpAs(t, e, keys["Ada"], "list_runs", map[string]any{"all": true}); failed || !strings.Contains(text, runs["Cy"]) {
 		t.Errorf("Ada: list_runs all = %q", text)
 	}
 }

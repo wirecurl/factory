@@ -6,6 +6,7 @@ import (
 
 	"factory/internal/auth"
 	"factory/internal/host"
+	"factory/internal/project"
 )
 
 // admin says whether the person behind a request is an admin. A server
@@ -28,10 +29,49 @@ func (s *Server) mine(r *http.Request, run *host.Run) bool {
 	return ok && strings.EqualFold(u.Name, run.Owner)
 }
 
-// sees says whether the person behind a request may see a run: their own,
-// and as an admin every run.
+// shared says whether a run is shared with a project the person behind a
+// request is in.
+func (s *Server) shared(r *http.Request, run *host.Run) bool {
+	if s.Projects == nil {
+		return false
+	}
+	info := s.Projects.Run(run.ID)
+	if info.Visibility != project.Shared {
+		return false
+	}
+	p, ok := s.Projects.Get(info.Project)
+	return ok && s.inProject(r, p)
+}
+
+// listed says whether a run is in the list of the person behind a request
+// unless they ask for all: their own, and those shared with them.
+func (s *Server) listed(r *http.Request, run *host.Run) bool {
+	return s.mine(r, run) || s.shared(r, run)
+}
+
+// sees says whether the person behind a request may see a run: what is
+// listed for them, and as an admin every run.
 func (s *Server) sees(r *http.Request, run *host.Run) bool {
-	return s.admin(r) || s.mine(r, run)
+	return s.admin(r) || s.listed(r, run)
+}
+
+// inProject says whether the person behind a request is in a project.
+func (s *Server) inProject(r *http.Request, p project.Project) bool {
+	if s.Auth == nil {
+		return true
+	}
+	u, ok := UserFrom(r.Context())
+	return ok && p.Has(u.ID)
+}
+
+// ownsProject says whether the person behind a request may change a
+// project: its owner, and admins.
+func (s *Server) ownsProject(r *http.Request, p project.Project) bool {
+	if s.admin(r) {
+		return true
+	}
+	u, ok := UserFrom(r.Context())
+	return ok && p.Owner == u.ID
 }
 
 // visibleRuns are the runs the person behind a request may see.

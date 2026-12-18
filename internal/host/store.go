@@ -102,6 +102,11 @@ type Run struct {
 	// GitHubToken, set by the central server and never stored, is what is
 	// known of the run's own GitHub token, without it.
 	GitHubToken *GitHubToken `json:"githubToken,omitempty"`
+	// Project and Visibility, set by the central server and never stored,
+	// are the project the run belongs to ("" for none) and who sees it:
+	// "private" or "project".
+	Project    string `json:"project,omitempty"`
+	Visibility string `json:"visibility,omitempty"`
 	// Crash, when set, is how the run's last sandbox ended without being
 	// asked to: until a person starts a new one, a preview visit does not
 	// wake it, and the next one does not start the app by itself after it

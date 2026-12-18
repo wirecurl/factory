@@ -42,6 +42,7 @@ import (
 	"factory/internal/link"
 	"factory/internal/meter"
 	"factory/internal/profile"
+	"factory/internal/project"
 	"factory/internal/update"
 	"factory/internal/vault"
 )
@@ -84,6 +85,9 @@ type Server struct {
 	Profiles *profile.Store
 	// Library holds skills, helpers and the roles' standing instructions.
 	Library *library.Store
+	// Projects are the workspaces runs belong to; nil: none, every run
+	// stands alone.
+	Projects *project.Store
 	// Web runs Factory's own HTTPS; nil when it does not.
 	Web *Web
 	// Auth is who may use the server. Without it, everyone may: only for
@@ -127,6 +131,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, r *http.Request) { fail(w, http.StatusNotFound, "no such endpoint") })
 	mux.HandleFunc("GET /api/agent", s.getAgent)
 	mux.HandleFunc("GET /api/runs", s.listRuns)
+	mux.HandleFunc("GET /api/projects", s.withProjects(s.listProjects))
+	mux.HandleFunc("POST /api/projects", s.withProjects(s.createProject))
+	mux.HandleFunc("GET /api/projects/{id}", s.withProjects(s.getProject))
+	mux.HandleFunc("PATCH /api/projects/{id}", s.withProjects(s.updateProject))
+	mux.HandleFunc("DELETE /api/projects/{id}", s.withProjects(s.deleteProject))
 	mux.HandleFunc("GET /api/runs/{id}", s.seen(s.getRun))
 	mux.HandleFunc("POST /api/runs/{id}/cancel", s.seen(s.cancelTurn))
 	mux.HandleFunc("POST /api/runs/{id}/requests/{req}", s.seen(s.answerRequest))
@@ -291,8 +300,8 @@ func failCode(w http.ResponseWriter, status int, err error) {
 	fail(w, status, err.Error())
 }
 
-// listRuns lists the runs of the person asking, newest first; with
-// ?scope=all every run on the server, for admins.
+// listRuns lists the runs of the person asking and those shared with them,
+// newest first; with ?scope=all every run on the server, for admins.
 func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
 	var all bool
 	switch r.URL.Query().Get("scope") {
@@ -314,7 +323,7 @@ func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []*host.Run{}
 	for _, run := range runs {
-		if all || s.mine(r, run) {
+		if all || s.listed(r, run) {
 			s.decorate(run)
 			out = append(out, run)
 		}
@@ -365,6 +374,11 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		Session string `json:"session"`
 		// Standing, for a new run, keeps its work state until it is deleted.
 		Standing bool `json:"standing"`
+		// Project, for a new run, is the project it belongs to, whose
+		// repository and defaults it starts from unless it names its own;
+		// Visibility says who sees it, by default as the project says.
+		Project    string             `json:"project"`
+		Visibility project.Visibility `json:"visibility"`
 	}
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, (maxImages*maxImageBytes*4/3)+(1<<20))).Decode(&body)
 	var tooLarge *http.MaxBytesError
@@ -415,6 +429,36 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "a new run needs an owner: the person who triggers it")
 		return
 	}
+	// The project's choices fill in what the body leaves out; the body
+	// stays as sent, since an Idempotency-Key is checked against it.
+	repoName, base, profileID, hostID := body.Repo, body.Base, body.Profile, body.Host
+	var place project.RunInfo
+	if body.Project != "" || body.Visibility != "" {
+		if id != "" {
+			fail(w, http.StatusBadRequest, "project and visibility are for a new run; move a run with PATCH /api/runs/{id}")
+			return
+		}
+		var p *project.Project
+		if place, p, err = s.placeRun(r, body.Project, body.Visibility); err != nil {
+			fail(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if p != nil {
+			if strings.TrimSpace(repoName) == "" && p.Repo != nil {
+				repoName = p.Repo.Name
+				if base == "" {
+					base = p.Repo.Base
+				}
+			}
+			// A default removed since gives way to the server's.
+			if profileID == "" && p.Defaults.Profile != "" && s.workerProfile(p.Defaults.Profile) {
+				profileID = p.Defaults.Profile
+			}
+			if hostID == "" && p.Defaults.Host != "" && s.knownHost(p.Defaults.Host) {
+				hostID = p.Defaults.Host
+			}
+		}
+	}
 	if len(body.Reach) > 0 {
 		if id != "" {
 			fail(w, http.StatusBadRequest, "reach is for a new run; allow a destination for a run with POST /api/runs/{id}/reach")
@@ -451,7 +495,7 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		case id != "":
 			fail(w, http.StatusBadRequest, "github is for a new run; renew a run's token with PUT /api/runs/{id}/github-token")
 			return
-		case strings.TrimSpace(body.Repo) == "":
+		case strings.TrimSpace(repoName) == "":
 			fail(w, http.StatusBadRequest, "github needs a repo for the token to work in")
 			return
 		case s.Vault == nil:
@@ -467,8 +511,8 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 			body.GitHub.Author = &a
 		}
 	}
-	if id == "" && strings.TrimSpace(body.Repo) != "" {
-		if req.Repo, err = s.newRepo(r.Context(), body.Repo, body.Base, body.GitHub); err != nil {
+	if id == "" && strings.TrimSpace(repoName) != "" {
+		if req.Repo, err = s.newRepo(r.Context(), repoName, base, body.GitHub); err != nil {
 			failCode(w, gitHubStatus(err, http.StatusBadRequest), err)
 			return
 		}
@@ -476,7 +520,7 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		req.AppQuiet = s.Config.Get().AppQuiet[strings.ToLower(req.Repo.Name)]
 	}
 	if id == "" && s.Profiles != nil {
-		p, err := s.Profiles.Pick(body.Profile, profile.Worker)
+		p, err := s.Profiles.Pick(profileID, profile.Worker)
 		if err != nil {
 			fail(w, http.StatusBadRequest, err.Error())
 			return
@@ -549,14 +593,22 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 		defer claim.unlock()
 		req.NewID = claim.runID
 	}
-	// The run's token and MCP servers are kept before it starts: its first
-	// sandbox clones with the token, and its first session gets the
-	// servers.
-	if req.NewID == "" && (body.GitHub != nil || len(body.MCP) > 0) {
+	// The run's token, MCP servers and project are kept before it starts:
+	// its first sandbox clones with the token, and its first session gets
+	// the servers and the project's instructions.
+	if req.NewID == "" && (body.GitHub != nil || len(body.MCP) > 0 || place.Project != "") {
 		req.NewID = host.NewRunID()
+	}
+	if place.Project != "" {
+		if err := s.Projects.SetRun(req.NewID, place); err != nil {
+			claim.drop()
+			fail(w, http.StatusInternalServerError, "project: "+err.Error())
+			return
+		}
 	}
 	if body.GitHub != nil {
 		if _, err := s.Vault.SetRunToken(req.NewID, body.GitHub.Token, body.GitHub.ExpiresAt); err != nil {
+			s.forgetRunProject(req.NewID)
 			claim.drop()
 			fail(w, http.StatusBadRequest, "github: "+err.Error())
 			return
@@ -565,6 +617,7 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 	if len(body.MCP) > 0 {
 		if err := s.Vault.SetRunMCP(req.NewID, body.MCP); err != nil {
 			_ = s.Vault.RemoveRunToken(req.NewID)
+			s.forgetRunProject(req.NewID)
 			claim.drop()
 			fail(w, http.StatusInternalServerError, "mcp: "+err.Error())
 			return
@@ -573,9 +626,10 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 	// The turn outlives this request; its outcome is in the event stream.
 	var run host.Run
 	if id == "" {
-		run, err = s.Fleet.Start(r.Context(), body.Host, req)
+		run, err = s.Fleet.Start(r.Context(), hostID, req)
 		if err != nil && req.NewID != "" {
 			s.forgetRunSecrets(req.NewID)
+			s.forgetRunProject(req.NewID)
 		}
 	} else {
 		run, err = s.Fleet.Send(r.Context(), id, req)
@@ -889,10 +943,38 @@ func (s *Server) updateRun(w http.ResponseWriter, r *http.Request) {
 		// Standing makes the run standing or not; only its owner and admins
 		// may.
 		Standing *bool `json:"standing"`
+		// Project moves the run into a project ("" for none), which, without
+		// Visibility, decides who sees it. Only its owner and admins may.
+		Project    *string             `json:"project"`
+		Visibility *project.Visibility `json:"visibility"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&body); err != nil {
 		fail(w, http.StatusBadRequest, "body must be JSON")
 		return
+	}
+	var place *project.RunInfo
+	if body.Project != nil || body.Visibility != nil {
+		if code, err := s.ownRun(r, id, "decide where it belongs and who sees it"); err != nil {
+			fail(w, code, err.Error())
+			return
+		}
+		cur := project.RunInfo{Visibility: project.Private}
+		if s.Projects != nil {
+			cur = s.Projects.Run(id)
+		}
+		target, v := cur.Project, project.Visibility("")
+		if body.Project != nil {
+			target = *body.Project
+		}
+		if body.Visibility != nil {
+			v = *body.Visibility
+		}
+		info, _, err := s.placeRun(r, target, v)
+		if err != nil {
+			fail(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		place = &info
 	}
 	setIdle, idle, err := optionalDuration(body.IdleTimeout)
 	if err != nil {
@@ -957,11 +1039,27 @@ func (s *Server) updateRun(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	run, err := s.Fleet.Update(r.Context(), id, up)
-	if err != nil {
+	var run host.Run
+	if onlyPlace := body.IdleTimeout == nil && body.Keep == nil && body.Roles == nil && body.Services == nil &&
+		len(body.WakeOnVisit) == 0 && body.StartApp == nil && body.Credential == nil && body.Standing == nil; onlyPlace && place != nil {
+		// Where a run belongs is the server's; its host need not be there.
+		stored, err := s.Store.Load(id)
+		if err != nil {
+			fail(w, http.StatusNotFound, "no such run")
+			return
+		}
+		run = *stored
+	} else if run, err = s.Fleet.Update(r.Context(), id, up); err != nil {
 		failErr(w, err)
 		return
 	}
+	if place != nil && s.Projects != nil {
+		if err := s.Projects.SetRun(id, *place); err != nil {
+			fail(w, http.StatusInternalServerError, "project: "+err.Error())
+			return
+		}
+	}
+	s.decorate(&run)
 	writeJSON(w, http.StatusOK, run)
 }
 
@@ -1006,6 +1104,19 @@ func (s *Server) runLogs(w http.ResponseWriter, r *http.Request) {
 // has. A server without sign-in has only admins.
 func (s *Server) ownerOrAdmin(r *http.Request, run *host.Run) bool {
 	return s.admin(r) || s.mine(r, run)
+}
+
+// ownRun refuses, with a status, what only a run's owner and admins may
+// do to it.
+func (s *Server) ownRun(r *http.Request, id, what string) (int, error) {
+	run, err := s.Store.Load(id)
+	if err != nil {
+		return http.StatusNotFound, errors.New("no such run")
+	}
+	if !s.ownerOrAdmin(r, run) {
+		return http.StatusForbidden, fmt.Errorf("only the run's owner and admins %s", what)
+	}
+	return 0, nil
 }
 
 // allowMu keeps two additions to the server's allowlist from losing one.
@@ -1106,12 +1217,17 @@ func (s *Server) deleteRun(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if code, err := s.ownRun(r, id, "delete it"); err != nil {
+		fail(w, code, err.Error())
+		return
+	}
 	run, err := s.Fleet.Delete(r.Context(), id)
 	if err != nil {
 		failErr(w, err)
 		return
 	}
 	s.forgetRunSecrets(id)
+	s.forgetRunProject(id)
 	// A key that started the run may start a new one now.
 	s.forgetKeys(id)
 	writeJSON(w, http.StatusOK, run)

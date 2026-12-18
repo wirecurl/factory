@@ -48,6 +48,7 @@ import (
 	"factory/internal/link"
 	"factory/internal/meter"
 	"factory/internal/profile"
+	"factory/internal/project"
 	"factory/internal/repo"
 	"factory/internal/runner"
 	"factory/internal/server"
@@ -328,6 +329,17 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 	// Shipped profiles come with the server and stay current.
 	if err := profiles.Seed(lib); err != nil {
 		return err
+	}
+	projects, err := project.Open(filepath.Join(central.Dir, "projects.json"))
+	if err != nil {
+		return err
+	}
+	if err := migrateProjects(projects, central, people); err != nil {
+		return fmt.Errorf("sorting runs into projects: %w", err)
+	}
+	fl.Instructions = func(runID string) string {
+		p, _ := projects.Get(projects.Run(runID).Project)
+		return p.Instructions
 	}
 	// A run's agent gets its role's standing instructions, its profile's
 	// own, and the profile's skills, helpers and permission rules.
@@ -624,7 +636,7 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 		}
 		go rel.Run(ctx)
 	}
-	srv := &server.Server{Fleet: fl, Store: central, Ctx: ctx, Config: cfg, Info: info, Vault: vlt, Egress: exit, Profiles: profiles, Library: lib,
+	srv := &server.Server{Fleet: fl, Store: central, Ctx: ctx, Config: cfg, Info: info, Vault: vlt, Egress: exit, Profiles: profiles, Library: lib, Projects: projects,
 		Meter: ledger, Web: web, Auth: &auth.Passkeys{Store: people}, Images: imgs, Hooks: hks, Updates: rel,
 		Repos: &images.Repos{Base: d.Image}}
 	srvRef.Store(srv)
@@ -647,6 +659,26 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 
 // setupLinks are the addresses a setup token can be used at: through an
 // SSH tunnel at localhost, and at the interface's domain.
+// migrateProjects sorts the runs from before projects into projects, once.
+func migrateProjects(projects *project.Store, central host.Store, people *auth.Store) error {
+	runs, err := central.List()
+	if err != nil {
+		return err
+	}
+	var earlier []project.Earlier
+	for _, r := range runs {
+		e := project.Earlier{ID: r.ID, Created: r.Created}
+		if r.Repo != nil {
+			e.Repo = r.Repo.Name
+		}
+		if u, ok := people.ByName(r.Owner); ok {
+			e.Owner = u.ID
+		}
+		earlier = append(earlier, e)
+	}
+	return projects.Migrate(earlier)
+}
+
 // wakeLink is where a person signed in to the interface wakes the run of a
 // sleeping preview: only on the interface's own HTTPS domain, since the
 // previews' domain is a different site.

@@ -69,6 +69,7 @@ var mcpTools = []mcpTool{
 			"source":  obj(map[string]any{"name": str("System the task comes from, e.g. a ticket tracker"), "ref": str("Its item, e.g. OP-037"), "url": str("Link to the item")}),
 			"repo":    str("GitHub repository to work in, as owner/name. The agent works on a branch of its own; open_pull_request makes a pull request from it."),
 			"base":    str("Branch to start from; the repository's default branch when left out."),
+			"project": str("Project id to start the run in; it starts from the project's repository, profile and machine unless the arguments name others. list_projects shows them."),
 			"app":     map[string]any{"type": "boolean", "description": "Set up and start the repository's app whenever the run's sandbox starts, as its factory.yml says, so the agent can use it, e.g. for screenshots. Left out: the app starts only when asked for."},
 			"idempotencyKey": str("A key of your own for this start, up to 200 characters, such as the ticket's id. " +
 				"start_run again with the same key and arguments returns the run it started instead of starting another."),
@@ -117,6 +118,9 @@ var mcpTools = []mcpTool{
 			"run":   str("Run id"),
 			"issue": str("An issue or pull request, as owner/name#12 or its GitHub address"),
 		})},
+	{Name: "list_projects", Title: "List projects", Annotations: readOnly,
+		Description: "The projects you are in, with their repository and whether their runs are shared with everyone in them by default.",
+		InputSchema: obj(map[string]any{})},
 	{Name: "list_profiles", Title: "List agent profiles", Annotations: readOnly,
 		Description: "The agent profiles start_run can use: builder, designer, reviewer and others, with what each is for.",
 		InputSchema: obj(map[string]any{})},
@@ -280,6 +284,7 @@ func (s *Server) mcpTool(r *http.Request, name string, args json.RawMessage) (st
 		Issue   string            `json:"issue"`
 		App     bool              `json:"app"`
 		Session string            `json:"session"`
+		Project string            `json:"project"`
 		// IdempotencyKey makes start_run safe to repeat.
 		IdempotencyKey string `json:"idempotencyKey"`
 	}
@@ -294,6 +299,9 @@ func (s *Server) mcpTool(r *http.Request, name string, args json.RawMessage) (st
 			owner = u.Name
 		}
 		body := map[string]any{"prompt": a.Prompt, "owner": owner, "profile": a.Profile, "source": a.Source, "repo": a.Repo, "base": a.Base, "app": a.App}
+		if a.Project != "" {
+			body["project"] = a.Project
+		}
 		if a.Advisor != nil {
 			if *a.Advisor {
 				id := ""
@@ -442,6 +450,27 @@ func (s *Server) mcpTool(r *http.Request, name string, args json.RawMessage) (st
 			return "", err
 		}
 		return string(b), nil
+	case "list_projects":
+		if s.Projects == nil {
+			return pretty([]any{}), nil
+		}
+		b, err := s.inner(r, "GET", "/api/projects", nil)
+		if err != nil {
+			return "", err
+		}
+		var list []ProjectView
+		if err := json.Unmarshal(b, &list); err != nil {
+			return "", err
+		}
+		out := []map[string]any{}
+		for _, p := range list {
+			v := map[string]any{"id": p.ID, "name": p.Name, "runVisibility": p.RunVisibility}
+			if p.Repo != nil {
+				v["repo"] = p.Repo.Name
+			}
+			out = append(out, v)
+		}
+		return pretty(out), nil
 	case "list_profiles":
 		b, err := s.inner(r, "GET", "/api/profiles", nil)
 		if err != nil {
