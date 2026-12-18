@@ -123,17 +123,17 @@ function Window({ label, w }: { label: string; w: UsageWindow }) {
 
 // Usage shows the subscription's two windows. Without a subscription it
 // shows what the API keys cost this week instead.
-export function Usage({ catalog, credentials, members }: { catalog?: Catalog; credentials?: Credential[]; members?: number }) {
+export function Usage({ catalog, credentials }: { catalog?: Catalog; credentials?: Credential[] }) {
   const { used, five, week } = useUsage(catalog)
   const main = (used.find((x) => x.c.default) ?? used[0])?.c
   if (five || week) {
-    const shared = main && (main.ownerName ? `belongs to ${main.ownerName}` : members ? `shared by ${plural(members, "member")}` : "shared by every member")
+    const whose = main && (main.ownerName ? `belongs to ${main.ownerName}` : "given to nobody, so no run may use it")
     return (
       <Box className="gap-4">
         <BoxHead icon={<ClockIcon />} title="Subscription usage" href="/settings/credentials" />
         {five && <Window label="5-hour window" w={five} />}
         {week && <Window label="This week" w={week} />}
-        {main && <p className="note mt-auto truncate">{main.name} · {shared}</p>}
+        {main && <p className="note mt-auto truncate">{main.name} · {whose}</p>}
       </Box>
     )
   }

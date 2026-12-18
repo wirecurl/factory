@@ -213,7 +213,7 @@ export function Home({ catalog }: { catalog?: Catalog }) {
       <div className="grid gap-4 @3xl:grid-cols-3">
         <ThisWeek runs={all} credentials={o.credentials?.credentials} />
         <Machines />
-        <Usage catalog={catalog} credentials={o.credentials?.credentials} members={o.users?.users.length} />
+        <Usage catalog={catalog} credentials={o.credentials?.credentials} />
       </div>
       <div className="grid gap-4 @3xl:grid-cols-2">
         <Activity entries={entries} />

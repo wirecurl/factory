@@ -136,7 +136,7 @@ export function CredentialsPage() {
                     {c.name}
                     {c.default && <span className="font-normal text-muted-foreground"> · default for new runs</span>}
                     {kinds.find((k) => k.kind === c.kind)?.personal && (
-                      <span className="font-normal text-muted-foreground"> · {c.ownerName ? `${c.ownerName}'s` : "given to nobody"}</span>
+                      <span className="font-normal text-muted-foreground"> · {c.ownerName ? `${c.ownerName}'s` : "given to nobody, so no run may use it"}</span>
                     )}
                   </span>
                   <span className="truncate text-muted-foreground text-sm">{status(c, kinds)}</span>
@@ -324,7 +324,7 @@ function Owner({ credential, onClose, onDone }: { credential?: Credential; onClo
           <DialogTitle>Whose subscription is {credential?.name}?</DialogTitle>
         </DialogHeader>
         <p className="text-muted-foreground text-sm">
-          A subscription belongs to one person. Only runs they start may use it, and others cannot switch to it. Given to nobody, any run may use it.
+          A subscription belongs to one person. Only their runs may use it, and others cannot switch to it. Given to nobody, no run may use it.
         </p>
         <Select value={owner || "nobody"} onValueChange={(v) => setOwner(v === "nobody" ? "" : v)}>
           <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>

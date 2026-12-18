@@ -1,16 +1,16 @@
 import type { Credential, CredentialKindInfo } from "./api"
 
-// lendable are the credentials a run of owner may use: shared ones,
-// subscriptions given to nobody, and the owner's own subscriptions. Using
-// someone else's subscription to get around one's limits is what the
-// providers forbid, and the server refuses it too.
+// lendable are the credentials a run of owner may use: shared ones and the
+// owner's own subscriptions. The providers forbid sharing a subscription,
+// so one given to nobody is no run's to use; the server refuses both too.
 export function lendable(creds: Credential[], kinds: CredentialKindInfo[], owner: string): Credential[] {
   const personal = new Set(kinds.filter((k) => k.personal).map((k) => k.kind))
-  return creds.filter((c) => !personal.has(c.kind) || !c.owner || c.ownerName === owner)
+  return creds.filter((c) => !personal.has(c.kind) || (!!c.owner && c.ownerName === owner))
 }
 
-// startCredential is the credential a new run gets of choices unless one is
-// picked: the profile's, else the default, as the server does.
+// startCredential is the credential a new run gets of choices, as lendable
+// gives them, unless one is picked. As the server does: the profile's, else
+// the default, else the owner's own subscription, else the oldest.
 export function startCredential(choices: Credential[], profileCredential?: string): Credential | undefined {
-  return choices.find((c) => c.id === profileCredential) ?? choices.find((c) => c.default) ?? choices[0]
+  return choices.find((c) => c.id === profileCredential) ?? choices.find((c) => c.default) ?? choices.find((c) => c.owner) ?? choices[0]
 }
