@@ -9,6 +9,9 @@
 /* The design system is the source of truth for colors, radii, type and
    elevation. Change it there, not here: design/DESIGN.md */
 @import "../../design/tokens.css";
+/* Tailwind skips node_modules; without this Streamdown's own classes, its
+   syntax colours and table layout among them, are never generated. */
+@source "../node_modules/streamdown/dist/*.js";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -154,9 +157,21 @@
   list-style: decimal;
   padding-left: 1.25em;
 }
-.prose-agent :where(h1, h2, h3, h4) {
+.prose-agent :where(li > ul, li > ol) {
+  margin-block: 0;
+}
+.prose-agent :where(h1, h2, h3, h4, h5, h6) {
+  font-size: var(--fs-md);
+  line-height: var(--lh-md);
   font-weight: 600;
   margin-block: 1em 0.5em;
+}
+.prose-agent :where(h1) {
+  font-size: var(--fs-xl);
+  line-height: var(--lh-xl);
+}
+.prose-agent :where(h2) {
+  font-size: var(--fs-lg);
 }
 .prose-agent [data-streamdown="inline-code"] {
   font-family: var(--font-mono);
