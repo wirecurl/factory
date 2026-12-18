@@ -1,7 +1,7 @@
 import type { ComponentType } from "react"
 import {
   BookOpenIcon, BotIcon, BoxIcon, FoldersIcon, GaugeIcon, GitBranchIcon, GlobeIcon, HardDriveIcon, HouseIcon, KeyRoundIcon, PaletteIcon,
-  PlugIcon, ServerCogIcon, ServerIcon, ShieldIcon, SlidersHorizontalIcon, SquareTerminalIcon, UserRoundIcon, UsersIcon,
+  PlugIcon, Settings2Icon, ServerCogIcon, ServerIcon, ShieldIcon, SlidersHorizontalIcon, SquareTerminalIcon, UserRoundIcon, UsersIcon,
 } from "lucide-react"
 
 import type { AreaId } from "@/lib/nav"
@@ -23,6 +23,7 @@ export const RunIcon: Icon = SquareTerminalIcon
 export const settingsIcons: Record<string, Icon> = {
   "/settings/account": UserRoundIcon,
   "/settings/appearance": PaletteIcon,
+  "/settings/defaults": Settings2Icon,
   "/settings/profiles": BotIcon,
   "/settings/library": BookOpenIcon,
   "/settings/credentials": KeyRoundIcon,

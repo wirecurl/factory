@@ -7,10 +7,12 @@ import { Button } from "@/components/ui/button"
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { useAuth } from "@/hooks/use-auth"
 import { useHosts } from "@/hooks/use-hosts"
 import { usePhone } from "@/hooks/use-media"
 import { useOwner } from "@/hooks/use-run"
 import { api, type Catalog, type HostView, type ProfilesView, type Project } from "@/lib/api"
+import { personalStart } from "@/lib/run-defaults"
 import { noProject, repoShort } from "@/lib/run-groups"
 import { agentName } from "@/lib/states"
 
@@ -112,12 +114,18 @@ export function NewRun({ catalog, profileData, project, projects, onProject }: {
   const advisorDefault = profileData?.roles.advisor?.on ? (advisors.find((p) => p.default)?.id ?? "off") : "off"
   const advisor = advisorPick ?? advisorDefault
   const advisorProfile = advisors.find((p) => p.id === advisor)
-  const wanted = picked ?? project?.defaults.profile
-  const current = workers.find((p) => p.id === wanted) ?? workers.find((p) => p.default)
+  const { user } = useAuth()
+  const named = picked ?? project?.defaults.profile
+  const defaults = user?.defaults
+  const profiles = profileData?.profiles
+  const start = useMemo(() => personalStart((profiles ?? []).filter((p) => p.role === "worker"), named, defaults), [profiles, named, defaults])
+  const current = start.profile
   // The credential follows the profile until it is picked here.
   const cred = useCredentialChoice(owner, current?.credential)
-  // The run starts with the profile's choices; what is picked here goes on top.
-  const base = useMemo(() => withConfig(catalog?.options ?? [], current?.config), [catalog?.options, current?.id, current?.updated])
+  // The run starts with the profile's choices, and the person's for their
+  // own profile; what is picked here goes on top.
+  const options = catalog?.options
+  const base = useMemo(() => withConfig(options ?? [], start.config), [options, start])
   const config = useConfigChoices(base, undefined)
   const { snapshot } = useHosts()
   const hosts = (snapshot?.hosts ?? []).filter((h) => !h.removed)

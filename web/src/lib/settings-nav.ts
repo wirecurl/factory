@@ -23,6 +23,7 @@ const groups: SettingsGroup[] = [
     links: [
       { href: "/settings/account", title: "Your account", words: "passkeys api keys sign out" },
       { href: "/settings/appearance", title: "Appearance", words: "theme dark light layout" },
+      { href: "/settings/defaults", title: "Run defaults", words: "profile model new runs" },
     ],
   },
   {

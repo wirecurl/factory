@@ -14,6 +14,7 @@ test("members do not see what only admins may open", () => {
   assert.ok(titles(true).includes("Operation"))
   assert.ok(!titles(false).includes("Operation"))
   assert.ok(titles(false).includes("Your account"))
+  assert.ok(titles(false).includes("Run defaults"))
 })
 
 test("every page is listed once", () => {

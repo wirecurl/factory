@@ -820,6 +820,14 @@ export interface UserView {
   created: string
   lastSeen?: string
   passkeys: PasskeyView[]
+  defaults?: RunDefaults
+}
+
+// RunDefaults are what a person's new runs start with when nothing else is
+// picked: a worker profile, and options such as the model on top of it.
+export interface RunDefaults {
+  profile?: string
+  config?: Record<string, string>
 }
 
 export interface AuthState {
@@ -1191,6 +1199,7 @@ export const api = {
   logout: () => call<void>("POST", "/api/auth/logout"),
   me: () => call<{ user: UserView; keys: APIKey[] }>("GET", "/api/me"),
   removePasskey: (id: string) => call<void>("DELETE", `/api/me/passkeys/${encodeURIComponent(id)}`),
+  setDefaults: (d: RunDefaults) => call<UserView>("PUT", "/api/me/defaults", d),
   newKey: (name: string) => call<{ key: APIKey; secret: string }>("POST", "/api/me/keys", { name }),
   removeKey: (id: string) => call<void>("DELETE", `/api/me/keys/${encodeURIComponent(id)}`),
   users: () => call<{ users: UserView[]; invites: Invite[] }>("GET", "/api/users"),

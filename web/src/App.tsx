@@ -21,6 +21,7 @@ import { GitPage } from "@/components/factory/git-page"
 import { ImagePage } from "@/components/factory/image-page"
 import { IntegrationsPage } from "@/components/factory/integrations-page"
 import { AuthProvider, useAuth } from "@/hooks/use-auth"
+import { RunDefaultsPage } from "@/components/factory/run-defaults-page"
 import { AppearancePage, SandboxesPage, ServerPage } from "@/components/factory/settings-page"
 import { PhoneShell } from "@/components/factory/phone-shell"
 import { ProjectPage, ProjectsPage } from "@/components/factory/project-page"
@@ -63,6 +64,7 @@ function SettingsRoutes({ catalog, phone }: { catalog?: Catalog; phone: boolean 
     <Switch>
       <Route path="/settings">{phone ? <SettingsIndex /> : <Redirect to={settingsHome} replace />}</Route>
       <Route path="/settings/appearance"><AppearancePage /></Route>
+      <Route path="/settings/defaults"><RunDefaultsPage catalog={catalog} /></Route>
       <Route path="/settings/hosts"><HostsPage /></Route>
       <Route path="/settings/hosts/:id">{(p) => <HostPage id={p.id} />}</Route>
       <Route path="/settings/sandboxes"><SandboxesPage /></Route>
