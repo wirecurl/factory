@@ -6,10 +6,11 @@ import { useLocation } from "wouter"
 import { useHosts } from "@/hooks/use-hosts"
 import { useLayout, workspaceBounds } from "@/hooks/use-layout"
 import { usePhone } from "@/hooks/use-media"
-import { useOwner, usePolled, useRun, useRunView, useRuns } from "@/hooks/use-run"
-import { api, type AsideQuestion, type Catalog, type ConfigOption, type Issue, type Run, type Skill } from "@/lib/api"
+import { useOwner, useOwns, usePolled, useRun, useRunView, useRuns } from "@/hooks/use-run"
+import { api, type AsideQuestion, type Catalog, type ConfigOption, type Issue, type Profile, type Run, type Skill } from "@/lib/api"
 import { withSkills } from "@/lib/commands"
 import { type OtherRun, runMentions } from "@/lib/mentions"
+import { switchable } from "@/lib/profile-view"
 import { formatMessage, touchesOf, turnsOf, type Known, type Ref } from "@/lib/refs"
 import { agentShortName, stateWord, viewState } from "@/lib/states"
 import { cn } from "@/lib/utils"
@@ -18,7 +19,7 @@ import { LimitDock, useRunCredential } from "./credential-switch"
 import { OpenPullDialog, useBranch } from "./branch"
 import { Chat } from "./chat"
 import { type CodeTarget, type Links, LinksProvider, NotePills, useNotes } from "./code-links"
-import { Composer } from "./composer"
+import { Composer, type PickerGroup } from "./composer"
 import { relPath, runTitle } from "./format"
 import { ResizeHandle } from "./resize-handle"
 import { openRequest, RequestDock } from "./requests"
@@ -54,19 +55,36 @@ function conversationWidth(body: number): number {
 // only the conversation, centred. The composer holds the bottom.
 const noSkills: Skill[] = []
 
-// useProfileSkills loads the skills of a run's profile, which the agent
+// useProfileSkills finds the skills of a run's profile, which the agent
 // finds in its sandbox and takes as commands.
-function useProfileSkills(profile?: string): Skill[] {
-  const { data } = usePolled(
-    () => (profile ? Promise.all([api.profiles(), api.library()]) : Promise.resolve(undefined)),
-    60000,
-    [profile],
-  )
+function useProfileSkills(profile: string | undefined, profiles: Profile[] | undefined): Skill[] {
+  const { data } = usePolled(() => (profile ? api.library() : Promise.resolve(undefined)), 60000, [profile])
   return useMemo(() => {
-    if (!data) return noSkills
-    const ids = new Set(data[0].profiles.find((p) => p.id === profile)?.skills ?? [])
-    return data[1].skills.filter((k) => ids.has(k.id))
-  }, [data, profile])
+    if (!data || !profiles) return noSkills
+    const ids = new Set(profiles.find((p) => p.id === profile)?.skills ?? [])
+    return data.skills.filter((k) => ids.has(k.id))
+  }, [data, profiles, profile])
+}
+
+// useRunProfile offers the run's owner and admins the other profiles of its
+// agent at the composer, and names the one it has while there is a choice.
+function useRunProfile(run: Run | undefined, profiles: Profile[] | undefined, onChange: () => void): { group?: PickerGroup; name?: string } {
+  const owns = useOwns(run)
+  if (!run || !profiles || !owns) return {}
+  const choices = switchable(profiles, run.profile)
+  if (choices.length < 2) return {}
+  return {
+    group: {
+      id: "profile",
+      label: "Profile",
+      value: run.profile ?? "",
+      onChange: (id) => {
+        if (id !== run.profile) api.update(run.id, { profile: id }).then(onChange, (e) => toast.error(e.message))
+      },
+      choices: choices.map((p) => ({ value: p.id, name: p.name })),
+    },
+    name: profiles.find((p) => p.id === run.profile)?.name,
+  }
 }
 
 // useOtherRuns lists the runs "@" offers beside this one: those of the
@@ -131,7 +149,13 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
   const credential = useRunCredential(run, busy, refresh)
   const expired = state === "expired"
   const title = view.title || run?.title || (run ? runTitle(run) : "")
-  const skills = useProfileSkills(run?.profile)
+  const { data: profileData } = usePolled(api.profiles, 60000)
+  const skills = useProfileSkills(run?.profile, profileData?.profiles)
+  // A profile brings its options, so what was picked here gives way.
+  const profile = useRunProfile(run, profileData?.profiles, () => {
+    config.reset()
+    refresh()
+  })
   const agentCommands = view.commands.length ? view.commands : catalog?.commands
   const commands = useMemo(() => withSkills(agentCommands ?? [], skills), [agentCommands, skills])
   const pending = openRequest(view)
@@ -301,7 +325,9 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
         busy={busy}
         disabled={expired}
         context={view.usage}
+        groupsFirst={profile.group && [profile.group]}
         groups={credential.group && [credential.group]}
+        profile={profile.name}
         credential={credential.name}
         placeholder={expired ? "This run has expired; its work state is gone." : busy ? `Reply, or redirect ${agent} while it works` : "Ask a follow-up"}
         onSubmit={(text, images) =>

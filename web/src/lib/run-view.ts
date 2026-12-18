@@ -440,6 +440,16 @@ function step(prev: RunView, e: FactoryEvent): RunView {
           (d.restart === "now" ? "; the sandbox restarts for it" : d.restart === "after the turn" ? "; it takes over when the agent has finished, with a new sandbox" : ""),
       )
       break
+    case "profile.changed":
+      notice(
+        `${d.by ? `${d.by} gave` : "Gave"} the agent the profile ${d.profile || "another one"}${d.from ? ` in place of ${d.from}` : ""}` +
+          (d.restart === "now"
+            ? "; the sandbox restarts for it, and the conversation goes on"
+            : d.restart === "after the turn"
+              ? "; it takes over when the agent has finished, with a new sandbox"
+              : "; it takes over with the next sandbox"),
+      )
+      break
     case "mcp.changed": {
       const names = ((d.servers ?? []) as { name: string }[]).map((m) => m.name)
       notice(

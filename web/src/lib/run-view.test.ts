@@ -149,6 +149,20 @@ test("a switch of standing says who made it, and dropped turns say so", () => {
   assert.equal(v.items[0]?.kind, "notice")
 })
 
+test("another profile says when it takes over", () => {
+  seq = 0
+  const v = apply(emptyView, [
+    ev("profile.changed", { profile: "Careful", from: "Builder", by: "Bob", restart: "now" }),
+    ev("profile.changed", { profile: "Builder", by: "Ada", restart: "after the turn" }),
+    ev("profile.changed", { profile: "Careful" }),
+  ])
+  assert.deepEqual(v.items.flatMap((it) => (it.kind === "notice" ? [it.text] : [])), [
+    "Bob gave the agent the profile Careful in place of Builder; the sandbox restarts for it, and the conversation goes on",
+    "Ada gave the agent the profile Builder; it takes over when the agent has finished, with a new sandbox",
+    "Gave the agent the profile Careful; it takes over with the next sandbox",
+  ])
+})
+
 test("destinations decided without a question are lines of their own", () => {
   seq = 0
   const v = apply(emptyView, [

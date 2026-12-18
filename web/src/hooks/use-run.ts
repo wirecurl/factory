@@ -1,4 +1,4 @@
-import { signedInName } from "@/hooks/use-auth"
+import { signedInName, useAuth } from "@/hooks/use-auth"
 import { createContext, createElement, useContext, useEffect, useRef, useState, type ReactNode } from "react"
 
 import { api, eventsURL, type FactoryEvent, type Project, type Run, type RunScope } from "@/lib/api"
@@ -127,4 +127,11 @@ export function useRun(id: string) {
 // as the one who triggered a run or answered a request.
 export function useOwner(): [string, (name: string) => void] {
   return [signedInName.current, () => {}]
+}
+
+// useOwns says whether the signed-in person decides what only a run's owner
+// and admins may; without sign-in there is no one but admins.
+export function useOwns(run: { owner: string } | undefined): boolean {
+  const { user } = useAuth()
+  return !!run && (!user || user.role === "admin" || run.owner.toLowerCase() === user.name.toLowerCase())
 }

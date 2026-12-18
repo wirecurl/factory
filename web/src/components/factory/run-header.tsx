@@ -20,8 +20,7 @@ import { Input } from "@/components/ui/input"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { useAuth } from "@/hooks/use-auth"
-import { useNow, usePolled, useProjects } from "@/hooks/use-run"
+import { useNow, useOwns, usePolled, useProjects } from "@/hooks/use-run"
 import { api, type ConfigOption, type CredentialKind, type HostView, type Run, type RunUsage } from "@/lib/api"
 import { branchSummary, needsPush } from "@/lib/branch"
 import { groupLinks } from "@/lib/links"
@@ -218,7 +217,9 @@ export function RunHeader({ run, view, title, host, b, busy, owner, pending, cha
   const { data: creds } = usePolled(api.credentials, 60000)
   const { data: profiles } = usePolled(api.profiles, 60000)
   const { data: use } = usePolled(() => api.runUsage(run.id), 15000, [run.id])
-  const { user } = useAuth()
+  // Only the run's owner and admins decide whether it stands, where it
+  // belongs and who sees it.
+  const owns = useOwns(run)
   const { data: projects } = useProjects()
   const [confirm, setConfirm] = useState(false)
   const state = viewState(run)
@@ -244,9 +245,6 @@ export function RunHeader({ run, view, title, host, b, busy, owner, pending, cha
   const act = (p: Promise<unknown>, ok?: string) =>
     p.then(() => { if (ok) toast.success(ok); onChange() }, (e) => toast.error(e.message))
   const total = use && use.requests > 0 ? tokenTotal(use.tokens) : 0
-  // Only the run's owner and admins decide whether it stands, where it
-  // belongs and who sees it; without sign-in there is no one but admins.
-  const owns = !user || user.role === "admin" || run.owner.toLowerCase() === user.name.toLowerCase()
   const kept = expired ? undefined : run.standing ? "standing" : run.expiresAt ? `kept until ${new Date(run.expiresAt).toLocaleDateString([], { month: "short", day: "numeric" })}` : `kept ${keepWords(run.keep)} after sleep`
   const blocked = busy ? "The agent is working; wait for it, or stop it first." : undefined
   const lastTurn = view.items.findLast((i) => i.kind === "turn")

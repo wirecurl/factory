@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import type { Run } from "./api.ts"
-import { ago, ownersOf, preview, rulesNote, runsOf, runsTabLabel, startedThisWeek, usageLabel, workingNow } from "./profile-view.ts"
+import type { Profile, Run } from "./api.ts"
+import { ago, ownersOf, preview, rulesNote, runsOf, runsTabLabel, startedThisWeek, switchable, usageLabel, workingNow } from "./profile-view.ts"
 
 const now = Date.parse("2026-11-20T12:00:00Z")
 const before = (hours: number) => new Date(now - hours * 3600 * 1000).toISOString()
@@ -20,6 +20,15 @@ test("runsOf finds the runs a worker started and the runs an advisor reads along
   assert.deepEqual(runsOf({ id: "w1", role: "worker" }, runs).map((r) => r.id), ["b", "a"])
   assert.deepEqual(runsOf({ id: "adv", role: "advisor" }, runs).map((r) => r.id), ["b", "c"])
   assert.deepEqual(runsOf({ id: "adv", role: "worker" }, runs), [])
+})
+
+test("switchable offers the worker profiles of the run's agent, and any when its profile is gone", () => {
+  const p = (id: string, agent: string, role: Profile["role"] = "worker"): Profile => ({ id, name: id, role, agent, default: false, changed: false, created: "", updated: "" })
+  const all = [p("build", "claude-code"), p("careful", "claude-code"), p("codex", "codex"), p("look", "claude-code", "advisor")]
+  assert.deepEqual(switchable(all, "build").map((x) => x.id), ["build", "careful"])
+  assert.deepEqual(switchable(all, "codex").map((x) => x.id), ["codex"])
+  assert.deepEqual(switchable(all, "deleted").map((x) => x.id), ["build", "careful", "codex"])
+  assert.deepEqual(switchable(all, undefined).map((x) => x.id), ["build", "careful", "codex"])
 })
 
 test("startedThisWeek counts the runs created in the last seven days", () => {

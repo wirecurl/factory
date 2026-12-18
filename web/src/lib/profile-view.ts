@@ -16,6 +16,15 @@ export function runsOf(p: Pick<Profile, "id" | "role">, runs: Run[]): Run[] {
     .sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated))
 }
 
+// switchable are the worker profiles a run may change to: those of its
+// agent, since the agent's session goes on. A run whose profile is gone may
+// take any.
+export function switchable(profiles: Profile[], current?: string): Profile[] {
+  const workers = profiles.filter((p) => p.role === "worker")
+  const now = workers.find((p) => p.id === current)
+  return now ? workers.filter((p) => p.agent === now.agent) : workers
+}
+
 // startedThisWeek are the runs started in the last seven days.
 export function startedThisWeek(runs: Run[], now = Date.now()): Run[] {
   return runs.filter((r) => {

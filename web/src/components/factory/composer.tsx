@@ -172,7 +172,9 @@ export interface ComposerProps {
   disabled?: boolean
   placeholder: string
   autoFocus?: boolean
-  // home: the label of the profile pill, such as "Claude Code · Opus"
+  // home: the label of the profile pill, such as "Claude Code · Opus";
+  // run: the profile's name, named first in the picker when it can be
+  // switched
   profile?: string
   groups?: PickerGroup[]
   groupsFirst?: PickerGroup[]
@@ -639,20 +641,26 @@ function ComposerInner({
                 options={options}
                 onConfig={onConfig}
                 groups={groups}
+                groupsFirst={groupsFirst}
                 trigger={
                   <Button
                     type="button"
                     variant="secondary"
-                    aria-label={credential ? "Model, effort, mode and credential" : "Model, effort and mode"}
+                    aria-label={`${profile ? "Profile, model" : "Model"}, effort${credential ? ", mode and credential" : " and mode"}`}
                     disabled={disabled}
                     // A pill of its own on the composer: inputs' surface on the
                     // light card, a step above it on the dark one.
                     className="min-w-0 shrink dark:bg-accent dark:hover:bg-accent/70"
                   >
-                    {/* The first choice, the model, always shows; the others
-                        give way to the field's other controls. */}
+                    {/* The first choice, the profile or the model, always
+                        shows; the others give way to the field's other
+                        controls. */}
                     {(() => {
-                      const labels = [...shownOptions(options).map((o) => ({ key: o.id, text: triggerLabel(o) })), ...(credential ? [{ key: "credential", text: credential }] : [])]
+                      const labels = [
+                        ...(profile ? [{ key: "profile", text: profile }] : []),
+                        ...shownOptions(options).map((o) => ({ key: o.id, text: triggerLabel(o) })),
+                        ...(credential ? [{ key: "credential", text: credential }] : []),
+                      ]
                       return (
                         <>
                           {labels[0] && <span className="shrink-0">{labels[0].text}</span>}

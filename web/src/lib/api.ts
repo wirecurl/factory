@@ -1137,6 +1137,8 @@ export const api = {
       wakeOnVisit?: boolean | "default"
       startApp?: boolean
       credential?: string
+      // another worker profile of the run's agent; only its owner and admins
+      profile?: string
       standing?: boolean
       // project "" takes the run out of every project
       project?: string
