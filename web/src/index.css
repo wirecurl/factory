@@ -195,11 +195,90 @@
   padding: 0 14px;
   font-family: var(--font-mono);
 }
+.prose-agent [data-streamdown="code-block"] > div:has(> [data-streamdown="code-block-actions"]) {
+  top: 0;
+  right: 8px;
+  height: 30px;
+}
 .prose-agent [data-streamdown="code-block-actions"] {
+  gap: 2px;
   border: 0 !important;
   background: transparent !important;
   backdrop-filter: none !important;
   padding: 0 !important;
+}
+/* Tables are a box like the steps: on --card, the rows on hairlines, the
+   actions at the right end of the head row. */
+.prose-agent [data-streamdown="table-wrapper"] {
+  position: relative;
+  gap: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--card);
+}
+.prose-agent [data-streamdown="table-wrapper"] > div:first-child:not(:last-child) {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: 0;
+  /* One pixel short of the head row, so its hairline runs on under it. */
+  height: 35px;
+  padding: 1px 6px 0 16px;
+  gap: 2px;
+  border-radius: 0 var(--radius-md) 0 0;
+  background: linear-gradient(to right, transparent, var(--card) 12px);
+}
+.prose-agent [data-streamdown="table-wrapper"] > div:last-child {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.prose-agent [data-streamdown="table"] {
+  margin: 0;
+}
+.prose-agent [data-streamdown="table-header"] {
+  background: transparent;
+}
+.prose-agent [data-streamdown="table-header-cell"] {
+  height: 36px;
+  padding: 0 14px;
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+/* Room for the three actions, so the last heading never runs under them. */
+.prose-agent [data-streamdown="table-wrapper"]:has(> div:first-child:not(:last-child)) [data-streamdown="table-header-cell"]:last-child {
+  padding-right: 96px;
+}
+.prose-agent [data-streamdown="table-cell"] {
+  padding: 8px 14px;
+  vertical-align: top;
+}
+/* The copy and download buttons sit in a wrapper for their menu; as a block
+   it lays them on a text line, below the fullscreen button. */
+[data-streamdown="table-wrapper"] > div:first-child > div:has(> button) {
+  display: flex;
+  align-items: center;
+}
+.prose-agent :is([data-streamdown="code-block-actions"], [data-streamdown="table-wrapper"] > div:first-child:not(:last-child)) {
+  & > button,
+  & > div > button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border-radius: 8px;
+    &:hover:not(:disabled) {
+      background: var(--accent);
+    }
+    & svg {
+      width: 14px;
+      height: 14px;
+    }
+  }
 }
 .prose-agent [data-streamdown="code-block-body"] {
   border: 0 !important;
