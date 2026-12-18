@@ -358,6 +358,17 @@ func (f *Fleet) SetCredential(ctx context.Context, runID, credID, name, from, by
 	return c.Update(ctx, runID, hostapi.UpdateRequest{Credential: &change})
 }
 
+// SetProfile gives a run's worker another profile, with the files its agent
+// gets for it. The caller has checked that the run may have it.
+func (f *Fleet) SetProfile(ctx context.Context, runID, profileID, name, from, by string) (host.Run, error) {
+	c, run, err := f.hostOf(runID)
+	if err != nil {
+		return host.Run{}, err
+	}
+	change := host.ProfileChange{Profile: profileID, Kit: f.kit(runID, profileID, run.Repo), Name: name, From: from, By: by}
+	return c.Update(ctx, runID, hostapi.UpdateRequest{Profile: &change})
+}
+
 func (f *Fleet) Delete(ctx context.Context, runID string) (host.Run, error) {
 	if w := f.waitingFor(runID); w != nil && w.New {
 		f.unqueue(runID)

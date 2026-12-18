@@ -940,6 +940,9 @@ func (s *Server) updateRun(w http.ResponseWriter, r *http.Request) {
 		StartApp *bool `json:"startApp"`
 		// Credential switches the credential the run's agent uses.
 		Credential *string `json:"credential"`
+		// Profile gives the run's worker another profile of its agent; only
+		// its owner and admins may.
+		Profile *string `json:"profile"`
 		// Standing makes the run standing or not; only its owner and admins
 		// may.
 		Standing *bool `json:"standing"`
@@ -1039,9 +1042,15 @@ func (s *Server) updateRun(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if body.Profile != nil {
+		if code, err := s.switchProfile(r, id, *body.Profile); err != nil {
+			fail(w, code, err.Error())
+			return
+		}
+	}
 	var run host.Run
 	if onlyPlace := body.IdleTimeout == nil && body.Keep == nil && body.Roles == nil && body.Services == nil &&
-		len(body.WakeOnVisit) == 0 && body.StartApp == nil && body.Credential == nil && body.Standing == nil; onlyPlace && place != nil {
+		len(body.WakeOnVisit) == 0 && body.StartApp == nil && body.Credential == nil && body.Profile == nil && body.Standing == nil; onlyPlace && place != nil {
 		// Where a run belongs is the server's; its host need not be there.
 		stored, err := s.Store.Load(id)
 		if err != nil {

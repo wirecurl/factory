@@ -381,6 +381,8 @@ type UpdateRequest struct {
 	App *host.AppDecision `json:"app,omitempty"`
 	// Credential, when set, switches the credential of the run's agent.
 	Credential *host.CredentialChange `json:"credential,omitempty"`
+	// Profile, when set, gives the run's worker another profile.
+	Profile *host.ProfileChange `json:"profile,omitempty"`
 	// Reach, when set, settles a destination the run asks for.
 	Reach *host.ReachDecision `json:"reach,omitempty"`
 	// MCP, when set, replaces the run's MCP servers.
@@ -407,6 +409,12 @@ func (h *Host) update(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Credential != nil {
 		if _, err := h.Manager.SetCredential(id, *req.Credential); err != nil {
+			fail(w, http.StatusConflict, CodeConflict, err)
+			return
+		}
+	}
+	if req.Profile != nil {
+		if _, err := h.Manager.SetProfile(id, *req.Profile); err != nil {
 			fail(w, http.StatusConflict, CodeConflict, err)
 			return
 		}

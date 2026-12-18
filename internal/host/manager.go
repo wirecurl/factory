@@ -167,14 +167,15 @@ type sandbox struct {
 	// host reaches the sandbox's ports through.
 	ready bool
 	// env is what the agent got for its credential when the sandbox
-	// started; pendingCred is a credential of another kind that takes over
-	// once the agent is idle.
-	env         map[string]string
-	pendingCred *CredentialChange
-	touched     time.Time
-	adv         advising
-	ctx         contextState
-	hand        handing
+	// started; pendingCred is a credential of another kind, pendingProfile
+	// another profile, that take over once the agent is idle.
+	env            map[string]string
+	pendingCred    *CredentialChange
+	pendingProfile *ProfileChange
+	touched        time.Time
+	adv            advising
+	ctx            contextState
+	hand           handing
 	// asides is how many questions about the code wait for an answer.
 	asides int
 	// closed means the sandbox has ended and its log file is closed; gitOp
@@ -1162,7 +1163,7 @@ func (sb *sandbox) handle(e event.Event) {
 			if !sb.busy() {
 				sb.endBusyLocked(failure)
 				t.done <- err
-				if sb.applyPendingCredentialLocked() {
+				if sb.applyPendingLocked() {
 					return
 				}
 				if failure == "" && d.Turn != handTurn {

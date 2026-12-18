@@ -37,6 +37,8 @@ const (
 	PreviewPorts    = "preview.ports"
 	// The run's credential was switched.
 	CredentialChanged = "credential.changed"
+	// The run's worker was given another profile.
+	ProfileChanged = "profile.changed"
 	// Servers the host starts again in a woken sandbox.
 	ServiceStarted = "service.started"
 	ServiceExited  = "service.exited"

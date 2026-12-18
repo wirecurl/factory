@@ -78,18 +78,28 @@ func (m *Manager) SetCredential(runID string, c CredentialChange) (Run, error) {
 	return sb.run.copy(), m.Store.Save(sb.run)
 }
 
-// applyPendingCredentialLocked takes over a credential of another kind that
-// was chosen while the agent worked, now that it is idle, and ends the
-// sandbox so the next one starts with it. It reports whether it did.
-func (sb *sandbox) applyPendingCredentialLocked() bool {
-	c := sb.pendingCred
-	if c == nil {
+// applyPendingLocked takes over what was chosen while the agent worked and
+// needs a new sandbox, a credential of another kind or another profile, now
+// that the agent is idle, and ends the sandbox so the next one starts with
+// it. It reports whether it did.
+func (sb *sandbox) applyPendingLocked() bool {
+	cred, prof := sb.pendingCred, sb.pendingProfile
+	if cred == nil && prof == nil {
 		return false
 	}
-	sb.pendingCred = nil
-	applyCredential(sb.run, TurnOptions{Credential: c.Credential, Env: c.Env})
+	sb.pendingCred, sb.pendingProfile = nil, nil
+	reason := restartReason
+	if cred != nil {
+		applyCredential(sb.run, TurnOptions{Credential: cred.Credential, Env: cred.Env})
+	}
+	if prof != nil {
+		applyCredential(sb.run, TurnOptions{Profile: prof.Profile, Kit: prof.Kit})
+		if cred == nil {
+			reason = profileRestart
+		}
+	}
 	_ = sb.m.Store.Save(sb.run)
-	sb.stopLocked(restartReason)
+	sb.stopLocked(reason)
 	return true
 }
 
