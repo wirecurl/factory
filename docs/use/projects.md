@@ -18,7 +18,11 @@ Beside the name, the repository: **No repository · Connect** until there is one
 - **New runs**: the profile and machine they start from, and who sees them. A profile or machine removed since gives way to the server's default.
 - **People**: the owner and the people added. They start runs in the project and see what is shared with it.
 
-Only the project's owner and admins change or delete it. Deleting a project keeps its runs, without a project and private.
+Only the project's owner and admins change or delete it. Deleting a project keeps its runs, without a project and private, and removes its folders.
+
+## The project's folder
+
+The runs of a project share a folder, `/project` in their sandboxes, that outlives every run: for notes, test data, downloads, anything later runs should find. Every run of the project uses it, private ones too, and its agent is told about it; the code itself belongs in the repository, in `/work`. Each machine has its own folder for the project, so runs on different machines do not see each other's. A run moved to another project gets that project's folder with its next sandbox.
 
 ## Who sees a run
 

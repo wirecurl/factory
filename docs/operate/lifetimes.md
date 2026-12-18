@@ -32,7 +32,7 @@ Every minute, and on demand, each host compares its runs with what Docker has an
 
 - containers of runs that are gone, sandboxes that are not their run's current one, sandboxes past their longest life;
 - volumes of runs whose retention has passed, never a standing run's (the run becomes **expired**: its conversation stays readable, its work is gone; for a run in a repository, unpushed commits and uncommitted changes are kept first, see [Git and GitHub](../use/git.md#when-the-work-state-goes));
-- volumes and containers that belong to no run, and the package caches of repositories no run on the host works in any more;
+- volumes and containers that belong to no run, the package caches of repositories no run on the host works in any more, and the folders of deleted projects;
 - events of standing runs older than **Standing run history**, on the hosts and in the server's copies; a run with an awake sandbox waits for the next time.
 
 Objects younger than two minutes are left alone, so cleanup never races a run being created. Cleanup only touches objects Factory labeled, and only its own host's.

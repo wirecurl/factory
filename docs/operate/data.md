@@ -28,7 +28,7 @@ On every host (the server's own host uses the same directory):
 | `link/` (joined hosts) or `link-local/` (the server's own) | the host's key, certificate and the server's authority |
 | `settings.json`, `agent.json` | the lifetime defaults the server sent, and what the host learned about its agent |
 
-A run's work itself is in Docker volumes named `factory-<run>-work` and `factory-<run>-home`. The package caches the runs of a repository share are in `factory-cache-<repository>`; it goes once no run of the repository is left on the host.
+A run's work itself is in Docker volumes named `factory-<run>-work` and `factory-<run>-home`. The package caches the runs of a repository share are in `factory-cache-<repository>`; it goes once no run of the repository is left on the host. A project's folder is in `factory-project-<project>` on each host its runs worked on; it goes with the project.
 
 ## Backups
 
