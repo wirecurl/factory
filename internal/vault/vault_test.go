@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -91,5 +92,53 @@ func TestSecretsAreCheckedAndDefaultsMove(t *testing.T) {
 	v.Used(a.ID, 200, "", map[string]string{"anthropic-ratelimit-unified-5h-utilization": "0.2"})
 	if c, _ := v.Get(a.ID); c.Requests != 1 || c.Limits["anthropic-ratelimit-unified-5h-utilization"] != "0.2" {
 		t.Fatalf("use = %+v", c)
+	}
+}
+
+// TestLendPicksOnlyWhatTheRunMayUse lends to a run whose person may use
+// only what may allows: Bob's subscription and shared keys.
+func TestLendPicksOnlyWhatTheRunMayUse(t *testing.T) {
+	v, err := Open(t.TempDir(), filepath.Join(t.TempDir(), "k"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	notLent := errors.New("not Bob's")
+	bobs := func(c Credential) error {
+		if info, _ := Info(c.Kind); info.Personal && c.Owner != "bob" {
+			return notLent
+		}
+		return nil
+	}
+	if _, _, err := v.Lend("anthropic", "", bobs); !errors.Is(err, ErrNoCredential) {
+		t.Fatalf("with nothing connected: %v", err)
+	}
+	ada, _ := v.Add("Ada's Max", ClaudeSubscription, "ada", subToken)
+	// The default is Ada's, and nothing else is there.
+	if _, _, err := v.Lend("anthropic", "", bobs); !errors.Is(err, notLent) || !strings.Contains(err.Error(), "No other credential") {
+		t.Fatalf("only Ada's there: %v", err)
+	}
+	// Named, it is refused, not swapped for another.
+	key, _ := v.Add("Team key", AnthropicAPIKey, "", apiKey)
+	if _, _, err := v.Lend("anthropic", ada.ID, bobs); !errors.Is(err, notLent) {
+		t.Fatalf("Ada's named for Bob: %v", err)
+	}
+	if c, s, err := v.Lend("anthropic", "", bobs); err != nil || c.ID != key.ID || s != apiKey {
+		t.Fatalf("Bob without a subscription = %s %v, want the shared key", c.ID, err)
+	}
+	// His own subscription goes before a shared key, the default before both.
+	bob, _ := v.Add("Bob's Pro", ClaudeSubscription, "bob", subToken)
+	if c, _, _ := v.Lend("anthropic", "gone", bobs); c.ID != bob.ID {
+		t.Fatalf("Bob's run whose credential is gone = %s, want his subscription", c.ID)
+	}
+	if _, err := v.Update(key.ID, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if c, _, _ := v.Lend("anthropic", "", bobs); c.ID != key.ID {
+		t.Fatalf("Bob with the shared key as default = %s", c.ID)
+	}
+	// A credential of another provider is not the run's.
+	gh, _ := v.Add("GitHub", GitHubToken, "", "github_pat_cccccccccccccccccccccc")
+	if c, _, _ := v.Lend("anthropic", gh.ID, bobs); c.ID != key.ID {
+		t.Fatalf("a GitHub token named for the agent = %s, want the default", c.ID)
 	}
 }

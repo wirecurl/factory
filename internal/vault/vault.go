@@ -477,6 +477,66 @@ func (v *Vault) Resolve(provider, id string) (Credential, error) {
 	return c, err
 }
 
+// ErrNoCredential means no credential for the provider is connected.
+var ErrNoCredential = errors.New("no credential is connected; add one in Settings, Credentials")
+
+// Lend picks the credential a run's agent uses for a provider. may says
+// whether the run may use one. The one with id is taken if it is still
+// there, or refused with may's reason; it is never swapped for another.
+// Without it, the first the run may use of: the default, a subscription
+// (which may allows only of the run's own person), a shared one, oldest
+// first. The secret comes along; the caller must not keep or log it.
+func (v *Vault) Lend(provider, id string, may func(Credential) error) (Credential, string, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if r := v.creds[id]; r != nil && r.Provider == provider {
+		if err := may(r.Credential); err != nil {
+			return Credential{}, "", err
+		}
+		return v.lentLocked(r)
+	}
+	rank := func(r *record) int {
+		switch info, _ := Info(r.Kind); {
+		case r.Default:
+			return 0
+		case info.Personal:
+			return 1
+		}
+		return 2
+	}
+	var pick *record
+	var refused error
+	for _, r := range v.creds {
+		if r.Provider != provider {
+			continue
+		}
+		if err := may(r.Credential); err != nil {
+			if refused == nil || r.Default {
+				refused = err
+			}
+			continue
+		}
+		if pick == nil || rank(r) < rank(pick) || rank(r) == rank(pick) && r.Created.Before(pick.Created) {
+			pick = r
+		}
+	}
+	switch {
+	case pick != nil:
+		return v.lentLocked(pick)
+	case refused != nil:
+		return Credential{}, "", fmt.Errorf("%w. No other credential may be used for this run: add your own subscription or a shared API key in Settings, Credentials", refused)
+	}
+	return Credential{}, "", fmt.Errorf("%s: %w", provider, ErrNoCredential)
+}
+
+func (v *Vault) lentLocked(r *record) (Credential, string, error) {
+	secret, err := v.open(r)
+	if err != nil {
+		return Credential{}, "", err
+	}
+	return r.Credential, secret, nil
+}
+
 // Used records a request made with a credential: its status and, when
 // the answer had them, the provider's rate limit headers.
 func (v *Vault) Used(id string, status int, errMsg string, limits map[string]string) {
