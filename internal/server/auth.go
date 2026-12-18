@@ -106,6 +106,7 @@ func (s *Server) authRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/me/passkeys/{id}", s.removePasskey)
 	mux.HandleFunc("POST /api/me/keys", s.newKey)
 	mux.HandleFunc("DELETE /api/me/keys/{id}", s.removeKey)
+	mux.HandleFunc("GET /api/people", s.listPeople)
 	mux.HandleFunc("GET /api/users", s.listUsers)
 	mux.HandleFunc("POST /api/users/invites", s.newInvite)
 	mux.HandleFunc("DELETE /api/users/invites/{hash}", s.removeInvite)
@@ -296,6 +297,21 @@ func (s *Server) removeKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// Person is someone who may use the server, as everyone may see them: to
+// add them to a project.
+type Person struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+func (s *Server) listPeople(w http.ResponseWriter, r *http.Request) {
+	out := []Person{}
+	for _, u := range s.Auth.Store.Users() {
+		out = append(out, Person{ID: u.ID, Name: u.Name})
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {

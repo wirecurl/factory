@@ -355,6 +355,7 @@ A project is a workspace: a name, at most one repository, defaults for new runs,
 | `GET /api/projects/{id}` | One project. |
 | `PATCH /api/projects/{id}` | Changes it. Only its owner and admins; members get 403. |
 | `DELETE /api/projects/{id}` | Removes it. Its runs stay, without a project and private. Only its owner and admins. |
+| `GET /api/people` | Everyone who may use the server, as `{"id", "name"}`, to add to a project. |
 
 ```json
 PATCH /api/projects/{id}

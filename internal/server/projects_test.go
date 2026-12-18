@@ -403,3 +403,18 @@ func TestANewRunWorksInItsProjectsRepository(t *testing.T) {
 		t.Errorf("a token for the project's repository: %d %s", code, body)
 	}
 }
+
+func TestEveryoneMayListThePeopleToAddToAProject(t *testing.T) {
+	e, keys, _, ids := projectEnv(t)
+	code, body := callAs(t, e, keys["Cy"], "GET", "/api/people", "")
+	var people []Person
+	if err := json.Unmarshal([]byte(body), &people); code != 200 || err != nil {
+		t.Fatalf("GET /api/people = %d %s", code, body)
+	}
+	if !slices.Contains(people, Person{ID: ids["Bob"], Name: "Bob"}) || len(people) != 3 || strings.Contains(body, "passkeys") {
+		t.Fatalf("people: %s", body)
+	}
+	if code, _ := callAs(t, e, keys["Cy"], "GET", "/api/users", ""); code != 403 {
+		t.Fatalf("a member listed the users with their passkeys: %d", code)
+	}
+}
