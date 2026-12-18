@@ -291,8 +291,8 @@ func failCode(w http.ResponseWriter, status int, err error) {
 	fail(w, status, err.Error())
 }
 
-// listRuns lists the runs of the person asking; with ?scope=all every run
-// on the server, for admins.
+// listRuns lists the runs of the person asking, newest first; with
+// ?scope=all every run on the server, for admins.
 func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
 	var all bool
 	switch r.URL.Query().Get("scope") {
@@ -319,6 +319,7 @@ func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
 			out = append(out, run)
 		}
 	}
+	slices.Reverse(out) // the store lists them oldest first
 	writeJSON(w, http.StatusOK, out)
 }
 

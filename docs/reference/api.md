@@ -12,7 +12,7 @@ Requests and answers are JSON. Errors are `{"error": "message"}` with a status: 
 
 | Request | What it does |
 |---|---|
-| `GET /api/runs` | Your runs. Admins get every run on the server with `?scope=all`; anyone else gets 403 for it. |
+| `GET /api/runs` | Your runs, newest first. Admins get every run on the server with `?scope=all`; anyone else gets 403 for it. |
 | `GET /api/runs/{id}` | One run. |
 | `POST /api/runs` | Starts a run. Answers once the turn has begun, or with the run in the queue (`queue`) when no machine has room. |
 | `POST /api/runs/{id}/turns` | Sends a message. While the agent works, it joins the turn in progress. When the run sleeps and its machine has no room to wake it, the message waits in the queue (`queue`); another message joins it. With `"session": "new"` the agent takes it in a new session; see [A new session](#a-new-session). |

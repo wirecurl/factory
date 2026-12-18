@@ -2,9 +2,12 @@ package server
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"factory/internal/host"
 )
 
 func TestMCPStartsAndFollowsARun(t *testing.T) {
@@ -68,5 +71,30 @@ func TestMCPStartsAndFollowsARun(t *testing.T) {
 	}
 	if r := rpc(7, "nope", nil); r["error"] == nil {
 		t.Fatalf("unknown method: %v", r)
+	}
+}
+
+func TestListRunsGivesTheNewestFirst(t *testing.T) {
+	e := newEnv(t)
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for i, id := range []string{"20260101-000000-aaaaaa", "20260102-000000-bbbbbb", "20260103-000000-cccccc"} {
+		if err := e.central.Put(&host.Run{ID: id, Owner: "ada", State: host.StateIdle, Created: base.Add(time.Duration(i) * 24 * time.Hour)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, body := do(t, "GET", e.ts.URL+"/api/runs", "")
+	var list []host.Run
+	_ = json.Unmarshal([]byte(body), &list)
+	var got []string
+	for _, r := range list {
+		got = append(got, r.ID)
+	}
+	if !slices.Equal(got, []string{"20260103-000000-cccccc", "20260102-000000-bbbbbb", "20260101-000000-aaaaaa"}) {
+		t.Fatalf("GET /api/runs = %v, want the newest first", got)
+	}
+	b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+		"params": map[string]any{"name": "list_runs", "arguments": map[string]any{"limit": 1}}})
+	if _, text := do(t, "POST", e.ts.URL+"/mcp", string(b)); !strings.Contains(text, "cccccc") || strings.Contains(text, "aaaaaa") {
+		t.Fatalf("list_runs with limit 1 = %s", text)
 	}
 }
