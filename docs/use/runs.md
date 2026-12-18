@@ -2,7 +2,7 @@
 
 ## Starting a run
 
-On **Home**, write what you want in the composer and press Enter. Shift+Enter makes a new line.
+On **Home**, or on a [project](./projects.md)'s page to start it there, write what you want in the composer and press Enter. **New run** in the sidebar, or the key C, leads to the composer. Shift+Enter makes a new line.
 
 - **Pictures**: paste them from the clipboard, drop them on the page, or pick them with the plus button. Up to ten per message; large ones are scaled down before sending. Useful for screenshots of bugs or designs.
 - **Profile and options**: the button next to the plus shows the profile the run starts from and its model, for example "Builder · Default model". Behind it you choose:
@@ -40,7 +40,7 @@ The conversation shows, in order:
 
 ## Answering the agent
 
-When the agent asks for permission or has a question, the run's state becomes **waiting**, the run appears under "Needs you" in the list of runs and on the overview, and a card docks above the composer:
+When the agent asks for permission or has a question, the run's state becomes **waiting**, the run appears under "Needs you" in the sidebar and on the overview, and a card docks above the composer:
 
 - **Permission**: what the agent wants to do in plain words, the exact command, and the options the agent offers, such as "Allow once", "Always allow …" and "Deny".
 - **Question**: a form with the agent's choices or fields. You can also reply in your own words.

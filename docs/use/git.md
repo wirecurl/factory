@@ -64,7 +64,7 @@ These steps run in the run's sandbox. If it is asleep, it wakes for them. While 
 
 **Open pull request** pushes the branch, then opens a pull request from it against the base. The title defaults to the run's title. The description defaults to what the agent said at the end of its last turn, with a line saying which run and person it comes from and, if the run has a `source`, a link to the ticket. You can change both, and choose whether it is a draft.
 
-If a pull request from the branch is open already, Factory takes it up instead of opening another one. The pull request shows in the run's header and in the run list. Its state (open, draft, merged, closed) is looked up on GitHub every now and then while the run's page is open. Further pushes to the branch update the pull request as usual.
+If a pull request from the branch is open already, Factory takes it up instead of opening another one. The pull request shows in the run's header, in the sidebar and on its project's **Pull requests** tab. Its state (open, draft, merged, closed) is looked up on GitHub every now and then while the run's page is open. Further pushes to the branch update the pull request as usual.
 
 ## When the work state goes
 

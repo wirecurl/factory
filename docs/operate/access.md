@@ -29,7 +29,7 @@ Admins invite people in **Settings → People and access**: a name, a role, and 
 | Role | May |
 |---|---|
 | Member | Start and continue their own runs, answer their requests, decide what their runs may reach off the allowlist, make projects and add people to them, see the settings, make their own API keys |
-| Admin | Also see and act on every run (the run list's **All runs**) and every project, change settings, credentials, network rules, hosts, profiles, skills, domains, and who may use Factory |
+| Admin | Also see and act on every run (**All runs** in the sidebar's menu) and every project, change settings, credentials, network rules, hosts, profiles, skills, domains, and who may use Factory |
 
 Members see their own runs and those shared with a project they are in, in the interface, the API and MCP alike; any other run answers as if it did not exist. Projects are private to their owner and the people they add. A run in a project is private unless the project shares its runs by default or the run's owner shares it. Who sees a shared run may read it, write to it and answer its requests; only its owner and admins delete it, move it, share it and decide what it may reach.
 

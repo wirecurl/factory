@@ -36,6 +36,7 @@ export default defineConfig({
         text: "Using Factory",
         items: [
           { text: "Runs and conversations", link: "/use/runs" },
+          { text: "Projects", link: "/use/projects" },
           { text: "Workspace: changes, files, preview", link: "/use/workspace" },
           { text: "Git and GitHub", link: "/use/git" },
           { text: "Agent profiles", link: "/use/profiles" },
