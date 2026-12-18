@@ -11,7 +11,7 @@ import { useAuth } from "@/hooks/use-auth"
 import { useHosts } from "@/hooks/use-hosts"
 import { usePhone } from "@/hooks/use-media"
 import { useOwner, usePolled, useRuns } from "@/hooks/use-run"
-import { api, type Catalog, type HostView, type ProfilesView } from "@/lib/api"
+import { api, type Catalog, type HostView, type ProfilesView, type Project } from "@/lib/api"
 import {
   activity, credentialsLine, domainsLine, gitLine, imageLine, lifetimesLine, membersLine, networkLine, profilesLine,
   repositoriesInUse, statusSentence,
@@ -32,7 +32,9 @@ import { useConfigChoices } from "./run-page"
 
 // MachinePicker is the machine a new run goes to: any, the least busy, or
 // one picked by name. Machines that are offline are shown but not offered.
-function MachinePicker({ hosts, value, onChange, disabled }: { hosts: HostView[]; value: string; onChange: (v: string) => void; disabled?: boolean }) {
+// Where a project names a machine, "any" is not offered: the server would
+// take the project's.
+function MachinePicker({ hosts, value, onChange, disabled, any = true }: { hosts: HostView[]; value: string; onChange: (v: string) => void; disabled?: boolean; any?: boolean }) {
   const current = hosts.find((h) => h.id === value)
   return (
     <DropdownMenu>
@@ -45,7 +47,7 @@ function MachinePicker({ hosts, value, onChange, disabled }: { hosts: HostView[]
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-64">
         <DropdownMenuRadioGroup value={value} onValueChange={onChange}>
-          <DropdownMenuRadioItem value="auto">Any machine, the least busy</DropdownMenuRadioItem>
+          {any && <DropdownMenuRadioItem value="auto">Any machine, the least busy</DropdownMenuRadioItem>}
           {hosts.map((h) => (
             <DropdownMenuRadioItem key={h.id} value={h.id} disabled={!h.connected}>
               <span>{h.name}</span>
@@ -60,15 +62,16 @@ function MachinePicker({ hosts, value, onChange, disabled }: { hosts: HostView[]
 
 // NewRun is the start line: the task, and beside it the repository, the
 // profile and the machine the run gets. The plus in the toolbar focuses it
-// (the composer listens for factory:new-run).
-function NewRun({ catalog, profileData }: { catalog?: Catalog; profileData?: ProfilesView }) {
+// (the composer listens for factory:new-run). In a project the run works in
+// the project's repository and starts from its profile and machine.
+export function NewRun({ catalog, profileData, project }: { catalog?: Catalog; profileData?: ProfilesView; project?: Project }) {
   // A phone would raise its keyboard over the page as it opens.
   const phone = usePhone()
   const [, navigate] = useLocation()
   const [owner] = useOwner()
   const workers = (profileData?.profiles ?? []).filter((p) => p.role === "worker")
   const advisors = (profileData?.profiles ?? []).filter((p) => p.role === "advisor")
-  const [picked, setPicked] = useState<string>()
+  const [picked, setPicked] = useState(project?.defaults.profile)
   // The advisor follows its setting until it is picked here.
   const [advisorPick, setAdvisorPick] = useState<string>()
   const advisorDefault = profileData?.roles.advisor?.on ? (advisors.find((p) => p.default)?.id ?? "off") : "off"
@@ -82,7 +85,9 @@ function NewRun({ catalog, profileData }: { catalog?: Catalog; profileData?: Pro
   const config = useConfigChoices(base, undefined)
   const { snapshot } = useHosts()
   const hosts = (snapshot?.hosts ?? []).filter((h) => !h.removed)
-  const [host, setHost] = useState("auto")
+  const [host, setHost] = useState(project?.defaults.host ?? "auto")
+  // A machine removed since is no choice.
+  const machine = hosts.some((h) => h.id === host) ? host : "auto"
   const [repo, setRepo] = useRepoChoice()
   const model = selectOptions(config.options).find((o) => o.category === "model")
   const profile = [
@@ -110,8 +115,8 @@ function NewRun({ catalog, profileData }: { catalog?: Catalog; profileData?: Pro
         disabled={!owner}
         extra={
           <>
-            <RepoPicker value={repo} onChange={setRepo} disabled={!owner} />
-            {hosts.length > 1 && <MachinePicker hosts={hosts} value={host} onChange={setHost} disabled={!owner} />}
+            {!project && <RepoPicker value={repo} onChange={setRepo} disabled={!owner} />}
+            {hosts.length > 1 && <MachinePicker hosts={hosts} value={machine} onChange={setHost} disabled={!owner} any={machine === "auto" || !project?.defaults.host} />}
           </>
         }
         groupsFirst={(workers.length > 1 ? [{
@@ -131,8 +136,8 @@ function NewRun({ catalog, profileData }: { catalog?: Catalog; profileData?: Pro
         onSubmit={async (prompt, images) => {
           try {
             const run = await api.start({ prompt, images, owner, config: chosen(), profile: current?.id, credential: cred.picked,
-              roles: advisors.length > 0 ? { advisor: advisor === "off" ? "" : advisor } : undefined, host: host === "auto" ? undefined : host,
-              repo: repo.repo || undefined, base: repo.repo && repo.base ? repo.base : undefined })
+              roles: advisors.length > 0 ? { advisor: advisor === "off" ? "" : advisor } : undefined, host: machine === "auto" ? undefined : machine,
+              ...(project ? { project: project.id } : { repo: repo.repo || undefined, base: repo.repo && repo.base ? repo.base : undefined }) })
             navigate(`/runs/${run.id}`)
           } catch (e: any) {
             toast.error(e.message)
