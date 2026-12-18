@@ -14,7 +14,8 @@ import { api, type HostView, type Profile, type Run } from "@/lib/api"
 import { healthy, hostLoad, plural } from "@/lib/hosts"
 import { awakeOn, duration, sleepAfter } from "@/lib/machines"
 import { secondNavOf, settingsPages, type AreaId } from "@/lib/nav"
-import { inScope, runNote, sidebarGroups, type GroupBy, type RunGroup, type Scope } from "@/lib/run-groups"
+import type { RunScope } from "@/lib/api"
+import { runNote, sidebarGroups, type GroupBy, type RunGroup } from "@/lib/run-groups"
 import { activeSetting } from "@/lib/settings-nav"
 import { since } from "@/lib/since"
 import { bucket, viewState } from "@/lib/states"
@@ -232,13 +233,9 @@ function Runs({ page }: { page?: boolean }) {
   const { user } = useAuth()
   const { layout, set } = useLayout()
   const [, params] = useRoute("/runs/:id")
-  const all = runs ?? []
-  const me = user?.name ?? ""
-  // The choice between one's own and everyone's runs only shows once there
-  // is someone else.
-  const others = all.some((r) => r.owner.trim().toLowerCase() !== me.trim().toLowerCase())
-  const scope: Scope = others ? layout.scope : "everyone"
-  const shown = inScope(all, scope, me)
+  const shown = runs ?? []
+  // Only admins may list every run on the server.
+  const admin = user?.role === "admin"
   const groups = sidebarGroups(shown, layout.groupBy, page ? Infinity : undefined)
   const active = shown.filter((r) => bucket(r) === "working").length
   return (
@@ -249,15 +246,15 @@ function Runs({ page }: { page?: boolean }) {
       live={{ on: !error, text: error ? "Not connected" : active > 0 ? `${active} active` : "nothing running" }}
       actions={
         <>
-          {others && (
+          {admin && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <IconButton label="Filter runs"><ListFilterIcon /></IconButton>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-44">
-                <DropdownMenuRadioGroup value={layout.scope} onValueChange={(v) => set({ scope: v as Scope })}>
-                  <DropdownMenuRadioItem value="everyone">Everyone's runs</DropdownMenuRadioItem>
+                <DropdownMenuRadioGroup value={layout.scope} onValueChange={(v) => set({ scope: v as RunScope })}>
                   <DropdownMenuRadioItem value="mine">My runs</DropdownMenuRadioItem>
+                  <DropdownMenuRadioItem value="all">All runs</DropdownMenuRadioItem>
                 </DropdownMenuRadioGroup>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -279,7 +276,7 @@ function Runs({ page }: { page?: boolean }) {
     >
       <RunGroups groups={groups} current={params?.id} />
       {runs && shown.length === 0 && (
-        <p className="note px-2.5 py-1.5">{all.length === 0 ? "No runs yet. Start one from the overview." : "None of the runs are yours."}</p>
+        <p className="note px-2.5 py-1.5">No runs yet. Start one from the overview.</p>
       )}
     </Column>
   )

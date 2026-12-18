@@ -5,7 +5,6 @@
 import type { Run } from "./api.ts"
 import { bucket, viewState, type Bucket, type ViewState } from "./states.ts"
 
-export type Scope = "mine" | "everyone"
 export type GroupBy = "status" | "repository"
 
 export interface RunGroup {
@@ -35,14 +34,6 @@ function newestFirst(a: Run, b: Run): number {
 
 function active(run: Run): boolean {
   return rank[bucket(run)] < 2
-}
-
-// inScope keeps the runs of one person, or all of them. Names compare
-// without case, as the server writes them the way they were typed.
-export function inScope(runs: Run[], scope: Scope, owner: string): Run[] {
-  const me = owner.trim().toLowerCase()
-  if (scope === "everyone" || !me) return runs
-  return runs.filter((r) => r.owner.trim().toLowerCase() === me)
 }
 
 // repoShort is a repository without its owner: "acme/shop" is "shop".

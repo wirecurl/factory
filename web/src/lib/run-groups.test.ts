@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import type { Run } from "./api.ts"
-import { inScope, repoShort, runNote, sidebarGroups } from "./run-groups.ts"
+import { repoShort, runNote, sidebarGroups } from "./run-groups.ts"
 
 let n = 0
 function run(over: Partial<Run>): Run {
@@ -97,15 +97,6 @@ test("by repository: active runs are never cut", () => {
   const [g] = sidebarGroups([...working, ...resting], "repository")
   assert.equal(g.runs.length, 14)
   assert.equal(g.more, 2)
-})
-
-test("inScope keeps one person's runs, whatever the case of the name", () => {
-  const mine = run({ owner: "mira" })
-  const theirs = run({ owner: "Jo" })
-  assert.deepEqual(inScope([mine, theirs], "mine", "Mira"), [mine])
-  assert.deepEqual(inScope([mine, theirs], "everyone", "Mira"), [mine, theirs])
-  // without a name there is nothing to narrow down to
-  assert.deepEqual(inScope([mine, theirs], "mine", ""), [mine, theirs])
 })
 
 test("repoShort drops the owner", () => {

@@ -3,6 +3,10 @@
 import { buildHeader, noteBuild } from "./build"
 
 // queued is a new run that waits on the server for room on a host.
+// RunScope is which runs the list holds: one's own, or, for admins, every
+// run on the server.
+export type RunScope = "mine" | "all"
+
 export type RunState = "queued" | "running" | "waiting" | "idle" | "failed" | "interrupted" | "expired"
 
 export interface Run {
@@ -1049,7 +1053,7 @@ const run = (id: string) => `/api/runs/${encodeURIComponent(id)}`
 
 export const api = {
   agent: () => call<Catalog>("GET", "/api/agent"),
-  runs: () => call<Run[]>("GET", "/api/runs"),
+  runs: (scope: RunScope) => call<Run[]>("GET", scope === "all" ? "/api/runs?scope=all" : "/api/runs"),
   run: (id: string) => call<Run>("GET", run(id)),
   start: (body: {
     prompt: string

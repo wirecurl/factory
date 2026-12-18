@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from "react"
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react"
 import { Redirect, Route, Switch, useLocation } from "wouter"
 import { useTheme } from "next-themes"
 
@@ -191,13 +191,20 @@ function SignedIn() {
   const { data: catalog } = usePolled(api.agent, 30000)
   return (
     <HostsProvider>
-      <RunsProvider>
-        <LayoutProvider>
+      <LayoutProvider>
+        <ScopedRuns>
           <Favicon />
           <ThemeColor />
           <Shell catalog={catalog} />
-        </LayoutProvider>
-      </RunsProvider>
+        </ScopedRuns>
+      </LayoutProvider>
     </HostsProvider>
   )
+}
+
+// ScopedRuns lists one's own runs; an admin may have it list every run.
+function ScopedRuns({ children }: { children: ReactNode }) {
+  const { user } = useAuth()
+  const { layout } = useLayout()
+  return <RunsProvider scope={user?.role === "admin" ? layout.scope : "mine"}>{children}</RunsProvider>
 }

@@ -1,7 +1,7 @@
 import { signedInName } from "@/hooks/use-auth"
 import { createContext, createElement, useContext, useEffect, useRef, useState, type ReactNode } from "react"
 
-import { api, eventsURL, type FactoryEvent, type Run } from "@/lib/api"
+import { api, eventsURL, type FactoryEvent, type Run, type RunScope } from "@/lib/api"
 import { apply, emptyView, type RunView } from "@/lib/run-view"
 
 // useRunView follows a run's event stream and folds it into a view. The
@@ -74,9 +74,10 @@ interface RunsState {
 
 const RunsContext = createContext<RunsState>({ refresh: () => {} })
 
-// RunsProvider polls the list of runs once for the whole interface.
-export function RunsProvider({ children }: { children: ReactNode }) {
-  return createElement(RunsContext.Provider, { value: usePolled<Run[]>(api.runs, 3000) }, children)
+// RunsProvider polls the list of runs once for the whole interface: one's
+// own, or with scope "all" every run, which the server allows admins only.
+export function RunsProvider({ scope, children }: { scope: RunScope; children: ReactNode }) {
+  return createElement(RunsContext.Provider, { value: usePolled<Run[]>(() => api.runs(scope), 3000, [scope]) }, children)
 }
 
 export function useRuns(): RunsState {

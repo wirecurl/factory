@@ -1,6 +1,7 @@
 import { createContext, createElement, useCallback, useContext, useEffect, useState, type ReactNode } from "react"
 
-import type { GroupBy, Scope } from "@/lib/run-groups"
+import type { RunScope } from "@/lib/api"
+import type { GroupBy } from "@/lib/run-groups"
 
 import { useOwner } from "./use-run"
 
@@ -19,12 +20,13 @@ export interface Layout {
   navOpen: boolean
   // whether the primary navigation is collapsed to a rail of icons
   rail: boolean
-  // the runs the second navigation lists, and how it groups them
-  scope: Scope
+  // the runs the second navigation lists, and how it groups them; only
+  // admins may list all
+  scope: RunScope
   groupBy: GroupBy
 }
 
-export const layoutDefaults: Layout = { workspaceOpen: true, workspaceMax: false, navOpen: true, rail: false, scope: "everyone", groupBy: "status" }
+export const layoutDefaults: Layout = { workspaceOpen: true, workspaceMax: false, navOpen: true, rail: false, scope: "mine", groupBy: "status" }
 
 // Bounds keep every pane usable.
 export const workspaceBounds = { min: 360 }
@@ -73,6 +75,8 @@ function load(owner: string): Layout {
     // Only what is still a choice is read; older versions kept more.
     const kept = JSON.parse(raw) as Partial<Layout>
     const known = Object.fromEntries(Object.entries(kept).filter(([k]) => k in layoutDefaults || sized.includes(k)))
+    // "everyone" was the scope before the server kept runs apart.
+    if (kept.scope !== "all") delete known.scope
     return { ...layoutDefaults, ...known }
   } catch {
     return layoutDefaults
