@@ -13,7 +13,7 @@ claude mcp add --transport http factory https://factory.example.com/mcp \
 
 | Tool | Does |
 |---|---|
-| `start_run` | Starts an agent on a task. Optional: `profile`, `advisor` (true or false), `source` (name, ref, url of the ticket it comes from), `repo` (a GitHub repository, `owner/name`), `base` (the branch to start from) and `app` (set up and start the repository's app with every sandbox, as its [`factory.yml`](workspace.md#the-app-factoryyml) says, for runs that need it, e.g. for screenshots). Returns the run id at once. |
+| `start_run` | Starts an agent on a task. Optional: `profile`, `advisor` (true or false), `source` (name, ref, url of the ticket it comes from), `repo` (a GitHub repository, `owner/name`), `base` (the branch to start from), `idempotencyKey` (see [Starting runs from a ticket](#starting-runs-from-a-ticket)) and `app` (set up and start the repository's app with every sandbox, as its [`factory.yml`](workspace.md#the-app-factoryyml) says, for runs that need it, e.g. for screenshots). Returns the run id at once. |
 | `wait_for_run` | Waits until the run is done, waits for an answer, or failed, at most `timeout` seconds (up to 300). |
 | `get_run` | State, the agent's last message, open requests, the advisor's last notes, the failure if any. |
 | `answer_request` | Answers a permission (`option`) or a question (`answers`, or `decline`). |
@@ -54,6 +54,15 @@ curl -H "Authorization: Bearer fx_…" -H "Content-Type: application/json" \
 ```
 
 The source shows on the run and comes back in every webhook about it, so the ticket system can match the run to its item.
+
+A ticket system should also send an `Idempotency-Key` with each start, such as `OP-037-1`, and send the same request again whenever it got no answer:
+
+```sh
+curl -H "Authorization: Bearer fx_…" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: OP-037-1" https://factory.example.com/api/runs -d '{…}'
+```
+
+However the first try went, there is then one run: a repeat answers 200 with it and `Idempotent-Replay: true`, and the same key with another request is refused with 422. Keys belong to the person whose API key calls and are kept for 30 days or until the run is removed. Through MCP, `start_run` takes the key as `idempotencyKey`. See [Starting a run](../reference/api.md#starting-a-run).
 
 ## Webhooks
 

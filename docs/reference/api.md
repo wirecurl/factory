@@ -82,6 +82,16 @@ Only `prompt` (or `images`) and `owner` are needed.
 - `standing`: the run stands; see [Standing runs](#standing-runs).
 - `images`: up to 10, PNG, JPEG, GIF or WebP, up to 5 MB each. `data` may also be a `data:` URL.
 
+A caller that may send the same start twice, such as a ticket system after a timeout, sends a header `Idempotency-Key` of its own choosing, up to 200 characters. Keys belong to the person calling:
+
+- The first call starts the run and answers 202, as without a key.
+- A repeat with the same key and the same body answers 200 with that run and the header `Idempotent-Replay: true`, also after the server restarted. Calls that arrive together start one run.
+- The same key with another body answers 422.
+- A start refused before the run exists (400, 403) leaves the key free for the corrected request. Once the run exists, a repeat gets it as it is, also when it failed to start; try again with a new key.
+- If the server stopped after it chose the run's id but before the run was queued, a repeat starts it then, with the same id.
+
+A key is kept for 30 days, or until its run is removed with `DELETE /api/runs/{id}`; after that it starts a new run. A key on `/api/runs/{id}/turns`, or one longer than 200 characters, answers 400.
+
 ### GitHub tokens per run
 
 A run reaches GitHub with the token connected in **Settings → Git and GitHub**, unless its caller hands it a token of its own, such as a GitHub App's installation token. The run then uses that token for everything it does on GitHub: cloning, fetching and pushing from its sandbox, and the server's calls for it (push, pull request, its state, the run's links). It never falls back to the server's token, not even once its own has expired. Runs without one go on with the server's token.
