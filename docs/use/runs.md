@@ -112,7 +112,7 @@ The run's owner and admins can give the agent another worker profile in the same
 
 ## Keyboard
 
-On a Mac the shortcuts use ⌘, elsewhere Ctrl.
+On a Mac the shortcuts use ⌘, elsewhere Ctrl. Where the keyboard types `[`, `]` or `\` with Option or AltGr, as a German one does, hold it as well: `⌘⌥5` is `⌘[` there. `|` counts as Shift with `\`.
 
 | Keys | What it does |
 |---|---|
