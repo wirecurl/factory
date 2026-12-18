@@ -568,9 +568,19 @@ weitergeleitet, nur für berechtigte User).
 React mit Vite als Single-Page-App, eingebettet ins Go-Binary. shadcn/ui, fertige Chat-Bausteine (z. B. Vercel AI
 Elements oder assistant-ui) und ein fertiger Diff-Viewer. Eigenleistung ist die Anbindung an den Event-Strom.
 
-Gliederung: eine **Übersicht** als Startseite (was eine Antwort braucht, laufende Läufe, Zustand der Hosts,
-Limits und Verbrauch, neuer Lauf), daneben **Läufe** und **Einstellungen** (Agentenprofile, Zugangsdaten, Hosts,
-Netz und Domains, Sandbox-Vorgaben, später Benutzer). Alles, was Factory steuert, ist dort einstellbar.
+Gliederung (seit 2026-12-18, Richtung F, `design/factory-ui-f/SPEC.md`): Factory ist ein Harness, in dem man
+arbeitet. Die Seitenleiste hält **Projekte** mit ihren Läufen und „Braucht dich“; Startseite ist ein Composer für
+den neuen Lauf. **Einstellungen** sind ein eigener Modus mit eigener Navigation (Du, Agenten, Anbindungen,
+Infrastruktur, Server). Die frühere Übersicht wird dort zu „Betrieb“. Alles, was Factory steuert, bleibt einstellbar.
+
+**Projekte:** ein Arbeitsraum in Factory, keine Planung. Name genügt zum Anlegen; ein GitHub-Repository (keins oder
+eins) lässt sich jederzeit verbinden, wechseln oder trennen, laufende Läufe behalten ihres. Dazu Vorgaben für neue
+Läufe (Profil, Maschine, MCP-Server), Anweisungen für jeden Lauf und, mit Repository, dessen Umgebung.
+
+**Sichtbarkeit:** Projekte sind privat, der Besitzer lädt Leute ein. Läufe sind privat oder mit dem Projekt geteilt;
+das Projekt gibt die Vorgabe (privat), der Besitzer des Laufs ändert sie je Lauf. Läufe ohne Projekt sind privat.
+Wer einen geteilten Lauf sieht, darf lesen, schreiben und Rückfragen beantworten; löschen, Sichtbarkeit und Netz
+entscheidet der Besitzer. Admins haben die Ansicht „Alle Läufe“, auch über private Projekte hinweg. Das gilt für Oberfläche, API und MCP gleich.
 
 - **Arbeiten:** Lauf starten, Chat live, eingreifen, Rückfragen beantworten, Bilder anhängen, Diff, Dateien,
   Vorschau.
@@ -723,8 +733,10 @@ Feld. Vor der Veröffentlichung von Repo und Paketen entscheiden, ob der Name bl
 
 ## 14. Abgrenzung und Bezug zu `w11k/projects`
 
-Factory kennt keine Projekte, Themen oder Todos. Es kennt Hosts, Sandboxes, Umgebungen und Läufe (Repo, Branch,
-Agent, User, Auftrag, Events, Ergebnis). Die Bedeutung kommt vom Aufrufer.
+Factory kennt keine Themen oder Todos. Es kennt Hosts, Sandboxes, Umgebungen, Projekte und Läufe (Repo, Branch,
+Agent, User, Auftrag, Events, Ergebnis). Ein Projekt in Factory ist ein Arbeitsraum (Repository, Vorgaben,
+Anweisungen, Leute), keine Planung; die Bedeutung kommt weiter vom Aufrufer. Ein Aufrufer wie workbench kann seine
+Läufe einem Factory-Projekt zuordnen, muss aber nicht.
 
 `docs/plan.md` in `w11k/projects` sieht in Abschnitt 10 („Agent hand-off“) einen Runner-Adapter vor, mit der offenen
 Frage „Claude Agent SDK in our own sandbox, or trigger existing agents?“. Factory wäre die Antwort: Projects ruft
