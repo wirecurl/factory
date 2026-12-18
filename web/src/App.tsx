@@ -22,10 +22,10 @@ import { IntegrationsPage } from "@/components/factory/integrations-page"
 import { AuthProvider, useAuth } from "@/hooks/use-auth"
 import { AppearancePage, SandboxesPage, ServerPage } from "@/components/factory/settings-page"
 import { PhoneShell } from "@/components/factory/phone-shell"
-import { RunList, SecondNav } from "@/components/factory/second-nav"
+import { ProjectPage, ProjectsPage } from "@/components/factory/project-page"
 import { SettingsIndex, SettingsNav } from "@/components/factory/settings-nav"
 import { NavHandle } from "@/components/factory/resize-handle"
-import { PrimaryNav, useRail } from "@/components/factory/sidebar"
+import { Sidebar } from "@/components/factory/sidebar"
 import { StatusBar } from "@/components/factory/status-bar"
 import { PageActions } from "@/components/factory/page-actions"
 import { Toolbar } from "@/components/factory/toolbar"
@@ -86,13 +86,14 @@ function SettingsRoutes({ phone }: { phone: boolean }) {
 }
 
 // Pages is the content of the page that is open. On a phone the list of
-// runs and the list of settings are pages of their own; on a wider screen
-// they are navigations.
+// settings is a page of its own; on a wider screen it is a navigation.
 function Pages({ catalog, phone }: { catalog?: Catalog; phone: boolean }) {
   return (
     <Switch>
       <Route path="/runs/:id">{(p) => <RunPage key={p.id} id={p.id} catalog={catalog} />}</Route>
-      <Route path="/runs">{phone ? <RunList /> : <RunsPage />}</Route>
+      <Route path="/runs"><RunsPage /></Route>
+      <Route path="/projects"><ProjectsPage /></Route>
+      <Route path="/projects/:id">{(p) => <ProjectPage key={p.id} id={p.id} catalog={catalog} />}</Route>
       <Route path="/more"><Redirect to="/settings" replace /></Route>
       <Route path="/wake/:key/:port">{(p) => <WakePage previewKey={p.key} port={p.port} />}</Route>
       <Route path="/setup"><Redirect to="/" /></Route>
@@ -122,8 +123,8 @@ function ThemeColor() {
   return null
 }
 
-// Shell: the sidebar holds the work and the runs, the content shows what
-// is open between a toolbar and a status bar. Settings is a mode of its
+// Shell: the sidebar holds the work, the projects and their runs, the
+// content shows what is open between a toolbar and a status bar. Settings is a mode of its
 // own: its navigation takes the sidebar's place, with the way back to where
 // one was. The columns are flush and told apart by their surfaces, not by
 // lines. A phone gets a layout of its own.
@@ -135,7 +136,6 @@ function Shell({ catalog }: { catalog?: Catalog }) {
   if (!settings && away !== location) setAway(location)
   const { layout } = useLayout()
   const phone = usePhone()
-  const rail = useRail()
   // A page fades in; within the run view only a new run counts as a new page.
   const page = location.startsWith("/runs/") ? location.split("/").slice(0, 3).join("/") : location
   // A navigation someone sized overrides the design's width; while it is
@@ -158,13 +158,11 @@ function Shell({ catalog }: { catalog?: Catalog }) {
   }
   return (
     <div
-      style={{ "--w-nav": width("nav"), "--w-nav2": width("nav2") } as CSSProperties}
+      style={{ "--w-nav2": width("nav2") } as CSSProperties}
       className="flex h-dvh overflow-hidden bg-background text-foreground"
     >
-      {layout.navOpen && !settings && <PrimaryNav />}
-      {layout.navOpen && !settings && !rail && sizer("nav", "Width of the navigation")}
-      {layout.navOpen && (settings ? <SettingsNav back={away} /> : <SecondNav />)}
-      {layout.navOpen && sizer("nav2", "Width of the list")}
+      {layout.navOpen && (settings ? <SettingsNav back={away} /> : <Sidebar />)}
+      {layout.navOpen && sizer("nav2", "Width of the sidebar")}
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
         <Toolbar onSlot={setSlot} />
         <div key={page} className="min-h-0 flex-1 animate-fade">

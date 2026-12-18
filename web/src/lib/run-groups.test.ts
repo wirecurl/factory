@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import type { Run } from "./api.ts"
-import { repoShort, runNote, sidebarGroups } from "./run-groups.ts"
+import { listedIn, needsYou, noProject, projectGroups, repoShort, runNote } from "./run-groups.ts"
 
 let n = 0
 function run(over: Partial<Run>): Run {
@@ -21,55 +21,6 @@ function run(over: Partial<Run>): Run {
   }
 }
 
-test("by status: one group per state, what needs the user first", () => {
-  const idle = run({ title: "idle", container: "c" })
-  const waiting = run({ title: "waiting", state: "waiting", container: "c" })
-  const working = run({ title: "working", state: "running", container: "c" })
-  const starting = run({ title: "starting", state: "running" })
-  const failed = run({ title: "failed", state: "failed" })
-  const asleep = run({ title: "asleep" })
-  const expired = run({ title: "expired", state: "expired" })
-  const groups = sidebarGroups([idle, waiting, working, starting, failed, asleep, expired], "status")
-  assert.deepEqual(groups.map((g) => [g.label, g.runs.map((r) => r.title)]), [
-    ["Needs you", ["waiting"]],
-    // newest first
-    ["Active", ["starting", "working"]],
-    ["Ready", ["idle"]],
-    ["Stopped", ["failed"]],
-    ["Asleep", ["asleep"]],
-    ["Expired", ["expired"]],
-  ])
-})
-
-test("by status: a state that explains itself once carries a hint", () => {
-  const groups = sidebarGroups([run({}), run({ state: "expired" }), run({ container: "c" })], "status")
-  assert.deepEqual(groups.map((g) => [g.id, g.hint]), [["ready", undefined], ["asleep", "wake with a message"], ["expired", "read-only"]])
-})
-
-test("by status: the rest is cut after forty, and each group says how many it has", () => {
-  const working = Array.from({ length: 45 }, () => run({ state: "running", container: "c" }))
-  const asleep = Array.from({ length: 38 }, () => run({}))
-  const expired = Array.from({ length: 5 }, () => run({ state: "expired" }))
-  const groups = sidebarGroups([...working, ...asleep, ...expired], "status")
-  assert.deepEqual(groups.map((g) => [g.id, g.runs.length, g.total, g.more]), [
-    // what works is never cut
-    ["active", 45, 45, 0],
-    ["asleep", 38, 38, 0],
-    ["expired", 2, 5, 3],
-  ])
-})
-
-test("a list that is the only one of the runs, as on a phone, cuts nothing", () => {
-  const asleep = Array.from({ length: 38 }, () => run({}))
-  const expired = Array.from({ length: 5 }, () => run({ state: "expired" }))
-  const groups = sidebarGroups([...asleep, ...expired], "status", Infinity)
-  assert.deepEqual(groups.map((g) => [g.id, g.runs.length, g.more]), [["asleep", 38, 0], ["expired", 5, 0]])
-})
-
-test("by status: groups without runs are left out", () => {
-  assert.deepEqual(sidebarGroups([], "status"), [])
-})
-
 test("runNote names the state the group does not say, the repository and the pull request", () => {
   const pullRequest = { number: 482, url: "", title: "", state: "open" as const, opened: "" }
   assert.equal(runNote(run({})), "")
@@ -79,24 +30,58 @@ test("runNote names the state the group does not say, the repository and the pul
   assert.equal(runNote(run({ state: "expired", expiredWhy: "kept for 7 days" })), "kept for 7 days")
 })
 
-test("by repository: one group per repository, the one touched last first", () => {
-  const a = run({ title: "a", repo: { name: "acme/shop", branch: "x" } })
-  const b = run({ title: "b", repo: { name: "acme/api", branch: "y" } })
+const shop = { id: "p1", name: "Shop" }
+const site = { id: "p2", name: "Site" }
+const empty = { id: "p3", name: "Archive" }
+
+test("runs go into their projects, the project touched last first", () => {
+  const a = run({ title: "a", project: "p1" })
+  const b = run({ title: "b", project: "p2" })
   const c = run({ title: "c" })
-  const d = run({ title: "d", repo: { name: "acme/shop", branch: "z" }, state: "waiting", container: "c" })
-  const groups = sidebarGroups([a, b, c, d], "repository")
-  assert.deepEqual(groups.map((g) => g.label), ["shop", "api", "No repository"])
-  // what needs the user is on top of its group
-  assert.deepEqual(groups[0].runs.map((r) => r.title), ["d", "a"])
+  // a project the person does not see counts as none
+  const d = run({ title: "d", project: "p9" })
+  const groups = projectGroups([shop, site, empty], [a, b, c, d])
+  assert.deepEqual(groups.map((g) => g.label), ["Site", "Shop", "Archive", "No project"])
+  assert.deepEqual(groups[3].runs.map((r) => r.title), ["d", "c"])
+  assert.equal(groups[3].id, noProject)
+  assert.deepEqual(groups[2], { id: "p3", label: "Archive", runs: [], total: 0, more: 0, waiting: 0 })
 })
 
-test("by repository: active runs are never cut", () => {
-  const repo = { name: "acme/shop", branch: "x" }
-  const working = Array.from({ length: 6 }, () => run({ repo, state: "running", container: "c" }))
-  const resting = Array.from({ length: 10 }, () => run({ repo }))
-  const [g] = sidebarGroups([...working, ...resting], "repository")
-  assert.equal(g.runs.length, 14)
+test("a run is listed in its project, if the person sees it", () => {
+  const known = (id: string) => id === "p1"
+  assert.equal(listedIn({ project: "p1" }, known), "p1")
+  assert.equal(listedIn({ project: "p9" }, known), noProject)
+  assert.equal(listedIn({}, known), noProject)
+})
+
+test("without runs outside the projects there is no No project", () => {
+  assert.deepEqual(projectGroups([shop], [run({ project: "p1" })]).map((g) => g.id), ["p1"])
+  assert.deepEqual(projectGroups([], []), [])
+})
+
+test("what needs the user comes first, then what works, then the newest resting runs", () => {
+  const resting = Array.from({ length: 5 }, (_, i) => run({ title: `rest-${i}`, project: "p1" }))
+  const working = run({ title: "working", project: "p1", state: "running", container: "c" })
+  const waiting = run({ title: "waiting", project: "p1", state: "waiting", container: "c" })
+  const [g] = projectGroups([shop], [waiting, ...resting, working])
+  assert.deepEqual(g.runs.map((r) => r.title), ["waiting", "working", "rest-4", "rest-3", "rest-2"])
+  assert.equal(g.total, 7)
   assert.equal(g.more, 2)
+  assert.equal(g.waiting, 1)
+})
+
+test("active runs are never cut", () => {
+  const working = Array.from({ length: 6 }, () => run({ project: "p1", state: "running", container: "c" }))
+  const [g] = projectGroups([shop], [...working, run({ project: "p1" })], 0)
+  assert.equal(g.runs.length, 6)
+  assert.equal(g.more, 1)
+})
+
+test("needsYou lists the runs that wait, the newest first", () => {
+  const old = run({ title: "old", state: "waiting", container: "c" })
+  const idle = run({ title: "idle" })
+  const fresh = run({ title: "fresh", state: "waiting", container: "c" })
+  assert.deepEqual(needsYou([old, idle, fresh]).map((r) => r.title), ["fresh", "old"])
 })
 
 test("repoShort drops the owner", () => {

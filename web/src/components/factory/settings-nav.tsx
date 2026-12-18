@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils"
 
 import { settingsIcons } from "./area-icon"
 import { Avatar, IconButton } from "./bits"
-import { Column, Group, Item } from "./second-nav"
+import { Column, Group, Item } from "./nav-parts"
 import { VersionButton } from "./version"
 
 // useSettingsCounts is how many objects some pages of Settings hold, for

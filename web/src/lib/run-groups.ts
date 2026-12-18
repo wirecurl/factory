@@ -1,11 +1,18 @@
-// The runs of the second navigation, in groups. It lists every run a person
-// can reach, not only the ones that need them: a run that just finished its
-// turn stays one click away. See design/factory-ui-e/SPEC.md.
+// The runs of the sidebar, in their projects. Each project lists what
+// needs the user and what works, then its newest few runs; the rest is on
+// the project's page. See design/factory-ui-f/SPEC.md.
 
 import type { Run } from "./api.ts"
 import { bucket, viewState, type Bucket, type ViewState } from "./states.ts"
 
-export type GroupBy = "status" | "repository"
+// noProject is the group of runs without a project, and of those whose
+// project the person does not see; its page is /projects/none.
+export const noProject = "none"
+
+export interface ProjectRef {
+  id: string
+  name: string
+}
 
 export interface RunGroup {
   id: string
@@ -13,18 +20,12 @@ export interface RunGroup {
   runs: Run[]
   // how many runs the group has, listed or not
   total: number
-  // runs of the group that are not listed, because resting and ended runs
-  // are cut after a few
+  // runs of the group that are not listed: resting and ended ones beyond
+  // the newest few
   more: number
-  // what the state of the group means, said once beside its label
-  hint?: string
+  // how many of its runs need the user
+  waiting: number
 }
-
-// How many resting and ended runs are listed: by status over all of them,
-// by repository per group. What needs the user or is working is always
-// listed. The list scrolls, so the limit only keeps a server with hundreds
-// of runs from drawing them all; the rest is on the Runs page.
-export const recentLimit: Record<GroupBy, number> = { status: 40, repository: 8 }
 
 const rank: Record<Bucket, number> = { "needs-you": 0, working: 1, resting: 2, ended: 2 }
 
@@ -42,63 +43,48 @@ export function repoShort(name: string): string {
   return i < 0 ? name : name.slice(i + 1)
 }
 
-function cut(id: string, label: string, runs: Run[], limit: number): RunGroup {
-  const first = runs.filter(active)
-  const rest = runs.filter((r) => !active(r))
-  return { id, label, runs: [...first, ...rest.slice(0, limit)], total: runs.length, more: Math.max(0, rest.length - limit) }
+function group(id: string, label: string, runs: Run[], limit: number): RunGroup {
+  const sorted = runs.slice().sort(newestFirst)
+  const first = sorted.filter(active).sort((a, b) => rank[bucket(a)] - rank[bucket(b)])
+  const rest = sorted.filter((r) => !active(r))
+  return {
+    id,
+    label,
+    runs: [...first, ...rest.slice(0, limit)],
+    total: runs.length,
+    more: Math.max(0, rest.length - limit),
+    waiting: runs.filter((r) => bucket(r) === "needs-you").length,
+  }
 }
 
-// The groups by state, in the order the list shows them. A hint explains a
-// state once for its group instead of on every row.
-const stateGroups: { id: string; label: string; states: ViewState[]; hint?: string }[] = [
-  { id: "needs-you", label: "Needs you", states: ["waiting"] },
-  { id: "active", label: "Active", states: ["running", "starting", "queued"] },
-  { id: "ready", label: "Ready", states: ["idle"] },
-  { id: "stopped", label: "Stopped", states: ["failed", "interrupted"] },
-  { id: "asleep", label: "Asleep", states: ["sleeping"], hint: "wake with a message" },
-  { id: "expired", label: "Expired", states: ["expired"], hint: "read-only" },
-]
+// listedIn is the group a run is listed in: its project, or noProject for
+// none and for a project the person does not see.
+export function listedIn(run: Pick<Run, "project">, known: (project: string) => boolean): string {
+  return run.project && known(run.project) ? run.project : noProject
+}
 
-// sidebarGroups sorts runs into the groups the second navigation shows. By
-// status: one group per state of rest or work, what needs the user first,
-// the newest run first in each. By repository: one group per repository,
-// the one touched last first, with what needs the user on top of each.
-// A page that is the only list of runs, as on a phone, lists them all.
-export function sidebarGroups(runs: Run[], groupBy: GroupBy, limit = recentLimit[groupBy]): RunGroup[] {
-  const sorted = runs.slice().sort(newestFirst)
-  if (groupBy === "status") {
-    // What needs the user or works is always listed; of the rest only so
-    // many, counted across the groups in their order.
-    let left = limit
-    const groups: RunGroup[] = []
-    for (const g of stateGroups) {
-      const all = sorted.filter((r) => g.states.includes(viewState(r)))
-      if (all.length === 0) continue
-      const shown = all.every(active) ? all : all.slice(0, left)
-      if (!all.every(active)) left -= shown.length
-      groups.push({ id: g.id, label: g.label, hint: g.hint, runs: shown, total: all.length, more: all.length - shown.length })
-    }
-    return groups.filter((g) => g.runs.length > 0 || g.more > 0)
+// projectGroups sorts runs into the projects of the sidebar: the project
+// touched last first, projects without runs after them by name, and No
+// project last, when it has runs. limit is how many resting runs each
+// lists besides the active ones.
+export function projectGroups(projects: ProjectRef[], runs: Run[], limit = 3): RunGroup[] {
+  const known = new Set(projects.map((p) => p.id))
+  const byProject = new Map<string, Run[]>()
+  for (const r of runs) {
+    const key = listedIn(r, (id) => known.has(id))
+    byProject.set(key, [...(byProject.get(key) ?? []), r])
   }
-  const byRepo = new Map<string, Run[]>()
-  for (const r of sorted) {
-    const key = r.repo?.name ?? ""
-    const list = byRepo.get(key)
-    if (list) list.push(r)
-    else byRepo.set(key, [r])
-  }
-  const groups: RunGroup[] = []
-  for (const [name, list] of byRepo) {
-    if (!name) continue
-    const ordered = list.slice().sort((a, b) => rank[bucket(a)] - rank[bucket(b)] || newestFirst(a, b))
-    groups.push(cut(name, repoShort(name), ordered, limit))
-  }
-  const none = byRepo.get("")
-  if (none) {
-    const ordered = none.slice().sort((a, b) => rank[bucket(a)] - rank[bucket(b)] || newestFirst(a, b))
-    groups.push(cut("", "No repository", ordered, limit))
-  }
+  const latest = (id: string) => (byProject.get(id) ?? []).reduce((at, r) => (r.updated > at ? r.updated : at), "")
+  const ordered = projects.slice().sort((a, b) => latest(b.id).localeCompare(latest(a.id)) || a.name.localeCompare(b.name))
+  const groups = ordered.map((p) => group(p.id, p.name, byProject.get(p.id) ?? [], limit))
+  const none = byProject.get(noProject)
+  if (none) groups.push(group(noProject, "No project", none, limit))
   return groups
+}
+
+// needsYou are the runs that wait for the user, the newest first.
+export function needsYou(runs: Run[]): Run[] {
+  return runs.filter((r) => bucket(r) === "needs-you").sort(newestFirst)
 }
 
 // runNote is the second line of a run in the list: what the list can say

@@ -1,29 +1,19 @@
 import type { ReactNode } from "react"
-import { Link, useRoute } from "wouter"
-import { ArrowUpDownIcon, ListFilterIcon } from "lucide-react"
+import { Link } from "wouter"
 
-import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
 import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover"
-import { useAuth } from "@/hooks/use-auth"
-import { useHosts } from "@/hooks/use-hosts"
-import { useLayout } from "@/hooks/use-layout"
-import { useRuns } from "@/hooks/use-run"
-import type { HostView, Run, RunScope } from "@/lib/api"
-import { healthy, hostLoad, plural } from "@/lib/hosts"
-import { runNote, sidebarGroups, type GroupBy, type RunGroup } from "@/lib/run-groups"
+import type { Run } from "@/lib/api"
+import { runNote } from "@/lib/run-groups"
 import { since } from "@/lib/since"
 import { bucket, viewState } from "@/lib/states"
 import { cn } from "@/lib/utils"
 
-import { IconButton } from "./bits"
 import { runTitle } from "./format"
 import { StateMark } from "./glyph"
 
-// The second navigation lists the runs, with live data. Its parts also make
-// the navigation of Settings. It has no lines; groups are told apart by their
-// labels, and the object that is open is filled and semibold.
+// The parts of the sidebar and of the navigation of Settings. They have no
+// lines; groups are told apart by their labels, and the object that is open
+// is filled and semibold.
 
 export function Column({ label, title, lead, actions, live, footer, page, children }: {
   label: string
@@ -67,7 +57,7 @@ export function Column({ label, title, lead, actions, live, footer, page, childr
 
 // LiveDot says whether the list follows the server: a small quiet dot while
 // it does, a ring while it does not. What it stands for is in its popover.
-function LiveDot({ on, text }: { on: boolean; text: string }) {
+export function LiveDot({ on, text }: { on: boolean; text: string }) {
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -144,7 +134,9 @@ export function Item({ href, on, mark, title, note, meta, weight = "medium", tip
   return <Link href={href} aria-current={on ? "page" : undefined} title={tip} className={className}>{body}</Link>
 }
 
-function RunItem({ run, on }: { run: Run; on: boolean }) {
+// RunItem is a run in a list of the sidebar: its state, title and what
+// else the list can say about it.
+export function RunItem({ run, on }: { run: Run; on: boolean }) {
   const state = viewState(run)
   const b = bucket(run)
   return (
@@ -159,126 +151,4 @@ function RunItem({ run, on }: { run: Run; on: boolean }) {
       tip={`${runTitle(run)} · ${run.owner}`}
     />
   )
-}
-
-function percent(n: number): string {
-  return `${Math.round(n)}%`
-}
-
-// hostLine says how a machine is in a few words: its load, or what is wrong.
-function hostLine(h: HostView): string {
-  if (!h.connected) return "Offline"
-  if (!healthy(h)) return "Needs a look"
-  const load = hostLoad(h)
-  return load ? `CPU ${percent(load.cpu)} · RAM ${percent(load.memory)}` : "Connected"
-}
-
-function liveHosts(hosts?: HostView[]): HostView[] {
-  return (hosts ?? []).filter((h) => !h.removed)
-}
-
-// Fleet is the foot of the run list: every machine with one square per
-// sandbox awake on it, and its load.
-function Fleet() {
-  const { snapshot } = useHosts()
-  const hosts = liveHosts(snapshot?.hosts)
-  const shown = hosts.slice(0, 6)
-  if (hosts.length === 0) return null
-  return (
-    <div className="flex shrink-0 flex-col gap-1 px-5 py-3.5">
-      {shown.map((h) => {
-        const n = h.connected ? (h.info?.sandboxes ?? 0) : 0
-        const well = h.connected && healthy(h)
-        return (
-          <Link key={h.id} href={`/settings/hosts/${h.id}`} title={`${h.name} · ${plural(n, "sandbox", "sandboxes")} awake`} className="flex h-6.5 items-center gap-2.5 rounded-md">
-            <span className="max-w-28 shrink-0 truncate">{h.name}</span>
-            <span aria-hidden className="flex shrink-0 gap-0.75">
-              {Array.from({ length: Math.min(n, 8) }, (_, i) => <span key={i} className="size-2.5 rounded-[2px] bg-foreground" />)}
-            </span>
-            {n > 8 && <span className="text-dim text-xs tnum">+{n - 8}</span>}
-            <span className={cn("ml-auto truncate text-xs", well ? "text-dim" : "font-semibold text-foreground")}>{hostLine(h)}</span>
-          </Link>
-        )
-      })}
-      {hosts.length > shown.length && <Link href="/settings/hosts" className="note pt-1">and {hosts.length - shown.length} more machines</Link>}
-    </div>
-  )
-}
-
-function RunGroups({ groups, current }: { groups: RunGroup[]; current?: string }) {
-  return (
-    <>
-      {groups.map((g) => (
-        <Group key={g.id} label={g.label} count={g.total} hint={g.hint}>
-          {g.runs.map((r) => <RunItem key={r.id} run={r} on={current === r.id} />)}
-          {g.more > 0 && <Link href="/runs" className="note px-2.5 py-1 hover:text-foreground">and {g.more} more</Link>}
-        </Group>
-      ))}
-    </>
-  )
-}
-
-// Runs lists every run by state, or by repository. Above the list: whose
-// runs, and how they are grouped. Both choices are kept per person.
-function Runs({ page }: { page?: boolean }) {
-  const { data: runs, error } = useRuns()
-  const { user } = useAuth()
-  const { layout, set } = useLayout()
-  const [, params] = useRoute("/runs/:id")
-  const shown = runs ?? []
-  // Only admins may list every run on the server.
-  const admin = user?.role === "admin"
-  const groups = sidebarGroups(shown, layout.groupBy, page ? Infinity : undefined)
-  const active = shown.filter((r) => bucket(r) === "working").length
-  return (
-    <Column
-      label="Runs"
-      title="Runs"
-      page={page}
-      live={{ on: !error, text: error ? "Not connected" : active > 0 ? `${active} active` : "nothing running" }}
-      actions={
-        <>
-          {admin && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <IconButton label="Filter runs"><ListFilterIcon /></IconButton>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-44">
-                <DropdownMenuRadioGroup value={layout.scope} onValueChange={(v) => set({ scope: v as RunScope })}>
-                  <DropdownMenuRadioItem value="mine">My runs</DropdownMenuRadioItem>
-                  <DropdownMenuRadioItem value="all">All runs</DropdownMenuRadioItem>
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <IconButton label="Group runs"><ArrowUpDownIcon /></IconButton>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-44">
-              <DropdownMenuRadioGroup value={layout.groupBy} onValueChange={(v) => set({ groupBy: v as GroupBy })}>
-                <DropdownMenuRadioItem value="status">By status</DropdownMenuRadioItem>
-                <DropdownMenuRadioItem value="repository">By repository</DropdownMenuRadioItem>
-              </DropdownMenuRadioGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </>
-      }
-      footer={page ? undefined : <Fleet />}
-    >
-      <RunGroups groups={groups} current={params?.id} />
-      {runs && shown.length === 0 && (
-        <p className="note px-2.5 py-1.5">No runs yet. Start one from the overview.</p>
-      )}
-    </Column>
-  )
-}
-
-// RunList is the list of runs as a page of its own, for phones.
-export function RunList() {
-  return <Runs page />
-}
-
-export function SecondNav() {
-  return <Runs />
 }

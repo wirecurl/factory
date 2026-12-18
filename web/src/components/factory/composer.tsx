@@ -28,7 +28,7 @@ import { prepareImage } from "@/lib/images"
 import { modeLabels } from "@/lib/states"
 import { cn } from "@/lib/utils"
 
-import { areaIcons } from "./area-icon"
+import { RunIcon } from "./area-icon"
 import { Kbd } from "./bits"
 import { type CaretAsk, MentionEditor } from "./mention-editor"
 
@@ -357,7 +357,7 @@ const mentionIcons: Record<MentionKind, ComponentType<{ className?: string }>> =
   turn: MessagesSquareIcon,
   commit: GitCommitHorizontalIcon,
   port: EyeIcon,
-  run: areaIcons.runs,
+  run: RunIcon,
   issue: CircleDotIcon,
   pull: GitPullRequestIcon,
 }

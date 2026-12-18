@@ -1,7 +1,6 @@
 import { createContext, createElement, useCallback, useContext, useEffect, useState, type ReactNode } from "react"
 
 import type { RunScope } from "@/lib/api"
-import type { GroupBy } from "@/lib/run-groups"
 
 import { useOwner } from "./use-run"
 
@@ -13,39 +12,32 @@ export interface Layout {
   // whether the workspace takes the whole width, the conversation aside
   workspaceMax: boolean
   codeTree?: number // px; the tree beside the code in the workspace
-  // px; unset means the width the design gives each navigation
-  nav?: number
+  // px; unset means the width the design gives the sidebar
   nav2?: number
-  // whether the two navigations show; hidden, the content has the window
+  // whether the sidebar shows; hidden, the content has the window
   navOpen: boolean
-  // whether the primary navigation is collapsed to a rail of icons
-  rail: boolean
-  // the runs the second navigation lists, and how it groups them; only
-  // admins may list all
+  // the runs and projects the sidebar lists; only admins may list all
   scope: RunScope
-  groupBy: GroupBy
+  // the projects whose runs the sidebar does not show, by id
+  folded: string[]
 }
 
-export const layoutDefaults: Layout = { workspaceOpen: true, workspaceMax: false, navOpen: true, rail: false, scope: "mine", groupBy: "status" }
+export const layoutDefaults: Layout = { workspaceOpen: true, workspaceMax: false, navOpen: true, scope: "mine", folded: [] }
 
 // Bounds keep every pane usable.
 export const workspaceBounds = { min: 360 }
 // The tree of the code tab, beside the file it shows.
 export const codeTreeBounds = { min: 180, max: 480, initial: 256 }
 
-// The primary navigation may be dragged wider, never narrower than the
-// design's width for ordinary windows (design/tokens.css: --w-nav); for less
-// it collapses to a rail. The second one may lose some of its width, as far
-// as its lines still read.
+// The sidebar may lose some of its width, as far as its lines still read.
 export const navBounds = {
-  nav: { min: 200, max: 320 },
   nav2: { min: 240, max: 560 },
 } as const
 
 export type NavPane = keyof typeof navBounds
 
 // Widths that are set only once someone drags them.
-const sized = ["workspace", "nav", "nav2", "codeTree"]
+const sized = ["workspace", "nav2", "codeTree"]
 
 // Column widths. Text keeps a measure that reads well; tables may use more
 // of the screen. Nobody has to choose a width: the columns stop growing on
@@ -77,6 +69,7 @@ function load(owner: string): Layout {
     const known = Object.fromEntries(Object.entries(kept).filter(([k]) => k in layoutDefaults || sized.includes(k)))
     // "everyone" was the scope before the server kept runs apart.
     if (kept.scope !== "all") delete known.scope
+    if (!Array.isArray(kept.folded)) delete known.folded
     return { ...layoutDefaults, ...known }
   } catch {
     return layoutDefaults

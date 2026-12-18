@@ -7,7 +7,7 @@ import { api, type RunLink, type RunLinks } from "@/lib/api"
 import { groupLinks, howWords } from "@/lib/links"
 import { stateWord, viewState } from "@/lib/states"
 
-import { areaIcons } from "./area-icon"
+import { RunIcon } from "./area-icon"
 
 // useRunLinks follows what a run is linked with, as the server finds it in
 // the conversations.
@@ -33,7 +33,6 @@ function Row({ icon, title, detail, href, internal }: { icon: ReactNode; title: 
 // runs, each with how it is linked; an issue opens on GitHub, a run here.
 export function LinkList({ links, repo }: { links: RunLink[]; repo?: string }) {
   const { issues, runs } = groupLinks(links)
-  const RunIcon = areaIcons.runs
   return (
     <div className="flex flex-col gap-3 text-sm">
       {issues.length > 0 && (

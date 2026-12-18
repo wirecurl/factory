@@ -4,7 +4,7 @@
 
 import { activeSetting, settingsNav } from "./settings-nav.ts"
 
-export type AreaId = "overview" | "runs" | "settings"
+export type AreaId = "overview" | "projects" | "settings"
 
 export interface Area {
   id: AreaId
@@ -12,10 +12,11 @@ export interface Area {
   href: string
 }
 
-// The areas of the sidebar; Settings sits at its foot.
+// The areas of the sidebar; Settings sits at its foot. Runs belong to the
+// projects.
 export const areas: Area[] = [
   { id: "overview", title: "Overview", href: "/" },
-  { id: "runs", title: "Runs", href: "/runs" },
+  { id: "projects", title: "Projects", href: "/projects" },
 ]
 
 export const settingsArea: Area = { id: "settings", title: "Settings", href: "/settings" }
@@ -27,7 +28,7 @@ function beneath(location: string, href: string): boolean {
 // areaOf is the area a location belongs to; anything unknown to the
 // overview.
 export function areaOf(location: string): AreaId {
-  if (beneath(location, "/runs")) return "runs"
+  if (beneath(location, "/projects") || beneath(location, "/runs")) return "projects"
   if (beneath(location, "/settings")) return "settings"
   return "overview"
 }
@@ -41,14 +42,32 @@ export interface Crumb {
   id?: string
 }
 
+// The page of the runs without a project.
+export const noProjectHref = "/projects/none"
+
 // crumbs is the way to a location: its area, the settings page, and the
-// object beneath it. Factory itself is no step; the navigation says where
-// one is. An object is named by what `name` knows of its id; one it does
-// not know is left out rather than shown as an id.
-export function crumbs(location: string, name: (id: string) => string | undefined = () => undefined): Crumb[] {
+// object beneath it; a run goes through its project. Factory itself is no
+// step; the navigation says where one is. An object is named by what `name`
+// knows of its id; one it does not know is left out rather than shown as
+// an id. projectOf says which project a run is in, "none" for none.
+export function crumbs(
+  location: string,
+  name: (id: string) => string | undefined = () => undefined,
+  projectOf: (run: string) => string | undefined = () => undefined,
+): Crumb[] {
   const id = areaOf(location)
   const area = id === "settings" ? settingsArea : areas.find((a) => a.id === id)!
+  if (location === "/runs") return [{ title: "All runs", href: "/runs", area: id }]
+  if (beneath(location, "/runs")) {
+    const run = location.split("/")[2]
+    const project = projectOf(run)
+    const title = project === "none" ? "No project" : project && name(project)
+    const path: Crumb[] = [title ? { title, href: `/projects/${project}`, area: id, id: project } : { title: area.title, href: area.href, area: id }]
+    const runTitle = name(run)
+    return runTitle ? [...path, { title: runTitle, id: run }] : path
+  }
   const path: Crumb[] = [{ title: area.title, href: area.href, area: id }]
+  if (location === noProjectHref) return [...path, { title: "No project", id: "none" }]
   let parent = area.href
   if (id === "settings") {
     const page = activeSetting(location, settingsNav(true))
@@ -65,7 +84,7 @@ export function crumbs(location: string, name: (id: string) => string | undefine
 }
 
 // The phone layout has no navigation columns. A tab bar at the bottom holds
-// the overview, the runs and Settings; a bar at the top leads back up.
+// the overview, the projects and Settings; a bar at the top leads back up.
 export type Tab = AreaId
 
 export const tabs: Area[] = [...areas, settingsArea]
@@ -82,8 +101,8 @@ const nested = ["/settings/hosts", "/settings/profiles"]
 export function parentOf(location: string): string | undefined {
   if (tabs.some((t) => t.href === location)) return undefined
   switch (tabOf(location)) {
-    case "runs":
-      return "/runs"
+    case "projects":
+      return "/projects"
     case "settings":
       return nested.find((h) => location !== h && beneath(location, h)) ?? settingsArea.href
     default:

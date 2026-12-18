@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { Link, useLocation } from "wouter"
-import { BellIcon, ChevronLeftIcon, ChevronRightIcon, PanelLeftIcon, SearchIcon, SquarePenIcon } from "lucide-react"
+import { BellIcon, ChevronLeftIcon, ChevronRightIcon, FoldersIcon, PanelLeftIcon, SearchIcon, SquarePenIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command"
@@ -9,9 +9,11 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useAuth } from "@/hooks/use-auth"
 import { useHosts } from "@/hooks/use-hosts"
 import { useLayout } from "@/hooks/use-layout"
-import { usePolled, useRuns } from "@/hooks/use-run"
+import { usePolled, useProjects, useRuns } from "@/hooks/use-run"
 import { api, type Run } from "@/lib/api"
-import { crumbs, type Crumb } from "@/lib/nav"
+import { listedIn } from "@/lib/run-groups"
+import { newRun } from "@/lib/intents"
+import { crumbs, noProjectHref, type Crumb } from "@/lib/nav"
 import { settingsNav } from "@/lib/settings-nav"
 import { since } from "@/lib/since"
 import { bucket, viewState } from "@/lib/states"
@@ -22,23 +24,24 @@ import { IconButton } from "./bits"
 import { runTitle } from "./format"
 import { StateGlyph, StateMark } from "./glyph"
 
-export function newRun(navigate: (to: string) => void) {
-  navigate("/")
-  // The overview focuses its composer; it may already be open.
-  requestAnimationFrame(() => window.dispatchEvent(new Event("factory:new-run")))
+// typing says whether a key goes into something that takes text.
+function typing(e: KeyboardEvent): boolean {
+  const el = e.target as HTMLElement | null
+  return !!el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))
 }
 
 export function Search({ open, onOpenChange, runs }: { open: boolean; onOpenChange: (o: boolean) => void; runs: Run[] }) {
   const [, navigate] = useLocation()
+  const { data: projects } = useProjects()
   const { user } = useAuth()
   const go = (to: string) => {
     onOpenChange(false)
     navigate(to)
   }
   return (
-    <CommandDialog open={open} onOpenChange={onOpenChange} title="Search" description="Find a run or a page">
+    <CommandDialog open={open} onOpenChange={onOpenChange} title="Search" description="Find a run, a project or a page">
       <Command>
-        <CommandInput placeholder="Search runs and pages" />
+        <CommandInput placeholder="Search runs, projects and pages" />
         <CommandList>
           <CommandEmpty>Nothing found.</CommandEmpty>
           <CommandGroup heading="Runs">
@@ -49,9 +52,19 @@ export function Search({ open, onOpenChange, runs }: { open: boolean; onOpenChan
               </CommandItem>
             ))}
           </CommandGroup>
+          <CommandGroup heading="Projects">
+            {(projects ?? []).map((p) => (
+              <CommandItem key={p.id} value={`${p.name} ${p.id} ${p.repo?.name ?? ""}`} onSelect={() => go(`/projects/${p.id}`)}>
+                <FoldersIcon />
+                <span className="truncate">{p.name}</span>
+              </CommandItem>
+            ))}
+            <CommandItem value="No project" onSelect={() => go(noProjectHref)}>No project</CommandItem>
+          </CommandGroup>
           <CommandGroup heading="Pages">
             <CommandItem onSelect={() => go("/")}>Overview</CommandItem>
-            <CommandItem onSelect={() => go("/runs")}>Runs</CommandItem>
+            <CommandItem onSelect={() => go("/projects")}>Projects</CommandItem>
+            <CommandItem value="All runs table" onSelect={() => go("/runs")}>All runs</CommandItem>
           </CommandGroup>
           {settingsNav(user?.role === "admin").map((g) => (
             <CommandGroup key={g.label} heading={`Settings · ${g.label}`}>
@@ -137,6 +150,7 @@ function Breadcrumb({ path, runs }: { path: Crumb[]; runs: Run[] }) {
 // for the user and the one filled button, a new run.
 export function Toolbar({ onSlot }: { onSlot: (el: HTMLElement | null) => void }) {
   const { data: runs } = useRuns()
+  const { data: projects } = useProjects()
   const [location, navigate] = useLocation()
   const { snapshot } = useHosts()
   // only asked for while a profile is open, to name it in the path
@@ -147,7 +161,18 @@ export function Toolbar({ onSlot }: { onSlot: (el: HTMLElement | null) => void }
   const all = runs ?? []
 
   useEffect(() => {
+    const onSearch = () => setSearching(true)
+    window.addEventListener("factory:search", onSearch)
+    return () => window.removeEventListener("factory:search", onSearch)
+  }, [])
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() === "c" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && !typing(e) && !document.querySelector("[role=dialog]")) {
+        e.preventDefault()
+        newRun(navigate, location)
+        return
+      }
       if (!(e.metaKey || e.ctrlKey)) return
       const key = e.key.toLowerCase()
       if (key === "k") {
@@ -160,14 +185,19 @@ export function Toolbar({ onSlot }: { onSlot: (el: HTMLElement | null) => void }
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [layout.navOpen, set])
+  }, [layout.navOpen, set, navigate, location])
 
   // The object that is open is named by what it is called, not by its id.
   const names = (id: string) => {
     const run = all.find((r) => r.id === id)
-    return run ? runTitle(run) : (snapshot?.hosts.find((h) => h.id === id)?.name ?? profiles?.profiles.find((p) => p.id === id)?.name)
+    return run
+      ? runTitle(run)
+      : (projects?.find((p) => p.id === id)?.name ?? snapshot?.hosts.find((h) => h.id === id)?.name ?? profiles?.profiles.find((p) => p.id === id)?.name)
   }
-  const path = crumbs(location, names)
+  const path = crumbs(location, names, (id) => {
+    const run = all.find((r) => r.id === id)
+    return run && listedIn(run, (p) => !!projects?.some((x) => x.id === p))
+  })
   return (
     <header className="@container flex h-13 shrink-0 items-center gap-1 pr-4 pl-3">
       <IconButton label={layout.navOpen ? "Hide navigation" : "Show navigation"} keys="⌘B" onClick={() => set({ navOpen: !layout.navOpen })}><PanelLeftIcon /></IconButton>
@@ -182,7 +212,7 @@ export function Toolbar({ onSlot }: { onSlot: (el: HTMLElement | null) => void }
       <Requests runs={all.filter((r) => bucket(r) === "needs-you").sort((a, b) => b.updated.localeCompare(a.updated))} />
       <Tooltip>
         <TooltipTrigger asChild>
-          <Button size="icon" aria-label="New run" className="ml-1.5 rounded-full" onClick={() => newRun(navigate)}><SquarePenIcon /></Button>
+          <Button size="icon" aria-label="New run" className="ml-1.5 rounded-full" onClick={() => newRun(navigate, location)}><SquarePenIcon /></Button>
         </TooltipTrigger>
         <TooltipContent sideOffset={6}>New run</TooltipContent>
       </Tooltip>

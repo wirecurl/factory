@@ -1,6 +1,6 @@
 import type { ComponentType } from "react"
 import {
-  BookOpenIcon, BotIcon, BoxIcon, GitBranchIcon, GlobeIcon, HardDriveIcon, KeyRoundIcon, LayoutGridIcon, PaletteIcon,
+  BookOpenIcon, BotIcon, BoxIcon, FoldersIcon, GitBranchIcon, GlobeIcon, HardDriveIcon, KeyRoundIcon, LayoutGridIcon, PaletteIcon,
   PlugIcon, ServerCogIcon, ServerIcon, ShieldIcon, SlidersHorizontalIcon, SquareTerminalIcon, UserRoundIcon, UsersIcon,
 } from "lucide-react"
 
@@ -12,9 +12,12 @@ type Icon = ComponentType<{ className?: string }>
 // breadcrumb, so the one leads the eye to the other.
 export const areaIcons: Record<AreaId, Icon> = {
   overview: LayoutGridIcon,
-  runs: SquareTerminalIcon,
+  projects: FoldersIcon,
   settings: SlidersHorizontalIcon,
 }
+
+// RunIcon marks a run where it stands among other things, such as links.
+export const RunIcon: Icon = SquareTerminalIcon
 
 // settingsIcons mark the pages of Settings, by address.
 export const settingsIcons: Record<string, Icon> = {

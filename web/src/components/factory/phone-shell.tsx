@@ -5,8 +5,9 @@ import { ChevronLeftIcon, SearchIcon, SquarePenIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { useHosts } from "@/hooks/use-hosts"
 import { useStandalone } from "@/hooks/use-media"
-import { usePolled, useRuns } from "@/hooks/use-run"
+import { usePolled, useProjects, useRuns } from "@/hooks/use-run"
 import { api } from "@/lib/api"
+import { newRun } from "@/lib/intents"
 import { pageTitle, parentOf, stepBetween, tabOf, tabs, type Step, type Tab } from "@/lib/nav"
 import { bucket, viewState } from "@/lib/states"
 import { cn } from "@/lib/utils"
@@ -15,7 +16,7 @@ import { areaIcons } from "./area-icon"
 import { IconButton } from "./bits"
 import { runTitle } from "./format"
 import { StateGlyph } from "./glyph"
-import { newRun, Search } from "./toolbar"
+import { Search } from "./toolbar"
 
 // The phone layout. There is room for one column only, so the navigations
 // give way to what a phone app has: a bar at the top with the way back and
@@ -68,6 +69,7 @@ function useKeyboard(): boolean {
 function TopBar({ scrolled, onBack }: { scrolled: boolean; onBack?: () => void }) {
   const [location, navigate] = useLocation()
   const { data: runs } = useRuns()
+  const { data: projects } = useProjects()
   const { snapshot } = useHosts()
   const onProfile = /^\/settings\/profiles\/[^/]+$/.test(location)
   const { data: profiles } = usePolled(() => (onProfile ? api.profiles() : Promise.resolve(undefined)), 30000, [onProfile])
@@ -77,7 +79,9 @@ function TopBar({ scrolled, onBack }: { scrolled: boolean; onBack?: () => void }
   const run = runId ? all.find((r) => r.id === runId) : undefined
   const names = (id: string) => {
     const r = all.find((x) => x.id === id)
-    return r ? runTitle(r) : (snapshot?.hosts.find((h) => h.id === id)?.name ?? profiles?.profiles.find((p) => p.id === id)?.name)
+    return r
+      ? runTitle(r)
+      : (projects?.find((p) => p.id === id)?.name ?? snapshot?.hosts.find((h) => h.id === id)?.name ?? profiles?.profiles.find((p) => p.id === id)?.name)
   }
   const title = pageTitle(location, names)
   // A run has no large title of its own on a phone; its bar names it.
@@ -110,7 +114,7 @@ function TopBar({ scrolled, onBack }: { scrolled: boolean; onBack?: () => void }
           <SearchIcon />
         </IconButton>
         {location !== "/" && !runId && (
-          <Button size="icon" aria-label="New run" className="ml-1 size-9 shrink-0 rounded-full" onClick={() => newRun(navigate)}>
+          <Button size="icon" aria-label="New run" className="ml-1 size-9 shrink-0 rounded-full" onClick={() => newRun(navigate, location)}>
             <SquarePenIcon />
           </Button>
         )}
@@ -120,9 +124,9 @@ function TopBar({ scrolled, onBack }: { scrolled: boolean; onBack?: () => void }
   )
 }
 
-// TabBar holds the overview, the runs and Settings. A tab goes back to the
-// page that was open in it; tapped again, to its own page. Runs carries a
-// dot while a run waits for an answer.
+// TabBar holds the overview, the projects and Settings. A tab goes back to
+// the page that was open in it; tapped again, to its own page. Projects
+// carries a dot while a run waits for an answer.
 function TabBar({ last }: { last: Partial<Record<Tab, string>> }) {
   const [location] = useLocation()
   const { data: runs } = useRuns()
@@ -139,7 +143,7 @@ function TabBar({ last }: { last: Partial<Record<Tab, string>> }) {
             key={t.id}
             href={href}
             aria-current={on ? "page" : undefined}
-            aria-label={t.id === "runs" && waiting ? "Runs, a run needs you" : t.title}
+            aria-label={t.id === "projects" && waiting ? "Projects, a run needs you" : t.title}
             className={cn(
               "group/tab flex h-14 flex-col items-center justify-center gap-1 text-[10.5px] leading-none transition-colors duration-(--duration-quick)",
               on ? "font-semibold text-foreground" : "font-medium text-dim",
@@ -152,7 +156,7 @@ function TabBar({ last }: { last: Partial<Record<Tab, string>> }) {
               )}
             >
               <Icon className="size-5.5" />
-              {t.id === "runs" && waiting && (
+              {t.id === "projects" && waiting && (
                 <span aria-hidden className="absolute top-0.5 right-3 size-2 rounded-full bg-foreground shadow-[0_0_0_2px_var(--sidebar)]" />
               )}
             </span>
