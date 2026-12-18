@@ -54,7 +54,7 @@ What the second navigation shows:
 | Profiles | The profiles with model and number of running runs; below: Skills, Default permissions, Default limits |
 | Other areas | Same pattern: the objects of the area. Not drawn yet. |
 
-Toolbar, left to right: toggle sidebars, back, forward, a hairline, breadcrumb, then on the right search (opens the command palette, ⌘K), requests as a bell with a dot, "New run" as a filled round icon button with a compose icon.
+Toolbar, left to right: toggle sidebars, back, forward, a hairline, breadcrumb, the open page's own actions followed by a hairline, then on the right search (opens the command palette, ⌘K), requests as a bell with a dot, "New run" as a filled round icon button with a compose icon. In a narrow toolbar back, forward and the steps before the page itself are left out, so the page keeps its name.
 
 Breadcrumb: the area with its navigation icon, then the page or object (a run with its state glyph), divided by small chevrons. Sans 14 px; earlier steps muted with a quiet hover fill, the current one in ink and medium weight. Factory itself is no step.
 

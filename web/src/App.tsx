@@ -26,6 +26,7 @@ import { RunList, SecondNav } from "@/components/factory/second-nav"
 import { NavHandle } from "@/components/factory/resize-handle"
 import { PrimaryNav, useRail } from "@/components/factory/sidebar"
 import { StatusBar } from "@/components/factory/status-bar"
+import { PageActions } from "@/components/factory/page-actions"
 import { Toolbar } from "@/components/factory/toolbar"
 import { areaOf, moreHref, settingsHome } from "@/lib/nav"
 import { HostsProvider } from "@/hooks/use-hosts"
@@ -132,6 +133,7 @@ function Shell({ catalog }: { catalog?: Catalog }) {
   // A navigation someone sized overrides the design's width; while it is
   // dragged, the width follows the pointer before it is kept.
   const [live, setLive] = useState<Partial<Record<NavPane, number>>>({})
+  const [slot, setSlot] = useState<HTMLElement | null>(null)
   const width = (pane: NavPane) => {
     const px = live[pane] ?? layout[pane]
     return px === undefined ? undefined : `${px}px`
@@ -156,9 +158,11 @@ function Shell({ catalog }: { catalog?: Catalog }) {
       {layout.navOpen && <SecondNav area={areaOf(location)} />}
       {layout.navOpen && sizer("nav2", "Width of the list")}
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
-        <Toolbar />
+        <Toolbar onSlot={setSlot} />
         <div key={page} className="min-h-0 flex-1 animate-fade">
-          <Pages catalog={catalog} phone={false} />
+          <PageActions value={slot}>
+            <Pages catalog={catalog} phone={false} />
+          </PageActions>
         </div>
         <StatusBar catalog={catalog} />
       </main>

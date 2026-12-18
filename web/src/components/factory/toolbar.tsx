@@ -113,8 +113,8 @@ function Breadcrumb({ path, runs }: { path: Crumb[]; runs: Run[] }) {
           )
           const step = "flex h-7 min-w-0 items-center gap-1.5 rounded-lg px-2"
           return (
-            <li key={i} className={cn("flex min-w-0 items-center gap-0.5", !last && "shrink-0")}>
-              {i > 0 && <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-dim" />}
+            <li key={i} className={cn("flex min-w-0 items-center gap-0.5", !last && "shrink-0 @max-3xl:hidden")}>
+              {i > 0 && <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-dim @max-3xl:hidden" />}
               {c.href && !last ? (
                 <Link href={c.href} className={cn(step, "text-muted-foreground transition-colors duration-(--duration-quick) hover:bg-accent hover:text-foreground")}>
                   {body}
@@ -133,9 +133,9 @@ function Breadcrumb({ path, runs }: { path: Crumb[]; runs: Run[] }) {
 }
 
 // Toolbar tops the content: hide the navigation, go back and forward, where
-// this page is, and on the right search, what waits for the user and the
-// one filled button, a new run.
-export function Toolbar() {
+// this page is, the page's own actions, and on the right search, what waits
+// for the user and the one filled button, a new run.
+export function Toolbar({ onSlot }: { onSlot: (el: HTMLElement | null) => void }) {
   const { data: runs } = useRuns()
   const [location, navigate] = useLocation()
   const { snapshot } = useHosts()
@@ -169,12 +169,15 @@ export function Toolbar() {
   }
   const path = crumbs(location, names)
   return (
-    <header className="flex h-13 shrink-0 items-center gap-1 pr-4 pl-3">
+    <header className="@container flex h-13 shrink-0 items-center gap-1 pr-4 pl-3">
       <IconButton label={layout.navOpen ? "Hide navigation" : "Show navigation"} keys="⌘B" onClick={() => set({ navOpen: !layout.navOpen })}><PanelLeftIcon /></IconButton>
-      <IconButton label="Back" onClick={() => window.history.back()}><ChevronLeftIcon /></IconButton>
-      <IconButton label="Forward" onClick={() => window.history.forward()}><ChevronRightIcon /></IconButton>
+      {/* A narrow toolbar keeps its room for the page's name and actions. */}
+      <IconButton label="Back" className="@max-3xl:hidden" onClick={() => window.history.back()}><ChevronLeftIcon /></IconButton>
+      <IconButton label="Forward" className="@max-3xl:hidden" onClick={() => window.history.forward()}><ChevronRightIcon /></IconButton>
       <span aria-hidden className="mx-2 h-4 w-px shrink-0 bg-border" />
       <Breadcrumb path={path} runs={all} />
+      <div ref={onSlot} className="ml-2 flex shrink-0 items-center empty:hidden" />
+      <span aria-hidden className="mx-2 h-4 w-px shrink-0 bg-border [div:empty+&]:hidden" />
       <IconButton label="Search" keys="⌘K" onClick={() => setSearching(true)}><SearchIcon /></IconButton>
       <Requests runs={all.filter((r) => bucket(r) === "needs-you").sort((a, b) => b.updated.localeCompare(a.updated))} />
       <Tooltip>
