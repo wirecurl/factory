@@ -13,7 +13,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { usePolled } from "@/hooks/use-run"
 import { api, type Helper, type Profile, type Skill } from "@/lib/api"
 
-import { ListCard, Page, PageHeader, SectionLabel } from "./bits"
+import { Field, ListCard, Page, PageHeader, SectionLabel } from "./bits"
 
 type Entry = { kind: "skill"; item: Partial<Skill> } | { kind: "helper"; item: Partial<Helper> }
 
@@ -104,16 +104,6 @@ export function LibraryPage() {
         </AlertDialogContent>
       </AlertDialog>
     </Page>
-  )
-}
-
-function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
-  return (
-    <label className="flex flex-col gap-1.5 text-sm">
-      <span className="font-medium">{label}</span>
-      {children}
-      {hint && <span className="text-muted-foreground text-xs">{hint}</span>}
-    </label>
   )
 }
 

@@ -418,3 +418,14 @@ export function MiniMeter({ value, className }: { value: number; className?: str
     </span>
   )
 }
+
+// Field is a labelled input of a form, with a hint below it.
+export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <label className="flex flex-col gap-1.5 text-sm">
+      <span className="font-medium">{label}</span>
+      {children}
+      {hint && <span className="text-muted-foreground text-xs">{hint}</span>}
+    </label>
+  )
+}

@@ -39,8 +39,15 @@ export function useRepoChoice() {
 const namePattern = /^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+$/
 
 // RepoPicker chooses the GitHub repository and branch a new run starts
-// from, or none: the run then starts in an empty directory.
-export function RepoPicker({ value, onChange, disabled }: { value: RepoChoice; onChange: (c: RepoChoice) => void; disabled?: boolean }) {
+// from, or none: the run then starts in an empty directory. empty names the
+// choice of none on the button; without branch, the branch is not asked.
+export function RepoPicker({ value, onChange, disabled, empty = "No repository", branch = true }: {
+  value: RepoChoice
+  onChange: (c: RepoChoice) => void
+  disabled?: boolean
+  empty?: string
+  branch?: boolean
+}) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState("")
   const { data: git } = usePolled(api.git, 60000)
@@ -63,7 +70,7 @@ export function RepoPicker({ value, onChange, disabled }: { value: RepoChoice; o
       <PopoverTrigger asChild>
         <Button type="button" variant="secondary" size="lg" disabled={disabled} className="min-w-0 shrink" aria-label="Repository">
           <FolderGit2Icon className="size-4 shrink-0" />
-          <span className="truncate">{value.repo ? value.repo.split("/")[1] : "No repository"}</span>
+          <span className="truncate">{value.repo ? value.repo.split("/")[1] : empty}</span>
           {value.repo && value.base && <span className="hidden truncate font-normal text-muted-foreground sm:inline">{value.base}</span>}
           <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
         </Button>
@@ -107,7 +114,7 @@ export function RepoPicker({ value, onChange, disabled }: { value: RepoChoice; o
             </CommandGroup>
           </CommandList>
         </Command>
-        {value.repo && (
+        {branch && value.repo && (
           <label className="flex items-center gap-2 border-t px-4.5 py-2.5">
             <GitBranchIcon className="size-4 shrink-0 text-muted-foreground" />
             <span className="shrink-0 text-sm">Start from</span>
