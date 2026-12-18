@@ -14,7 +14,7 @@ import { api, type Run } from "@/lib/api"
 import { mod } from "@/lib/keys"
 import { listedIn } from "@/lib/run-groups"
 import { newRun } from "@/lib/intents"
-import { crumbs, noProjectHref, type Crumb } from "@/lib/nav"
+import { crumbs, needsHref, noProjectHref, type Crumb } from "@/lib/nav"
 import { settingsNav } from "@/lib/settings-nav"
 import { since } from "@/lib/since"
 import { bucket, viewState } from "@/lib/states"
@@ -64,6 +64,7 @@ export function Search({ open, onOpenChange, runs }: { open: boolean; onOpenChan
           </CommandGroup>
           <CommandGroup heading="Pages">
             <CommandItem onSelect={() => go("/")}>Home</CommandItem>
+            <CommandItem onSelect={() => go(needsHref)}>Needs you</CommandItem>
             <CommandItem onSelect={() => go("/projects")}>Projects</CommandItem>
             <CommandItem value="All runs table" onSelect={() => go("/runs")}>All runs</CommandItem>
           </CommandGroup>

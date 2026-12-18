@@ -56,7 +56,8 @@ test("a run's crumbs go through its project", () => {
 })
 
 test("on a phone, a location belongs to one tab", () => {
-  assert.deepEqual(tabs.map((t) => t.id), ["home", "projects", "settings"])
+  assert.deepEqual(tabs.map((t) => t.title), ["Needs you", "Projects", "New", "More"])
+  assert.equal(tabOf("/needs"), "needs")
   assert.equal(tabOf("/"), "home")
   assert.equal(tabOf("/wake/abc/3000"), "home")
   assert.equal(tabOf("/runs/abc"), "projects")
@@ -81,6 +82,7 @@ test("on a phone, back leads from an object to its list and from a page to Setti
 
 test("on a phone, the bar at the top names the page", () => {
   assert.equal(pageTitle("/"), "Home")
+  assert.equal(pageTitle("/needs"), "Needs you")
   assert.equal(pageTitle("/settings"), "Settings")
   assert.equal(pageTitle("/settings/hosts"), "Machines")
   assert.equal(pageTitle("/runs/abc", (id) => (id === "abc" ? "Fix the login" : undefined)), "Fix the login")
@@ -100,4 +102,5 @@ test("on a phone, a page deeper in a tab is pushed, one higher popped, another t
   assert.equal(stepBetween("/settings/credentials", "/settings/network"), "switch")
   assert.equal(stepBetween("/runs/abc", "/settings/hosts/h1"), "switch")
   assert.equal(stepBetween("/", "/projects"), "switch")
+  assert.equal(stepBetween("/needs", "/runs/abc"), "switch")
 })

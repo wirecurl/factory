@@ -24,17 +24,19 @@ import { describe, openRequest, type RequestItem } from "./requests"
 // browser keeps only a few open to one server; the rest are a click away.
 const shown = 6
 
-export function NeedsYou({ runs }: { runs: Run[] }) {
+// NeedsYou shows the runs that wait for the user as cards; titled, under a
+// heading of its own, else on a page that is named so already.
+export function NeedsYou({ runs, titled = true }: { runs: Run[]; titled?: boolean }) {
   if (runs.length === 0) return null
   return (
-    <section aria-labelledby="needs-you" className="flex animate-enter flex-col gap-3">
-      <div className="flex min-w-0 items-center gap-2.5">
+    <section aria-labelledby={titled ? "needs-you" : undefined} aria-label={titled ? undefined : "Needs you"} className="flex animate-enter flex-col gap-3">
+      {titled && <div className="flex min-w-0 items-center gap-2.5">
         <h2 id="needs-you" className="flex shrink-0 items-center gap-2 font-semibold text-[15px]">
           <CircleAlertIcon aria-hidden className="size-4" />
           Needs you
         </h2>
         <span className="note truncate">{waitingHint(runs.length)}</span>
-      </div>
+      </div>}
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(380px,100%),1fr))] gap-4">
         {runs.slice(0, shown).map((r) => <WaitingCard key={r.id} run={r} />)}
       </div>

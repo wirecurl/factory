@@ -1,10 +1,10 @@
 import type { ComponentType } from "react"
 import {
-  BookOpenIcon, BotIcon, BoxIcon, FoldersIcon, GaugeIcon, GitBranchIcon, GlobeIcon, HardDriveIcon, HouseIcon, KeyRoundIcon, PaletteIcon,
-  PlugIcon, Settings2Icon, ServerCogIcon, ServerIcon, ShieldIcon, SlidersHorizontalIcon, SquareTerminalIcon, UserRoundIcon, UsersIcon,
+  BellIcon, BookOpenIcon, EllipsisIcon, BotIcon, BoxIcon, FoldersIcon, GaugeIcon, GitBranchIcon, GlobeIcon, HardDriveIcon, HouseIcon, KeyRoundIcon, PaletteIcon,
+  PlugIcon, Settings2Icon, ServerCogIcon, ServerIcon, ShieldIcon, SlidersHorizontalIcon, SquarePenIcon, SquareTerminalIcon, UserRoundIcon, UsersIcon,
 } from "lucide-react"
 
-import type { AreaId } from "@/lib/nav"
+import type { AreaId, Tab } from "@/lib/nav"
 
 type Icon = ComponentType<{ className?: string }>
 
@@ -14,6 +14,14 @@ export const areaIcons: Record<AreaId, Icon> = {
   home: HouseIcon,
   projects: FoldersIcon,
   settings: SlidersHorizontalIcon,
+}
+
+// tabIcons mark the tabs of the phone layout.
+export const tabIcons: Record<Tab, Icon> = {
+  needs: BellIcon,
+  projects: FoldersIcon,
+  home: SquarePenIcon,
+  settings: EllipsisIcon,
 }
 
 // RunIcon marks a run where it stands among other things, such as links.

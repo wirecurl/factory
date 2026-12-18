@@ -44,6 +44,9 @@ export interface Crumb {
 // The page of the runs without a project.
 export const noProjectHref = "/projects/none"
 
+// The page of the runs that wait for the user.
+export const needsHref = "/needs"
+
 // crumbs is the way to a location: its area, the settings page, and the
 // object beneath it; a run goes through its project. Factory itself is no
 // step; the navigation says where one is. An object is named by what `name`
@@ -57,6 +60,7 @@ export function crumbs(
   const id = areaOf(location)
   const area = id === "settings" ? settingsArea : areas.find((a) => a.id === id)!
   if (location === "/runs") return [{ title: "All runs", href: "/runs", area: id }]
+  if (location === needsHref) return [{ title: "Needs you", href: needsHref }]
   if (beneath(location, "/runs")) {
     const run = location.split("/")[2]
     const project = projectOf(run)
@@ -83,12 +87,26 @@ export function crumbs(
 }
 
 // The phone layout has no navigation columns. A tab bar at the bottom holds
-// Home, the projects and Settings; a bar at the top leads back up.
-export type Tab = AreaId
+// what needs the user, the projects, a new run and the rest, Settings; a
+// bar at the top leads back up. Home is where a new run starts.
+export type Tab = AreaId | "needs"
 
-export const tabs: Area[] = [...areas, settingsArea]
+export interface TabLink {
+  id: Tab
+  title: string
+  href: string
+}
 
-export const tabOf: (location: string) => Tab = areaOf
+export const tabs: TabLink[] = [
+  { id: "needs", title: "Needs you", href: needsHref },
+  { id: "projects", title: "Projects", href: "/projects" },
+  { id: "home", title: "New", href: "/" },
+  { id: "settings", title: "More", href: settingsArea.href },
+]
+
+export function tabOf(location: string): Tab {
+  return location === needsHref ? "needs" : areaOf(location)
+}
 
 // Pages beneath a settings page that lead back to it rather than to the
 // list of settings: a single machine to the machines.
@@ -112,8 +130,6 @@ export function parentOf(location: string): string | undefined {
 // pageTitle names a location in the bar at the top of the phone layout: the
 // last step of its way, or the tab it is.
 export function pageTitle(location: string, name: (id: string) => string | undefined = () => undefined): string {
-  const tab = tabs.find((t) => t.href === location)
-  if (tab) return tab.title
   if (beneath(location, "/wake")) return "Waking up"
   return crumbs(location, name).at(-1)!.title
 }

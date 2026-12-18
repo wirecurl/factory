@@ -12,7 +12,7 @@ import { pageTitle, parentOf, stepBetween, tabOf, tabs, type Step, type Tab } fr
 import { bucket, viewState } from "@/lib/states"
 import { cn } from "@/lib/utils"
 
-import { areaIcons } from "./area-icon"
+import { tabIcons } from "./area-icon"
 import { IconButton } from "./bits"
 import { runTitle } from "./format"
 import { StateGlyph } from "./glyph"
@@ -124,26 +124,26 @@ function TopBar({ scrolled, onBack }: { scrolled: boolean; onBack?: () => void }
   )
 }
 
-// TabBar holds Home, the projects and Settings. A tab goes back to
-// the page that was open in it; tapped again, to its own page. Projects
-// carries a dot while a run waits for an answer.
+// TabBar holds what needs the user, the projects, a new run and Settings. A
+// tab goes back to the page that was open in it; tapped again, to its own
+// page. Needs you carries a dot while a run waits for an answer.
 function TabBar({ last }: { last: Partial<Record<Tab, string>> }) {
   const [location] = useLocation()
   const { data: runs } = useRuns()
   const current = tabOf(location)
   const waiting = (runs ?? []).some((r) => bucket(r) === "needs-you")
   return (
-    <nav aria-label="Tabs" className="sticky bottom-0 z-30 grid h-(--dock) shrink-0 select-none grid-cols-3 bg-sidebar px-1 pb-safe text-sidebar-foreground">
+    <nav aria-label="Tabs" className="sticky bottom-0 z-30 grid h-(--dock) shrink-0 select-none grid-cols-4 bg-sidebar px-1 pb-safe text-sidebar-foreground">
       {tabs.map((t) => {
         const on = current === t.id
-        const Icon = areaIcons[t.id]
+        const Icon = tabIcons[t.id]
         const href = on ? t.href : (last[t.id] ?? t.href)
         return (
           <Link
             key={t.id}
             href={href}
             aria-current={on ? "page" : undefined}
-            aria-label={t.id === "projects" && waiting ? "Projects, a run needs you" : t.title}
+            aria-label={t.id === "needs" && waiting ? "Needs you, a run waits" : t.title}
             className={cn(
               "group/tab flex h-14 flex-col items-center justify-center gap-1 text-[10.5px] leading-none transition-colors duration-(--duration-quick)",
               on ? "font-semibold text-foreground" : "font-medium text-dim",
@@ -156,7 +156,7 @@ function TabBar({ last }: { last: Partial<Record<Tab, string>> }) {
               )}
             >
               <Icon className="size-5.5" />
-              {t.id === "projects" && waiting && (
+              {t.id === "needs" && waiting && (
                 <span aria-hidden className="absolute top-0.5 right-3 size-2 rounded-full bg-foreground shadow-[0_0_0_2px_var(--sidebar)]" />
               )}
             </span>

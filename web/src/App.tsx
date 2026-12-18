@@ -21,6 +21,7 @@ import { GitPage } from "@/components/factory/git-page"
 import { ImagePage } from "@/components/factory/image-page"
 import { IntegrationsPage } from "@/components/factory/integrations-page"
 import { AuthProvider, useAuth } from "@/hooks/use-auth"
+import { NeedsPage } from "@/components/factory/needs-page"
 import { RunDefaultsPage } from "@/components/factory/run-defaults-page"
 import { AppearancePage, SandboxesPage, ServerPage } from "@/components/factory/settings-page"
 import { PhoneShell } from "@/components/factory/phone-shell"
@@ -96,6 +97,7 @@ function Pages({ catalog, phone }: { catalog?: Catalog; phone: boolean }) {
     <Switch>
       <Route path="/runs/:id">{(p) => <RunPage key={p.id} id={p.id} catalog={catalog} />}</Route>
       <Route path="/runs"><RunsPage /></Route>
+      <Route path="/needs"><NeedsPage /></Route>
       <Route path="/projects"><ProjectsPage /></Route>
       <Route path="/projects/:id">{(p) => <ProjectPage key={p.id} id={p.id} catalog={catalog} />}</Route>
       <Route path="/more"><Redirect to="/settings" replace /></Route>
