@@ -6,6 +6,8 @@ A project is a workspace for runs: a name, at most one GitHub repository, defaul
 
 The sidebar lists what needs you, then your projects, each with its runs: what waits for you and what works first, then the newest few. **All n** opens the project with the rest. A chevron folds a project away. **No project** holds runs started without one, and runs of projects you are not in.
 
+On a phone, tabs at the bottom take the sidebar's place: **Needs you** (every run that waits for an answer, with a dot while there is one), **Projects**, **New** (Home, to start a run) and **More** (Settings). A tab returns to the page last open in it.
+
 Admins choose **All runs** in the sidebar's menu to see every run and project on the server, private ones included. **Every run in a table** in the same menu lists runs with filters and actions for several at once.
 
 ## A project's page
