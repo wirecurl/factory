@@ -461,6 +461,11 @@ Richtlinie pro Rolle im Profil (offen). (4) Budget für das, was eine Sitzung mi
 **Arten.** Abo-Token (Claude: `claude setup-token`, ein Jahr gültig; Codex: `auth.json`), API-Key, später
 Cloud-Anbieter. Jede Art gehört einem User.
 
+**Verleihen** (Entscheidung 6, umgesetzt 2026-12-18). Ein Lauf bekommt die Zugangsdaten, die er nennt; sonst die
+seines Profils, wenn seine Person sie nutzen darf; sonst das Erste, was sie nutzen darf, aus Vorgabe, eigenem Abo und
+geteiltem API-Key. Ein Abo ohne Besitzer nutzt kein Lauf. Dieselbe Regel prüfen der Server beim Start und bei jeder
+Nachricht, die Fleet beim Aufwecken und das Exit bei jeder Anfrage an den Anbieter.
+
 **Speichern.** Verschlüsselt, mit einem Schlüssel außerhalb der Datenbank. Nie loggen. Die Oberfläche zeigt nur
 Metadaten: verbunden seit, gültig bis, zuletzt benutzt, „Trennen“.
 
@@ -708,9 +713,6 @@ Arbeitsstand, Zugangsdaten, Events, Vorschau und MCP-Anbindung in einem Stück.
   Füllstand der Hauptsitzung lässt sich nur ablesen, wenn sich ihre Requests von denen der Helfer unterscheiden
   lassen. Bis das geklärt ist, bleibt der ACP-Bericht die Quelle für den Füllstand, der Egress die für Tokens und
   Kosten.
-- Entscheidung 6 ist im Code noch nicht ganz umgesetzt: Die Vorgabe-Zugangsdaten nutzt jeder neue Lauf, auch wenn
-  sie das Abo einer anderen Person sind, und Abos ohne Besitzer nutzt jeder Lauf. Beides sollte ein Lauf nur mit
-  Zugangsdaten seiner Person oder einem geteilten API-Key dürfen.
 - Wie lange hält der Prompt-Cache bei Claude Code und Codex mit Abo? Davon hängt ab, wann sich Komprimieren vor dem
   Schlafen lohnt.
 

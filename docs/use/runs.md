@@ -93,7 +93,7 @@ Factory also does both by itself. After a turn that leaves the agent's context w
 
 ## Switching the credential
 
-A run can change its credential while it runs, in the menu beside the composer (where model, effort and mode are), for example from your Max subscription to your team's subscription, or to an API key when the subscription's 5-hour window is used up. The agent never holds the secret; the server puts it into each request, so:
+A run can change its credential while it runs, in the menu beside the composer (where model, effort and mode are), for example from your Max subscription to your team's API key when the subscription's 5-hour window is used up. The agent never holds the secret; the server puts it into each request, so:
 
 - **Same kind** (subscription to subscription, key to key): the next request of the agent goes out with the new one, even in the middle of a turn.
 - **Another kind** (subscription to API key or back): the agent signs in differently, so it needs a new sandbox. When the agent is idle the sandbox restarts at once; while it works, the new credential takes over when it has finished. The conversation goes on either way.
@@ -102,7 +102,7 @@ The first request after a switch reads the whole conversation again without the 
 
 When a turn stops at a credential's limit, a box above the composer offers **Switch and send again** or **Switch only**, with the credentials you may use. Nothing switches by itself.
 
-A subscription belongs to one person (see [Credentials](credentials.md)): a run may use only the subscriptions of the person who started it, besides shared API keys and subscriptions given to nobody. Using someone else's subscription to get around one's own limits is what the providers forbid, and the server refuses it. Each switch is noted in the conversation with who made it.
+A subscription belongs to one person (see [Credentials](credentials.md)): a run may use only the subscriptions of the person who started it, besides shared API keys. Using someone else's subscription to get around one's own limits is what the providers forbid, and the server refuses it. Each switch is noted in the conversation with who made it.
 
 ## The Runs page
 

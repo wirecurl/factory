@@ -29,10 +29,10 @@ From a credential's menu: **Check now**, **Use for new runs** (make it the defau
 
 A subscription belongs to one person, and the providers do not allow sharing it. Factory keeps track of that:
 
-- A subscription you connect belongs to you. **Belongs to…** gives it to someone else or to nobody; the list shows whose it is.
+- A subscription you connect belongs to you. **Belongs to…** gives it to someone else or to nobody; the list shows whose it is. A subscription given to nobody is used by no run.
 - A run may use only the subscriptions of the person who started it. Naming someone else's, when starting a run, sending a message or [switching a run's credential](runs.md#switching-the-credential), is refused.
-- API keys are billed to an organization and can be shared by everyone. Subscriptions given to nobody can be used by any run, as before this rule existed; give them to their owner.
-- The default credential for new runs is used as it is, whoever's it is. On a server shared by several people, make a shared API key the default, or let everyone choose their own.
+- API keys are billed to an organization and can be shared by everyone.
+- The default credential for new runs is lent by the same rule. A run whose person may not use it gets their own subscription, else a shared API key; if there is neither, it does not start, and the refusal says why.
 
 ## Whose a run is
 
@@ -44,16 +44,14 @@ Every run belongs to one person and uses only credentials that are theirs to use
 
 For a program that sends runs work on its own, use an API key, not a subscription. The providers allow automated use of a subscription only in narrow cases; see the notes on the providers' rules in the concept (`KONZEPT.md`, section 9).
 
-Two cases do not follow this rule yet: a new run that names no credential uses the default, whoever's it is, and subscriptions given to nobody can be used by any run. Make a shared API key the default and give every subscription to its owner.
-
 ## How lending works
 
-1. When a run starts, the server picks its credential: the one the run or its profile names, else the provider's default.
+1. When a run starts, the server picks its credential: the one the run names; else its profile's, if the run's person may use it; else the first they may use of the default, their own subscription and a shared API key.
 2. The sandbox gets a placeholder in the variable the agent reads (`CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`) and the address of its host's gateway as the API's base address.
 3. The agent's requests go to the gateway, which passes them over the host's connection to the server.
 4. The server replaces the placeholder with the real secret and sends the request to the provider. The answer streams back the same way.
 
-A run keeps its credential while it exists. If it is disconnected, the run uses the default from its next request on.
+A run keeps its credential while it exists. If it is disconnected, the run gets another by the same rule from its next request on. If its person may no longer use it, for example because the subscription was given to someone else, the agent's requests and the run's messages are refused until the run is [switched](runs.md#switching-the-credential) to one they may use.
 
 Secrets are stored encrypted with AES-256-GCM. The key is in a file of its own (by default `/var/lib/factory/vault.key`), apart from the data. See [Data, backups, upgrades](../operate/data.md).
 

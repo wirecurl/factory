@@ -70,7 +70,7 @@ POST /api/runs
 Only `prompt` (or `images`) and `owner` are needed.
 
 - `profile`: the profile to start from; default the default worker. `config` goes on top of its options.
-- `credential`: another credential than the profile's.
+- `credential`: another credential than the profile's. Without either, or when the profile's is not the owner's to use, the run gets the default if the owner may use it, else the owner's own subscription, else a shared API key. Someone else's subscription, or one given to nobody, is refused with 403, also as the default when there is no other. A message to a run whose credential its owner may no longer use is refused with 403 as well.
 - `roles`: per role a profile id, or `""` for none. Roles not named follow their default setting.
 - `host`: a host id or name; default the connected host with the fewest sandboxes.
 - `repo`: a GitHub repository as `owner/name` or its address; the run clones it and works on a branch of its own. `base`: the branch to start from, default the repository's default branch. See [Git and GitHub](../use/git.md).
@@ -292,7 +292,7 @@ PATCH /api/runs/{id}
   "wakeOnVisit": false, "startApp": true, "standing": true }
 ```
 
-All fields are optional. `idleTimeout: "default"` goes back to the host setting. In `roles`, a profile id turns a role on, `""` turns it off, and roles not named stay. `services` replaces how the run's servers start again after sleep: one per port, the command run with `sh -c`, `dir` absolute or left out for the work directory; services the runner detects later never replace these. `wakeOnVisit: false` keeps a visit to the preview from starting the app; `true` or `"default"` lets it, which is the default. `startApp` starts the app with every sandbox of the run. `credential` switches the credential the agent uses, by id: of the same kind with the next request, of another kind with a new sandbox once the agent is idle. A subscription of someone other than the run's owner is refused with 403. `standing` is for the run's owner and admins; see [Standing runs](#standing-runs).
+All fields are optional. `idleTimeout: "default"` goes back to the host setting. In `roles`, a profile id turns a role on, `""` turns it off, and roles not named stay. `services` replaces how the run's servers start again after sleep: one per port, the command run with `sh -c`, `dir` absolute or left out for the work directory; services the runner detects later never replace these. `wakeOnVisit: false` keeps a visit to the preview from starting the app; `true` or `"default"` lets it, which is the default. `startApp` starts the app with every sandbox of the run. `credential` switches the credential the agent uses, by id: of the same kind with the next request, of another kind with a new sandbox once the agent is idle. A subscription of someone other than the run's owner, or one given to nobody, is refused with 403. `standing` is for the run's owner and admins; see [Standing runs](#standing-runs).
 
 ### A file as it is
 

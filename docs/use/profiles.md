@@ -9,7 +9,7 @@ A profile describes how an agent works in a run. **Settings → Agent profiles**
 | Name and role | Worker (does the work) or advisor (reads along). |
 | Agent | Claude Code for now; Codex follows. |
 | Options | Model, effort, mode, and whatever else the agent offers (such as Ultracode or Fast mode). |
-| Credential | A specific one, or the default credential of the agent's provider. |
+| Credential | A specific one, or the default credential of the agent's provider. A run whose person may not use the profile's gets another; see [Credentials](credentials.md#whose-a-subscription-is). |
 | Instructions | How this profile works, in Markdown. They come after what every agent of the role is told. |
 | Skills | From the library: instructions the agent loads when a task matches. |
 | Helpers | From the library: smaller agents it can hand work to. |
