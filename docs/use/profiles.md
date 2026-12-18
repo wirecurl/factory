@@ -43,7 +43,7 @@ Rules use Claude Code's permission syntax, one per line:
 
 When a sandbox starts, the server turns the run's profile into files and the host mounts them **read-only** at `/etc/claude-code` inside the sandbox. That is where Claude Code reads managed instructions (`CLAUDE.md`) and managed settings (`managed-settings.json`); they take precedence over a repository's files, and the agent cannot change them. The runner links the profile's skills and helpers into `~/.claude/skills` and `~/.claude/agents`, next to any the agent made itself.
 
-Changes to a profile reach a run with its next sandbox. The run's conversation says what each sandbox started with, for example "Sandbox started with instructions, 5 skills, 3 helpers".
+Changes to a profile reach a run with its next sandbox. A run can also [switch to another profile](runs.md#switching-the-profile) of its agent. The run's conversation says what each sandbox started with, for example "Sandbox started with instructions, 5 skills, 3 helpers".
 
 ## Shipped profiles stay current
 

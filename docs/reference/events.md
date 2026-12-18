@@ -26,6 +26,7 @@ A [standing run](api.md#standing-runs) keeps the events of the last 30 days (`st
 | `preview.ports` | Ports listening in the sandbox changed. | `ports`: `port`, `url`, and when it could be told, `command` and `dir` that started the server |
 | `standing.changed` | The run's owner or an admin made the run standing, or ended that. | `standing`, `by` |
 | `credential.changed` | The run's credential was switched. | `credential` and `from` (names), `by`; `restart`: `now` or `after the turn` when it needs a new sandbox |
+| `profile.changed` | The run's agent was given another profile. | `profile` and `from` (names), `by`; `restart`: `now` or `after the turn` for an awake sandbox |
 | `service.started` | A woken sandbox started a server the run remembers. | `port`, `command`, `dir`; `alreadyRunning` when something listened there already |
 | `service.exited` | Such a server ended, or could not start. | `port`, `command`, `dir`, `code` (`-1`: did not start), `output` (the end of what it printed) |
 | `app.wanted` | The agent asked for the app with `factory app start`; Factory starts it as for anyone else. | `by`: `agent` |

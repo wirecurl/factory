@@ -104,6 +104,24 @@ When a turn stops at a credential's limit, a box above the composer offers **Swi
 
 A subscription belongs to one person (see [Credentials](credentials.md)): a run may use only the subscriptions of the person who started it, besides shared API keys. Using someone else's subscription to get around one's own limits is what the providers forbid, and the server refuses it. Each switch is noted in the conversation with who made it.
 
+## Switching the profile
+
+The run's owner and admins can give the agent another worker profile in the same menu, under **Profile**, for example from a builder to a careful reviewer for the last turns. Only profiles of the run's agent are offered, since the agent's session goes on. The run takes the profile's options (model, effort, mode) and, when you may use it, its credential at once. Its instructions, skills, helpers and rules are files the agent reads when it starts, so they take over with a new sandbox: right away when the agent is idle, when it has finished while it works, and with the next message while the run sleeps. The conversation goes on in the new sandbox, and says who switched to which profile.
+
+## Keyboard
+
+On a Mac the shortcuts use ⌘, elsewhere Ctrl.
+
+| Keys | What it does |
+|---|---|
+| `⌘K` | Search runs, projects and pages |
+| `C` | New run, outside a text field |
+| `⌘B` | Hide or show the sidebar |
+| `⌘[` and `⌘]` | Back and forward |
+| `⌘\` | Hide or show a run's workspace; `⇧⌘\` gives it the whole width |
+| `⌘E` | Show a run's code, or hide it when it shows |
+| `⌘P` | Open a file of the run |
+
 ## The Runs page
 
 **Runs** lists every run in a table, what needs you first. Each row says in plain words what is happening, in which repository and pull request, on which machine, who started it and when it last moved. Search at the top; filter by what a run needs (Needs you, Working, Resting, Ended), by owner, by repository and, once a run stands, by whether it stands. Standing runs carry a **standing** mark. Tick runs to put several to sleep or delete their work at once.

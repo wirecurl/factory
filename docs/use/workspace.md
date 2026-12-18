@@ -4,7 +4,7 @@ The column on the right of a run is its workspace: the run's code, its changes a
 
 ## Code
 
-What the run did to `/work`: a tree on the left, one file on the right.
+What the run did to `/work`: a tree on the left, one file on the right. `⌘E` shows it, and hides the workspace when it shows already. `⌘P`, or the search button at the right of the tabs, opens any file of the run by its name, the changed ones first.
 
 - **Changed | All** above the tree: the files the run changed since its first sandbox started (shown while there are any), or every file in `/work` with the changed ones in place. The tree ends with the total of added and removed lines.
 - A changed file opens on its **Changes**: its diff with the line numbers of both sides. **File** shows the whole file with syntax highlighting. The switch is there for every file.
