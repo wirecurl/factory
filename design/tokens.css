@@ -175,7 +175,7 @@
   --diff-add-bg: oklch(0.955 0.035 150);
   --diff-del: oklch(0.50 0.16 25);
   --diff-del-bg: oklch(0.955 0.025 25);
-  --code: #ececef;
+  --code: #f0f0f2;
 }
 
 .dark {
