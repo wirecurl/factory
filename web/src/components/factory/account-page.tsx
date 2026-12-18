@@ -122,7 +122,7 @@ export function PeoplePage() {
     api.newInvite(name, role).then((r) => { setLink(`${window.location.origin}/invite#${r.token}`); setName(""); refresh() }, (e) => toast.error(e.message))
   return (
     <Page>
-      <PageHeader title="People and access" sub="Who may use Factory. Members start runs and answer requests; admins also change the settings and invite people." />
+      <PageHeader title="People and access" sub="Who may use Factory. Members work on their own runs; admins also see every run, change the settings and invite people." />
       <ListCard>
         {(data?.users ?? []).map((u) => (
           <Row key={u.id} className="flex-wrap">
