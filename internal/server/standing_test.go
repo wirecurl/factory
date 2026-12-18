@@ -57,7 +57,7 @@ func TestAStandingRunsLogIsPrunedOnHostAndServerAndTheMirrorGoesOn(t *testing.T)
 	e.hostStore.Save(&host.Run{ID: id, Owner: "ada", State: host.StateIdle, Standing: true}) // tells the sync
 	e.waitFor(t, "the log on the server", func() bool { return len(seqs(e.central.EventsPath(id))) == 5 })
 
-	actions, err := e.fleet.GC(context.Background(), false)
+	actions, err := e.fleet.GC(context.Background(), false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

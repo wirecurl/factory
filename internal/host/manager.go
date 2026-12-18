@@ -48,7 +48,10 @@ type TurnOptions struct {
 	Roles map[string]string
 	// Kit, when not nil, becomes the files the agent gets as managed
 	// settings, by path: instructions, permission rules, skills, helpers.
-	Kit    map[string]string
+	Kit map[string]string
+	// Folder, when not nil, becomes the run's: the project whose folder
+	// its sandboxes get, "" for none. It applies from the next sandbox on.
+	Folder *string
 	Memory string
 	CPUs   string
 	// IdleTimeout and Keep, when set, become the run's own values.
@@ -815,6 +818,17 @@ func (m *Manager) startSandbox(run *Run, o TurnOptions, created bool) (*sandbox,
 		} else {
 			args = append(args, "-v", cache+":"+CacheMount, "-e", "FACTORY_CACHE="+CacheMount)
 		}
+	}
+	if run.Folder != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		folder, err := m.ensureFolder(ctx, run.Folder, run.Image, run.Runtime)
+		cancel()
+		if err != nil {
+			events.Close()
+			logf.Close()
+			return nil, fmt.Errorf("the project's folder: %w", err)
+		}
+		args = append(args, "-v", folder+":"+FolderMount)
 	}
 	kit, err := m.writeKit(run)
 	if err != nil {

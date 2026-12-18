@@ -127,6 +127,9 @@ func (f *Fleet) kit(runID, profile string, r *host.Repo) map[string]string {
 			more = append(more, t)
 		}
 	}
+	if p := f.folder(runID); p != nil && *p != "" {
+		more = append(more, folderInstructions)
+	}
 	if r != nil {
 		more = append(more, repoInstructions(r))
 	}
@@ -139,6 +142,20 @@ func (f *Fleet) kit(runID, profile string, r *host.Repo) map[string]string {
 	}
 	return k
 }
+
+// folder is the project whose folder the run's sandboxes get; nil leaves
+// the host's choice as it is.
+func (f *Fleet) folder(runID string) *string {
+	if f.Project == nil {
+		return nil
+	}
+	p := f.Project(runID)
+	return &p
+}
+
+const folderInstructions = `# The project's folder
+
+/project is shared by the runs of your project on this machine and outlives this run. Keep there what later runs should find, such as notes, test data or downloads; the code belongs in /work. Other runs may write there at the same time.`
 
 // mcp is the run's MCP servers as its host keeps them; nil leaves the
 // host's as they are.
@@ -215,7 +232,7 @@ func (f *Fleet) Start(ctx context.Context, hostID string, req hostapi.TurnReques
 	if req.Repo != nil {
 		req.Repo.Branch = strings.ReplaceAll(req.Repo.Branch, "{run}", id)
 	}
-	req.Kit, req.MCP = f.kit(id, req.Profile, req.Repo), f.mcp(id)
+	req.Kit, req.MCP, req.Folder = f.kit(id, req.Profile, req.Repo), f.mcp(id), f.folder(id)
 	req.Advisor, req.AdvisorSet = f.advisor(req.Roles), true
 	if _, _, err := f.Store.SaveUploads(id, req.Images); err != nil {
 		return host.Run{}, err
@@ -241,7 +258,7 @@ func (f *Fleet) Send(ctx context.Context, runID string, req hostapi.TurnRequest)
 	}
 	// Profile changes reach the run with its next sandbox, its MCP servers
 	// with its next session.
-	req.Kit, req.MCP = f.kit(runID, run.Profile, run.Repo), f.mcp(runID)
+	req.Kit, req.MCP, req.Folder = f.kit(runID, run.Profile, run.Repo), f.mcp(runID), f.folder(runID)
 	req.Advisor, req.AdvisorSet = f.advisor(run.Roles), true
 	if _, _, err := f.Store.SaveUploads(runID, req.Images); err != nil {
 		return host.Run{}, err
@@ -322,7 +339,7 @@ func (f *Fleet) Ask(ctx context.Context, runID string, q event.Aside) (event.Asi
 	if req.Credential, req.Env, err = f.lend(run.Owner, "", run.Credential); err != nil {
 		return event.Aside{}, err
 	}
-	req.Kit, req.MCP = f.kit(runID, run.Profile, run.Repo), f.mcp(runID)
+	req.Kit, req.MCP, req.Folder = f.kit(runID, run.Profile, run.Repo), f.mcp(runID), f.folder(runID)
 	return c.Ask(ctx, runID, req)
 }
 
@@ -403,7 +420,7 @@ func (f *Fleet) wake(ctx context.Context, runID string, services bool, prio prio
 	if req.Credential, req.Env, err = f.lend(run.Owner, "", run.Credential); err != nil {
 		return host.Run{}, err
 	}
-	req.Kit, req.MCP = f.kit(runID, run.Profile, run.Repo), f.mcp(runID)
+	req.Kit, req.MCP, req.Folder = f.kit(runID, run.Profile, run.Repo), f.mcp(runID), f.folder(runID)
 	return c.Wake(ctx, runID, req)
 }
 
@@ -619,14 +636,15 @@ func (f *Fleet) RunByPreviewKey(key string) (string, bool) {
 }
 
 // GC cleans up on every connected host, or shows what it would do.
-func (f *Fleet) GC(ctx context.Context, dryRun bool) ([]host.Action, error) {
+// projects are the projects that exist; the folders of others go.
+func (f *Fleet) GC(ctx context.Context, dryRun bool, projects []string) ([]host.Action, error) {
 	all := []host.Action{}
 	var errs []error
 	for _, v := range f.Hosts() {
 		if !v.Connected {
 			continue
 		}
-		actions, err := f.Client(v.ID).GC(ctx, dryRun)
+		actions, err := f.Client(v.ID).GC(ctx, dryRun, hostapi.GCRequest{Projects: projects})
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", v.Name, err))
 			continue

@@ -321,7 +321,14 @@ func (f *fakeDocker) exec(_ context.Context, args ...string) (string, error) {
 		return `{"entries":[]}`, nil
 	case args[0] == "volume" && args[1] == "create":
 		name := args[len(args)-1]
-		f.volumes[name] = volume{Name: name, CreatedAt: time.Now()}
+		labels := map[string]string{}
+		for i, a := range args {
+			if a == "--label" {
+				k, v, _ := strings.Cut(args[i+1], "=")
+				labels[k] = v
+			}
+		}
+		f.volumes[name] = volume{Name: name, CreatedAt: time.Now(), Labels: labels}
 	}
 	return "", nil
 }

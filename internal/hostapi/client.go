@@ -235,13 +235,13 @@ func (c *Client) Saved(ctx context.Context, id, name string) (io.ReadCloser, err
 	return res.Body, nil
 }
 
-func (c *Client) GC(ctx context.Context, dryRun bool) ([]host.Action, error) {
+func (c *Client) GC(ctx context.Context, dryRun bool, req GCRequest) ([]host.Action, error) {
 	var out []host.Action
 	q := ""
 	if dryRun {
 		q = "?dryRun=1"
 	}
-	return out, c.do(ctx, "POST", "/v1/gc"+q, nil, &out)
+	return out, c.do(ctx, "POST", "/v1/gc"+q, req, &out)
 }
 
 // SyncImage asks the host to check its sandbox image now.

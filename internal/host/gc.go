@@ -38,6 +38,9 @@ type GCOptions struct {
 	// host uses; they come from the server again when a run needs one. It
 	// is off on the server's own machine, which builds them.
 	RepoImages bool
+	// Projects, when not nil, are the projects that exist: the folders of
+	// others go. Without it, project folders stay.
+	Projects map[string]bool
 }
 
 func (o GCOptions) mine(labels map[string]string) bool {
@@ -169,6 +172,17 @@ func GC(ctx context.Context, s Store, o GCOptions) ([]Action, error) {
 		}
 	}
 	for _, v := range volumes {
+		if p := v.Labels[LabelProject]; p != "" {
+			if o.Projects == nil || o.Projects[p] || !o.mine(v.Labels) || now.Sub(v.CreatedAt) < o.Grace {
+				continue
+			}
+			name := v.Name
+			act(Action{Kind: "volume", Name: name, Do: "remove", Reason: "its project is gone"}, func() error {
+				_, err := docker(ctx, "volume", "rm", "-f", name)
+				return err
+			})
+			continue
+		}
 		if repo := v.Labels[LabelCache]; repo != "" {
 			if !o.mine(v.Labels) || cached[repo] || now.Sub(v.CreatedAt) < o.Grace {
 				continue

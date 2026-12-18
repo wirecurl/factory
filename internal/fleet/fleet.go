@@ -86,6 +86,9 @@ type Fleet struct {
 	// Instructions, when set, returns what a run's agent is told besides
 	// its profile's instructions, such as its project's.
 	Instructions func(runID string) string
+	// Project, when set, returns the project a run belongs to ("" for
+	// none), whose folder its sandboxes get.
+	Project func(runID string) string
 	// MCP, when set, returns the MCP servers a run's caller chose for it,
 	// without their headers.
 	MCP func(runID string) []host.MCPServer

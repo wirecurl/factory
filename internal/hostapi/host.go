@@ -251,6 +251,9 @@ type TurnRequest struct {
 	// MCP replaces the run's MCP servers when not null; an empty list
 	// removes them, so it is sent even when empty.
 	MCP []host.MCPServer `json:"mcp"`
+	// Folder, when not null, is the project whose folder the run's
+	// sandboxes get, "" for none.
+	Folder *string `json:"folder,omitempty"`
 	// NewSession has the worker take the message in a new session.
 	NewSession bool `json:"newSession,omitempty"`
 	// Standing, for a new run, keeps its work state until it is deleted.
@@ -280,7 +283,7 @@ func (h *Host) turn(w http.ResponseWriter, r *http.Request) {
 	o.Credential, o.Env, o.Profile, o.Roles, o.Kit = req.Credential, req.Env, req.Profile, req.Roles, req.Kit
 	o.Advisor, o.SetAdvisor, o.Source, o.Repo = req.Advisor, req.AdvisorSet, req.Source, req.Repo
 	o.StartApp, o.AppQuiet, o.Reach, o.MCP, o.NewSession = req.StartApp, req.AppQuiet, req.Reach, req.MCP, req.NewSession
-	o.Standing = req.Standing
+	o.Standing, o.Folder = req.Standing, req.Folder
 	if o.NewID != "" && strings.HasPrefix(req.Image, images.RepoPrefix) {
 		if host.ImageExists(r.Context(), req.Image) {
 			o.Image = req.Image
@@ -478,6 +481,7 @@ type WakeRequest struct {
 	Env        map[string]string `json:"env,omitempty"`
 	Kit        map[string]string `json:"kit"`
 	MCP        []host.MCPServer  `json:"mcp"`
+	Folder     *string           `json:"folder,omitempty"`
 	Services   bool              `json:"services,omitempty"`
 }
 
@@ -500,7 +504,7 @@ func (h *Host) ask(w http.ResponseWriter, r *http.Request) {
 	}
 	o := h.Defaults
 	o.RunID = id
-	o.Credential, o.Env, o.Kit, o.MCP = req.Credential, req.Env, req.Kit, req.MCP
+	o.Credential, o.Env, o.Kit, o.MCP, o.Folder = req.Credential, req.Env, req.Kit, req.MCP, req.Folder
 	q, err := h.Manager.Ask(h.Ctx, o, req.Aside)
 	if err != nil {
 		fail(w, http.StatusConflict, CodeConflict, err)
@@ -523,7 +527,7 @@ func (h *Host) wake(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	o.Credential, o.Env, o.Kit, o.MCP = req.Credential, req.Env, req.Kit, req.MCP
+	o.Credential, o.Env, o.Kit, o.MCP, o.Folder = req.Credential, req.Env, req.Kit, req.MCP, req.Folder
 	run, err := h.Manager.Wake(h.Ctx, o)
 	if err != nil {
 		fail(w, http.StatusConflict, CodeConflict, err)
@@ -846,9 +850,25 @@ func (h *Host) dial(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// GCRequest is what the server knows that cleanup needs.
+type GCRequest struct {
+	// Projects are the projects that exist; null leaves project folders.
+	Projects []string `json:"projects"`
+}
+
 func (h *Host) gc(w http.ResponseWriter, r *http.Request) {
 	o := h.GC
 	o.DryRun = r.URL.Query().Get("dryRun") != ""
+	var req GCRequest
+	if r.ContentLength != 0 && !decode(w, r, &req, 1<<20) {
+		return
+	}
+	if req.Projects != nil {
+		o.Projects = make(map[string]bool, len(req.Projects))
+		for _, p := range req.Projects {
+			o.Projects[p] = true
+		}
+	}
 	actions, err := host.GC(r.Context(), h.Store, o)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, CodeConflict, err)

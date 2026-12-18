@@ -72,6 +72,9 @@ type Run struct {
 	Roles map[string]string `json:"roles,omitempty"`
 	// Kit holds the files the agent gets as managed settings, by path.
 	Kit map[string]string `json:"kit,omitempty"`
+	// Folder is the project whose folder the run's sandboxes get at
+	// FolderMount; empty for none.
+	Folder string `json:"folder,omitempty"`
 	// Advisor reviews the work after turns; AdvisorSession is its agent
 	// session, continued in every sandbox; Nits are its smaller notes,
 	// waiting for the next message from a person.

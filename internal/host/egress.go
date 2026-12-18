@@ -92,6 +92,9 @@ func applyCredential(run *Run, o TurnOptions) {
 	if o.MCP != nil {
 		run.MCP = slices.Clone(o.MCP)
 	}
+	if o.Folder != nil {
+		run.Folder = *o.Folder
+	}
 }
 
 // SetupEgress makes sure the sandboxes' network of this host exists and

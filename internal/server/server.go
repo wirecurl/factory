@@ -867,7 +867,7 @@ func replaced(f *os.File, path string) bool {
 }
 
 func (s *Server) runGC(w http.ResponseWriter, r *http.Request) {
-	actions, err := s.Fleet.GC(r.Context(), r.URL.Query().Get("dryRun") != "")
+	actions, err := s.Fleet.GC(r.Context(), r.URL.Query().Get("dryRun") != "", s.projectIDs())
 	if err != nil && len(actions) == 0 {
 		fail(w, http.StatusInternalServerError, err.Error())
 		return
@@ -875,11 +875,24 @@ func (s *Server) runGC(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, actions)
 }
 
+// projectIDs are the projects that exist, whose folders cleanup keeps;
+// nil, without projects, keeps every folder.
+func (s *Server) projectIDs() []string {
+	if s.Projects == nil {
+		return nil
+	}
+	ids := []string{}
+	for _, p := range s.Projects.List() {
+		ids = append(ids, p.ID)
+	}
+	return ids
+}
+
 // RunGCLoop cleans up on every host at start and then at every interval
 // until Ctx ends.
 func (s *Server) RunGCLoop(interval time.Duration) {
 	for {
-		actions, err := s.Fleet.GC(s.Ctx, false)
+		actions, err := s.Fleet.GC(s.Ctx, false, s.projectIDs())
 		if err != nil {
 			log.Printf("gc: %v", err)
 		}

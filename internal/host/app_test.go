@@ -40,7 +40,7 @@ func TestARepositorysRunsShareItsCache(t *testing.T) {
 	}
 	f.mu.Lock()
 	_, made := f.volumes[name]
-	chowned := slices.ContainsFunc(f.inspected, func(s string) bool { return strings.Contains(s, name+":/cache") && strings.Contains(s, "chown") })
+	chowned := slices.ContainsFunc(f.inspected, func(s string) bool { return strings.Contains(s, name+":/shared") && strings.Contains(s, "chown") })
 	f.mu.Unlock()
 	if !made || !chowned {
 		t.Fatalf("volume made %v, handed to the sandbox's user %v", made, chowned)

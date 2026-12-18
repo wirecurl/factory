@@ -341,6 +341,7 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 		p, _ := projects.Get(projects.Run(runID).Project)
 		return p.Instructions
 	}
+	fl.Project = func(runID string) string { return projects.Run(runID).Project }
 	// A run's agent gets its role's standing instructions, its profile's
 	// own, and the profile's skills, helpers and permission rules.
 	fl.Kit = func(id string) map[string]string {

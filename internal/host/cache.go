@@ -29,39 +29,50 @@ var notSlug = regexp.MustCompile(`[^a-z0-9]+`)
 // CacheVolume is the name of a repository's cache volume, such as
 // factory-cache-acme-shop-1a2b3c4d.
 func CacheVolume(repo string) string {
-	repo = strings.ToLower(repo)
-	sum := sha256.Sum256([]byte(repo))
-	slug := strings.Trim(notSlug.ReplaceAllString(repo, "-"), "-")
+	return sharedVolume("factory-cache-", strings.ToLower(repo))
+}
+
+// sharedVolume names a volume runs share by key, safe for Docker whatever
+// the key holds.
+func sharedVolume(prefix, key string) string {
+	sum := sha256.Sum256([]byte(key))
+	slug := strings.Trim(notSlug.ReplaceAllString(strings.ToLower(key), "-"), "-")
 	if len(slug) > 60 {
 		slug = slug[:60]
 	}
-	return "factory-cache-" + slug + "-" + hex.EncodeToString(sum[:4])
+	return prefix + slug + "-" + hex.EncodeToString(sum[:4])
 }
 
-// ensureCache makes repo's cache volume when the host has none yet, owned
-// by the image's user so the sandbox can write it. It returns the volume's
-// name.
+// ensureCache makes repo's cache volume when the host has none yet. It
+// returns the volume's name.
 func (m *Manager) ensureCache(ctx context.Context, repo, image, runtime string) (string, error) {
 	name := CacheVolume(repo)
-	out, err := docker(ctx, "volume", "ls", "-q", "--filter", "label="+LabelCache)
+	return name, m.ensureShared(ctx, name, LabelCache, strings.ToLower(repo), image, runtime)
+}
+
+// ensureShared makes a volume runs share when the host has none yet,
+// labelled label=value and owned by the image's user so the sandbox can
+// write it.
+func (m *Manager) ensureShared(ctx context.Context, name, label, value, image, runtime string) error {
+	out, err := docker(ctx, "volume", "ls", "-q", "--filter", "label="+label)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if slices.Contains(strings.Fields(out), name) {
-		return name, nil
+		return nil
 	}
-	args := []string{"volume", "create", "--label", LabelManaged + "=true", "--label", LabelCache + "=" + strings.ToLower(repo)}
+	args := []string{"volume", "create", "--label", LabelManaged + "=true", "--label", label + "=" + value}
 	args = append(args, hostLabel(m.HostID)...)
 	if _, err := docker(ctx, append(args, name)...); err != nil {
-		return "", err
+		return err
 	}
 	// A new volume belongs to root; the sandbox runs as the image's user.
 	_, err = docker(ctx, "run", "--rm", "--network", "none", "--user", "0:0", "--runtime", runtime,
-		"--label", LabelManaged+"=true", "-v", name+":"+CacheMount, "--entrypoint", "sh", image,
-		"-c", "chown node:node "+CacheMount+" 2>/dev/null || chown 1000:1000 "+CacheMount)
+		"--label", LabelManaged+"=true", "-v", name+":/shared", "--entrypoint", "sh", image,
+		"-c", "chown node:node /shared 2>/dev/null || chown 1000:1000 /shared")
 	if err != nil {
 		_, _ = docker(ctx, "volume", "rm", "-f", name)
-		return "", err
+		return err
 	}
-	return name, nil
+	return nil
 }
