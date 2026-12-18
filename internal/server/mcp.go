@@ -74,8 +74,11 @@ var mcpTools = []mcpTool{
 				"start_run again with the same key and arguments returns the run it started instead of starting another."),
 		}, "prompt")},
 	{Name: "list_runs", Title: "List runs", Annotations: readOnly,
-		Description: "List recent runs with their state: running, waiting (for a person), idle (done for now), failed.",
-		InputSchema: obj(map[string]any{"limit": map[string]any{"type": "integer", "description": "How many, newest first (default 20)."}})},
+		Description: "List your recent runs with their state: running, waiting (for a person), idle (done for now), failed.",
+		InputSchema: obj(map[string]any{
+			"limit": map[string]any{"type": "integer", "description": "How many, newest first (default 20)."},
+			"all":   map[string]any{"type": "boolean", "description": "Every run on the server, not only yours. Admins only."},
+		})},
 	{Name: "get_run", Title: "Get a run", Annotations: readOnly,
 		Description: "A run's state, the agent's last message, open requests waiting for an answer, and the advisor's last notes.",
 		InputSchema: obj(map[string]any{"run": str("Run id")}, "run")},
@@ -260,6 +263,7 @@ func (s *Server) mcpTool(r *http.Request, name string, args json.RawMessage) (st
 		Advisor *bool             `json:"advisor"`
 		Source  *host.Source      `json:"source"`
 		Limit   int               `json:"limit"`
+		All     bool              `json:"all"`
 		Run     string            `json:"run"`
 		Timeout int               `json:"timeout"`
 		Text    string            `json:"text"`
@@ -321,7 +325,11 @@ func (s *Server) mcpTool(r *http.Request, name string, args json.RawMessage) (st
 		}
 		return fmt.Sprintf("Started run %s. The agent works in the background; call wait_for_run with this id.", created.ID), nil
 	case "list_runs":
-		b, err := s.inner(r, "GET", "/api/runs", nil)
+		path := "/api/runs"
+		if a.All {
+			path += "?scope=all"
+		}
+		b, err := s.inner(r, "GET", path, nil)
 		if err != nil {
 			return "", err
 		}
@@ -339,18 +347,18 @@ func (s *Server) mcpTool(r *http.Request, name string, args json.RawMessage) (st
 		}
 		return pretty(out), nil
 	case "get_run":
-		return s.runSummary(a.Run)
+		return s.runSummary(r, a.Run)
 	case "wait_for_run":
 		if a.Timeout <= 0 {
 			a.Timeout = 120
 		}
 		deadline := time.Now().Add(time.Duration(min(a.Timeout, 300)) * time.Second)
 		for {
-			if _, err := s.Store.Load(a.Run); err != nil {
+			if x, err := s.Store.Load(a.Run); err != nil || !s.sees(r, x) {
 				return "", fmt.Errorf("no such run")
 			}
 			if !s.working(a.Run) || time.Now().After(deadline) {
-				return s.runSummary(a.Run)
+				return s.runSummary(r, a.Run)
 			}
 			select {
 			case <-r.Context().Done():
@@ -494,13 +502,13 @@ func (s *Server) working(id string) bool {
 }
 
 // runSummary is what an agent needs to know about a run, from its record
-// and event log.
-func (s *Server) runSummary(id string) (string, error) {
+// and event log, if the person behind r may see it.
+func (s *Server) runSummary(r *http.Request, id string) (string, error) {
 	if !runIDPattern.MatchString(id) {
 		return "", fmt.Errorf("invalid run id")
 	}
 	x, err := s.Store.Load(id)
-	if err != nil {
+	if err != nil || !s.sees(r, x) {
 		return "", fmt.Errorf("no such run")
 	}
 	out := map[string]any{"id": x.ID, "title": x.Title, "state": x.State, "owner": x.Owner, "turns": x.Turns, "source": x.Source}

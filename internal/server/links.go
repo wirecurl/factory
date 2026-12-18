@@ -113,9 +113,10 @@ func issuesOf(r *host.Run) []Link {
 	return out
 }
 
-// linksOf gathers a run's links, without the issues' titles.
-func (s *Server) linksOf(run *host.Run) []Link {
-	all, _ := s.Store.List()
+// linksOf gathers a run's links, without the issues' titles. Runs the
+// person behind req may not see are left out.
+func (s *Server) linksOf(req *http.Request, run *host.Run) []Link {
+	all, _ := s.visibleRuns(req)
 	runs := map[string]*host.Run{}
 	for _, r := range all {
 		runs[r.ID] = r
@@ -231,7 +232,7 @@ func (s *Server) runLinks(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "no such run")
 		return
 	}
-	out := RunLinks{Source: run.Source, Links: s.linksOf(run)}
+	out := RunLinks{Source: run.Source, Links: s.linksOf(r, run)}
 	s.withIssues(r.Context(), id, out.Links)
 	writeJSON(w, http.StatusOK, out)
 }
@@ -245,9 +246,9 @@ type RefRuns struct {
 
 // refRuns finds the runs linked with a ref: the runs that name it, and,
 // for an issue, the runs that came from it or opened it as their pull
-// request.
-func (s *Server) refRuns(ref mention.Ref) RefRuns {
-	all, _ := s.Store.List()
+// request. Runs the person behind req may not see are left out.
+func (s *Server) refRuns(req *http.Request, ref mention.Ref) RefRuns {
+	all, _ := s.visibleRuns(req)
 	runs := map[string]*host.Run{}
 	for _, r := range all {
 		runs[r.ID] = r
@@ -286,7 +287,7 @@ func (s *Server) getLinks(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, `ref must be "run:<id>" or "issue:owner/name#number"`)
 		return
 	}
-	writeJSON(w, http.StatusOK, s.refRuns(ref))
+	writeJSON(w, http.StatusOK, s.refRuns(r, ref))
 }
 
 // listIssues answers GET /api/git/repos/{owner}/{name}/issues?q=…: a

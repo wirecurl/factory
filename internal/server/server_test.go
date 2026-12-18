@@ -91,6 +91,15 @@ func (e *env) waitFor(t *testing.T, what string, cond func() bool) {
 	}
 }
 
+// stored puts an idle run of Ada's into the server's records only, for
+// requests that are answered before they reach a host.
+func (e *env) stored(t *testing.T, id string) {
+	t.Helper()
+	if err := e.central.Put(&host.Run{ID: id, Owner: "ada", State: host.StateIdle}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func newTestServer(t *testing.T) (*httptest.Server, host.Store) {
 	e := newEnv(t)
 	return e.ts, e.central
@@ -372,8 +381,9 @@ func TestHostsAreVisibleAndJoinable(t *testing.T) {
 }
 
 func TestRunServicesAndWakeOnVisitAreValidated(t *testing.T) {
-	ts, _ := newTestServer(t)
-	run := ts.URL + "/api/runs/20260101-000000-abcdef"
+	e := newEnv(t)
+	e.stored(t, "20260101-000000-abcdef")
+	run := e.ts.URL + "/api/runs/20260101-000000-abcdef"
 	for body, mention := range map[string]string{
 		`{"services":[{"port":0,"command":"x"}]}`:                                "services",
 		`{"services":[{"port":3000,"command":""}]}`:                              "services",
@@ -389,7 +399,9 @@ func TestRunServicesAndWakeOnVisitAreValidated(t *testing.T) {
 }
 
 func TestWakingThroughAPreviewAddress(t *testing.T) {
-	ts, _ := newTestServer(t)
+	e := newEnv(t)
+	ts := e.ts
+	e.stored(t, "20260101-000000-abcdef")
 	if code, _ := do(t, "POST", ts.URL+"/api/previews/"+testKey+"/0/wake", ""); code != 400 {
 		t.Errorf("port 0 = %d, want 400", code)
 	}
@@ -402,10 +414,12 @@ func TestWakingThroughAPreviewAddress(t *testing.T) {
 }
 
 func TestDecideAppChecksTheAnswer(t *testing.T) {
-	ts, _ := newTestServer(t)
+	e := newEnv(t)
+	ts := e.ts
 	if code, _ := do(t, "POST", ts.URL+"/api/runs/20260101-000000-abcdef/app", `{"decision":"setup"}`); code != 404 {
 		t.Errorf("answer for an unknown run = %d, want 404", code)
 	}
+	e.stored(t, "20260101-000000-abcdef")
 	if code, _ := do(t, "POST", ts.URL+"/api/runs/20260101-000000-abcdef/app", "not json"); code != 400 {
 		t.Errorf("broken body = %d, want 400", code)
 	}

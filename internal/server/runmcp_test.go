@@ -39,6 +39,7 @@ func TestANewRunsMCPServersAreChecked(t *testing.T) {
 			t.Errorf("POST %s = %d %s, want 400 mentioning %q", body, code, res, mention)
 		}
 	}
+	e.stored(t, "20260101-000000-abcdef")
 	if code, res := do(t, "POST", e.ts.URL+"/api/runs/20260101-000000-abcdef/turns", `{"prompt":"x","mcp":[]}`); code != http.StatusBadRequest || !strings.Contains(res, "PUT /api/runs/{id}/mcp") {
 		t.Errorf("mcp with a message: %d %s", code, res)
 	}
@@ -113,12 +114,15 @@ func TestOnlyTheOwnerAndAdminsReplaceARunsMCPServers(t *testing.T) {
 		json.NewDecoder(res.Body).Decode(&got)
 		return string(got.MCP)
 	}
-	if got := get(cyKey); got != `[{"name":"lagebrief","url":"https://lb.example.com/mcp"}]` {
+	if got := get(bobKey); got != `[{"name":"lagebrief","url":"https://lb.example.com/mcp"}]` {
 		t.Fatalf("the run shows %s", got)
+	}
+	if got := get(cyKey); got != "" {
+		t.Fatalf("another member sees the run's servers: %s", got)
 	}
 
 	rotated := `[{"name":"lagebrief","url":"https://lb.example.com/mcp","headers":{"authorization":"Bearer fakeMCPToken0002"}}]`
-	if code, _ := put(cyKey, run.ID, rotated); code != http.StatusForbidden {
+	if code, _ := put(cyKey, run.ID, rotated); code != http.StatusNotFound {
 		t.Fatalf("another member: %d", code)
 	}
 	code, res := put(bobKey, run.ID, rotated)

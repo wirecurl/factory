@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -238,16 +239,37 @@ func credStatus(err error) int {
 	return http.StatusBadRequest
 }
 
-// getEgress shows the policy and what went out lately.
+// getEgress shows the policy and what went out lately: for admins all of
+// it, for others what their own runs sent among the latest entries. The
+// totals are the server's.
 func (s *Server) getEgress(w http.ResponseWriter, r *http.Request) {
 	n, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	if n <= 0 || n > 1000 {
 		n = 200
 	}
+	runID := r.URL.Query().Get("run")
+	if runID != "" {
+		if run, err := s.Store.Load(runID); err != nil || !s.sees(r, run) {
+			fail(w, http.StatusNotFound, "no such run")
+			return
+		}
+	}
 	var entries []egress.Entry
 	var totals egress.Totals
 	if s.Egress != nil {
-		entries, totals = s.Egress.Recent(n, r.URL.Query().Get("run"))
+		entries, totals = s.Egress.Recent(n, runID)
+	}
+	if runID == "" && !s.admin(r) {
+		runs, err := s.visibleRuns(r)
+		if err != nil {
+			fail(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		seen := map[string]bool{}
+		for _, run := range runs {
+			seen[run.ID] = true
+		}
+		entries = slices.DeleteFunc(entries, func(e egress.Entry) bool { return !seen[e.Run] })
 	}
 	if entries == nil {
 		entries = []egress.Entry{}

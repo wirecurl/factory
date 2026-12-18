@@ -127,38 +127,38 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/", func(w http.ResponseWriter, r *http.Request) { fail(w, http.StatusNotFound, "no such endpoint") })
 	mux.HandleFunc("GET /api/agent", s.getAgent)
 	mux.HandleFunc("GET /api/runs", s.listRuns)
-	mux.HandleFunc("GET /api/runs/{id}", s.getRun)
-	mux.HandleFunc("POST /api/runs/{id}/cancel", s.cancelTurn)
-	mux.HandleFunc("POST /api/runs/{id}/requests/{req}", s.answerRequest)
-	mux.HandleFunc("PUT /api/runs/{id}/config", s.putConfig)
-	mux.HandleFunc("POST /api/runs/{id}/handover", s.handOver)
-	mux.HandleFunc("POST /api/runs/{id}/asides", s.ask)
-	mux.HandleFunc("GET /api/runs/{id}/files", s.listFiles)
-	mux.HandleFunc("GET /api/runs/{id}/files/{path...}", s.readFile)
-	mux.HandleFunc("GET /api/runs/{id}/diff", s.diff)
-	mux.HandleFunc("GET /api/runs/{id}/usage", s.runUsage)
-	mux.HandleFunc("GET /api/runs/{id}/attachments/{name}", s.getAttachment)
+	mux.HandleFunc("GET /api/runs/{id}", s.seen(s.getRun))
+	mux.HandleFunc("POST /api/runs/{id}/cancel", s.seen(s.cancelTurn))
+	mux.HandleFunc("POST /api/runs/{id}/requests/{req}", s.seen(s.answerRequest))
+	mux.HandleFunc("PUT /api/runs/{id}/config", s.seen(s.putConfig))
+	mux.HandleFunc("POST /api/runs/{id}/handover", s.seen(s.handOver))
+	mux.HandleFunc("POST /api/runs/{id}/asides", s.seen(s.ask))
+	mux.HandleFunc("GET /api/runs/{id}/files", s.seen(s.listFiles))
+	mux.HandleFunc("GET /api/runs/{id}/files/{path...}", s.seen(s.readFile))
+	mux.HandleFunc("GET /api/runs/{id}/diff", s.seen(s.diff))
+	mux.HandleFunc("GET /api/runs/{id}/usage", s.seen(s.runUsage))
+	mux.HandleFunc("GET /api/runs/{id}/attachments/{name}", s.seen(s.getAttachment))
 	mux.HandleFunc("POST /api/runs", s.startTurn)
-	mux.HandleFunc("POST /api/runs/{id}/turns", s.startTurn)
-	mux.HandleFunc("PATCH /api/runs/{id}", s.updateRun)
-	mux.HandleFunc("POST /api/runs/{id}/reach", s.decideReach)
-	mux.HandleFunc("POST /api/runs/{id}/app", s.decideApp)
-	mux.HandleFunc("POST /api/runs/{id}/app/stop", s.stopApp)
-	mux.HandleFunc("GET /api/runs/{id}/logs", s.runLogs)
-	mux.HandleFunc("GET /api/runs/{id}/links", s.runLinks)
+	mux.HandleFunc("POST /api/runs/{id}/turns", s.seen(s.startTurn))
+	mux.HandleFunc("PATCH /api/runs/{id}", s.seen(s.updateRun))
+	mux.HandleFunc("POST /api/runs/{id}/reach", s.seen(s.decideReach))
+	mux.HandleFunc("POST /api/runs/{id}/app", s.seen(s.decideApp))
+	mux.HandleFunc("POST /api/runs/{id}/app/stop", s.seen(s.stopApp))
+	mux.HandleFunc("GET /api/runs/{id}/logs", s.seen(s.runLogs))
+	mux.HandleFunc("GET /api/runs/{id}/links", s.seen(s.runLinks))
 	mux.HandleFunc("GET /api/links", s.getLinks)
 	mux.HandleFunc("GET /api/images/repos", s.listSetups)
 	mux.HandleFunc("GET /api/images/repos/{owner}/{name}", s.getSetup)
 	mux.HandleFunc("PUT /api/images/repos/{owner}/{name}", s.putSetup)
 	mux.HandleFunc("POST /api/images/repos/{owner}/{name}/build", s.buildSetup)
 	mux.HandleFunc("DELETE /api/images/repos/{owner}/{name}", s.deleteSetup)
-	mux.HandleFunc("DELETE /api/runs/{id}", s.deleteRun)
-	mux.HandleFunc("POST /api/runs/{id}/sandbox", s.wakeSandbox)
-	mux.HandleFunc("DELETE /api/runs/{id}/sandbox", s.stopSandbox)
+	mux.HandleFunc("DELETE /api/runs/{id}", s.seen(s.deleteRun))
+	mux.HandleFunc("POST /api/runs/{id}/sandbox", s.seen(s.wakeSandbox))
+	mux.HandleFunc("DELETE /api/runs/{id}/sandbox", s.seen(s.stopSandbox))
 	mux.HandleFunc("POST /api/previews/{key}/{port}/wake", s.wakePreview)
 	mux.HandleFunc("GET /api/settings", s.getSettings)
 	mux.HandleFunc("PUT /api/settings", s.putSettings)
-	mux.HandleFunc("GET /api/runs/{id}/events", s.streamEvents)
+	mux.HandleFunc("GET /api/runs/{id}/events", s.seen(s.streamEvents))
 	mux.HandleFunc("POST /api/gc", s.runGC)
 	mux.HandleFunc("GET /api/server", s.getServer)
 	mux.HandleFunc("PUT /api/server/config", s.putConfigServer)
@@ -202,13 +202,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/git", s.putGit)
 	mux.HandleFunc("GET /api/git/repos", s.listRepos)
 	mux.HandleFunc("GET /api/git/repos/{owner}/{name}/issues", s.listIssues)
-	mux.HandleFunc("GET /api/runs/{id}/git", s.runGit)
-	mux.HandleFunc("POST /api/runs/{id}/git/commit", s.gitOp("commit"))
-	mux.HandleFunc("POST /api/runs/{id}/git/push", s.gitOp("push"))
-	mux.HandleFunc("POST /api/runs/{id}/pull-request", s.openPull)
-	mux.HandleFunc("PUT /api/runs/{id}/github-token", s.putGitHubToken)
-	mux.HandleFunc("PUT /api/runs/{id}/mcp", s.putMCP)
-	mux.HandleFunc("GET /api/runs/{id}/saved/{name}", s.getSaved)
+	mux.HandleFunc("GET /api/runs/{id}/git", s.seen(s.runGit))
+	mux.HandleFunc("POST /api/runs/{id}/git/commit", s.seen(s.gitOp("commit")))
+	mux.HandleFunc("POST /api/runs/{id}/git/push", s.seen(s.gitOp("push")))
+	mux.HandleFunc("POST /api/runs/{id}/pull-request", s.seen(s.openPull))
+	mux.HandleFunc("PUT /api/runs/{id}/github-token", s.seen(s.putGitHubToken))
+	mux.HandleFunc("PUT /api/runs/{id}/mcp", s.seen(s.putMCP))
+	mux.HandleFunc("GET /api/runs/{id}/saved/{name}", s.seen(s.getSaved))
 	mux.HandleFunc("GET /api/egress", s.getEgress)
 	mux.HandleFunc("PUT /api/egress/policy", s.putEgressPolicy)
 	mux.HandleFunc("POST /mcp", s.mcp)
@@ -291,19 +291,35 @@ func failCode(w http.ResponseWriter, status int, err error) {
 	fail(w, status, err.Error())
 }
 
+// listRuns lists the runs of the person asking; with ?scope=all every run
+// on the server, for admins.
 func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
+	var all bool
+	switch r.URL.Query().Get("scope") {
+	case "", "mine":
+	case "all":
+		if !s.admin(r) {
+			fail(w, http.StatusForbidden, "only admins list every run")
+			return
+		}
+		all = true
+	default:
+		fail(w, http.StatusBadRequest, `scope must be "mine" or "all"`)
+		return
+	}
 	runs, err := s.Store.List()
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if runs == nil {
-		runs = []*host.Run{}
-	}
+	out := []*host.Run{}
 	for _, run := range runs {
-		s.decorate(run)
+		if all || s.mine(r, run) {
+			s.decorate(run)
+			out = append(out, run)
+		}
 	}
-	writeJSON(w, http.StatusOK, runs)
+	writeJSON(w, http.StatusOK, out)
 }
 
 // startTurn starts a new run (POST /api/runs) or the next turn of an
@@ -988,11 +1004,7 @@ func (s *Server) runLogs(w http.ResponseWriter, r *http.Request) {
 // or an admin, who decide what the run may reach and which MCP servers it
 // has. A server without sign-in has only admins.
 func (s *Server) ownerOrAdmin(r *http.Request, run *host.Run) bool {
-	if s.Auth == nil {
-		return true
-	}
-	u, ok := UserFrom(r.Context())
-	return ok && (u.Role == auth.Admin || strings.EqualFold(u.Name, run.Owner))
+	return s.admin(r) || s.mine(r, run)
 }
 
 // allowMu keeps two additions to the server's allowlist from losing one.

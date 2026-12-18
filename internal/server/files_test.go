@@ -246,12 +246,14 @@ func TestRawFileNeedsTheSameRightsAsTheFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	ada, _ := st.AddUser(auth.NewHandle(), "Ada", auth.Member, auth.Passkey{ID: "a"})
 	bob, _ := st.AddUser(auth.NewHandle(), "Bob", auth.Member, auth.Passkey{ID: "b"})
+	_, adaKey, _ := st.NewKey(ada.ID, "workbench")
 	_, bobKey, _ := st.NewKey(bob.ID, "workbench")
 	e := newEnv(t, func(s *Server) { s.Auth = &auth.Passkeys{Store: st} })
 	work := t.TempDir()
 	useFakeDocker(t, work)
-	id := "20261212-000000-abcdef"
+	id := "20261212-000000-abcdef" // Ada's
 	e.sleepingRun(t, id, host.StateIdle)
 	writeWork(t, work, "shot.png", []byte("\x89PNG\r\n\x1a\n"))
 
@@ -262,7 +264,8 @@ func TestRawFileNeedsTheSameRightsAsTheFiles(t *testing.T) {
 	}{
 		{"nobody", nil, 401},
 		{"a wrong key", func(r *http.Request) { r.Header.Set("Authorization", "Bearer fx_nope") }, 401},
-		{"a member's key", func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+bobKey) }, 200},
+		{"the owner's key", func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+adaKey) }, 200},
+		{"another member's key", func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+bobKey) }, 404},
 	} {
 		files, _ := getRaw(t, e.ts.URL+"/api/runs/"+id+"/files/shot.png", c.set)
 		raw, _ := getRaw(t, e.ts.URL+"/api/runs/"+id+"/files/shot.png?raw=1", c.set)

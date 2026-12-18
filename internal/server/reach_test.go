@@ -68,9 +68,9 @@ func TestOnlyTheOwnerAndAdminsDecideWhatARunMayReach(t *testing.T) {
 		e.waitFor(t, what, func() bool { r := mirrored(); return r != nil && ok(r) })
 	}
 
-	// Another member may not decide for Bob's run.
+	// Another member does not see Bob's run, so may not decide for it.
 	for _, d := range []string{"run", "no", "always"} {
-		if code, _ := decide(cyKey, "quay.io", d); code != http.StatusForbidden {
+		if code, _ := decide(cyKey, "quay.io", d); code != http.StatusNotFound {
 			t.Fatalf("another member's %s: %d", d, code)
 		}
 	}
@@ -163,6 +163,7 @@ func TestANewRunsDestinationsAreChecked(t *testing.T) {
 	if code, res := do(t, "POST", e.ts.URL+"/api/runs", `{"prompt":"x","owner":"ada","reach":[`+strings.Join(many, ",")+`]}`); code != http.StatusBadRequest || !strings.Contains(res, "at most") {
 		t.Errorf("too many: %d %s", code, res)
 	}
+	e.stored(t, "20260101-000000-abcdef")
 	if code, res := do(t, "POST", e.ts.URL+"/api/runs/20260101-000000-abcdef/turns", `{"prompt":"x","reach":["ui.shadcn.com"]}`); code != http.StatusBadRequest || !strings.Contains(res, "/reach") {
 		t.Errorf("reach with a message: %d %s", code, res)
 	}

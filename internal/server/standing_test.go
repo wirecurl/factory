@@ -229,7 +229,7 @@ func TestOnlyTheOwnerAndAdminsLetARunStand(t *testing.T) {
 		{bobKey, "POST", "/api/runs", `{"prompt":"x","keep":"never"}`, http.StatusBadRequest},
 		{bobKey, "POST", "/api/runs/" + id + "/turns", `{"prompt":"x","standing":true}`, http.StatusBadRequest},
 		{bobKey, "PATCH", "/api/runs/" + id, `{"keep":"never"}`, http.StatusBadRequest},
-		{cyKey, "PATCH", "/api/runs/" + id, `{"standing":true}`, http.StatusForbidden},
+		{cyKey, "PATCH", "/api/runs/" + id, `{"standing":true}`, http.StatusNotFound},
 		{bobKey, "PATCH", "/api/runs/20260101-000000-000000", `{"standing":true}`, http.StatusNotFound},
 	} {
 		if code, res := call(c.key, c.method, c.path, c.body); code != c.want {

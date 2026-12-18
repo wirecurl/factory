@@ -116,6 +116,9 @@ func TestPicturesAreCheckedAndServed(t *testing.T) {
 	}
 
 	id := "20260101-000000-abcdef"
+	if err := store.Put(&host.Run{ID: id, Owner: "ada", State: host.StateIdle}); err != nil {
+		t.Fatal(err)
+	}
 	png := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 16)...)
 	name := strings.Repeat("ab", 32) + ".png"
 	if err := os.MkdirAll(strings.TrimSuffix(store.AttachmentPath(id, name), name), 0o700); err != nil {

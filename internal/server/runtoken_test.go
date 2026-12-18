@@ -150,6 +150,7 @@ func TestARunsOwnTokenIsCheckedWhenItStarts(t *testing.T) {
 	if status, text := do(t, "POST", e.ts.URL+"/api/runs", `{"prompt":"x","owner":"ada","github":{"token":"`+goodRunToken+`"}}`); status != 400 || !strings.Contains(text, "needs a repo") {
 		t.Fatalf("without a repo: %d %s", status, text)
 	}
+	e.stored(t, "20260101-000000-abcdef")
 	if status, text := do(t, "POST", e.ts.URL+"/api/runs/20260101-000000-abcdef/turns", `{"prompt":"x","repo":"octo/shop","github":{"token":"`+goodRunToken+`"}}`); status != 400 || !strings.Contains(text, "github-token") {
 		t.Fatalf("on a turn: %d %s", status, text)
 	}
