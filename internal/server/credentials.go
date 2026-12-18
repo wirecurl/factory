@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"factory/internal/auth"
 	"factory/internal/egress"
 	"factory/internal/vault"
 )
@@ -34,24 +35,50 @@ func (s *Server) viewOf(c vault.Credential) credentialView {
 	return v
 }
 
-// mayLend tells whether a run triggered by the person called owner may use
-// a credential. A subscription belongs to one person and is lent only to
-// their runs: using someone else's to get around one's own limits is what
-// the providers forbid. Kinds that can be shared, and subscriptions given
-// to nobody, are lent to anyone.
-func (s *Server) mayLend(c vault.Credential, owner string) error {
+// NotLentError refuses a run a credential its person may not use.
+type NotLentError struct{ Reason string }
+
+func (e *NotLentError) Error() string { return e.Reason }
+
+// MayLend tells whether a run of the person called owner may use a
+// credential (decision 6 in KONZEPT.md). A subscription is lent only to the
+// runs of the person it belongs to: the providers forbid sharing one, and
+// one given to nobody is lent to no run. Shared kinds are lent to anyone.
+// Without people, as on a server nobody signs in to, everything is lent.
+func MayLend(people *auth.Store, c vault.Credential, owner string) error {
 	info, _ := vault.Info(c.Kind)
-	if !info.Personal || c.Owner == "" || s.Auth == nil {
+	if !info.Personal || people == nil {
 		return nil
 	}
-	if u, ok := s.Auth.Store.ByName(owner); ok && u.ID == c.Owner {
+	if c.Owner == "" {
+		return &NotLentError{fmt.Sprintf("%s is a subscription given to nobody, so no run may use it; give it to the person it belongs to in Settings, Credentials", c.Name)}
+	}
+	if u, ok := people.ByName(owner); ok && u.ID == c.Owner {
 		return nil
 	}
 	whose := "someone else"
-	if u, ok := s.Auth.Store.User(c.Owner); ok {
+	if u, ok := people.User(c.Owner); ok {
 		whose = u.Name
 	}
-	return fmt.Errorf("%s is %s's subscription; only runs %s starts may use it", c.Name, whose, whose)
+	return &NotLentError{fmt.Sprintf("%s is %s's subscription; only %s's runs may use it", c.Name, whose, whose)}
+}
+
+func (s *Server) people() *auth.Store {
+	if s.Auth == nil {
+		return nil
+	}
+	return s.Auth.Store
+}
+
+func (s *Server) mayLend(c vault.Credential, owner string) error {
+	return MayLend(s.people(), c, owner)
+}
+
+// lend picks the credential for the agent of a run of owner, as the fleet
+// and the egress do: want, else one the run may use.
+func (s *Server) lend(owner, want string) (vault.Credential, error) {
+	c, _, err := s.Vault.Lend("anthropic", want, func(c vault.Credential) error { return s.mayLend(c, owner) })
+	return c, err
 }
 
 // lendable checks a credential a caller names for a run of owner.
@@ -64,6 +91,14 @@ func (s *Server) lendable(id, owner string) (vault.Credential, error) {
 		return vault.Credential{}, fmt.Errorf("no credential %q for agents", id)
 	}
 	return c, s.mayLend(c, owner)
+}
+
+// lendStatus is the status for an error of lendable.
+func lendStatus(err error) int {
+	if errors.As(err, new(*NotLentError)) {
+		return http.StatusForbidden
+	}
+	return http.StatusBadRequest
 }
 
 // Credentials are shown with their metadata only; a secret goes in once

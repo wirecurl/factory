@@ -249,6 +249,8 @@ func status(err error) int {
 		return http.StatusServiceUnavailable
 	case errors.As(err, &re) && re.Status == http.StatusBadRequest:
 		return http.StatusBadRequest
+	case errors.As(err, new(*NotLentError)):
+		return http.StatusForbidden
 	}
 	return http.StatusConflict
 }
@@ -465,22 +467,31 @@ func (s *Server) startTurn(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if req.Credential != "" && s.Vault != nil {
-		owner := body.Owner
+	if s.Vault != nil {
+		owner, had := body.Owner, ""
 		if id != "" {
 			if run, err := s.Store.Load(id); err == nil {
-				owner = run.Owner
+				owner, had = run.Owner, run.Credential
 			}
 		}
-		if c, ok := s.Vault.Get(req.Credential); ok {
-			if err := s.mayLend(c, owner); err != nil {
-				fail(w, http.StatusForbidden, err.Error())
+		if body.Credential != "" {
+			if _, err := s.lendable(body.Credential, owner); err != nil {
+				fail(w, lendStatus(err), err.Error())
 				return
 			}
-		} else if body.Credential != "" {
-			// A profile's credential that is gone falls back to the default;
-			// one the caller names must exist.
-			fail(w, http.StatusBadRequest, fmt.Sprintf("no credential %q", body.Credential))
+		} else if _, err := s.lendable(req.Credential, owner); err != nil {
+			// The profile's credential gives way when it is gone or not
+			// the person's to use.
+			req.Credential = ""
+		}
+		want := req.Credential
+		if want == "" {
+			want = had
+		}
+		// Refused here, a run does not start or take a message only to
+		// fail at the agent's first request.
+		if _, err := s.lend(owner, want); errors.As(err, new(*NotLentError)) {
+			fail(w, http.StatusForbidden, err.Error())
 			return
 		}
 	}
@@ -1036,10 +1047,7 @@ func (s *Server) switchCredential(r *http.Request, runID, credID string) (int, e
 	}
 	c, err := s.lendable(credID, run.Owner)
 	if err != nil {
-		if _, ok := s.Vault.Get(credID); ok {
-			return http.StatusForbidden, err
-		}
-		return http.StatusBadRequest, err
+		return lendStatus(err), err
 	}
 	from := ""
 	if old, err := s.Vault.Resolve(c.Provider, run.Credential); err == nil {

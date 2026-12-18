@@ -308,6 +308,10 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 		return err
 	}
 	defer vlt.Flush()
+	people, err := auth.Open(filepath.Join(central.Dir, "auth"))
+	if err != nil {
+		return err
+	}
 	ledger, err := meter.Open(central.Dir)
 	if err != nil {
 		return err
@@ -363,8 +367,8 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 	}
 	// The agent gets a placeholder in the variable its credential's kind
 	// uses; the exit puts in the real secret.
-	fl.Credentials = func(id string) (string, map[string]string, error) {
-		c, err := vlt.Resolve("anthropic", id)
+	fl.Credentials = func(owner, id string) (string, map[string]string, error) {
+		c, _, err := vlt.Lend("anthropic", id, func(c vault.Credential) error { return server.MayLend(people, c, owner) })
 		if err != nil {
 			return "", nil, err
 		}
@@ -432,6 +436,13 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 				return "", "", false
 			}
 			return run.Host, run.Credential, true
+		},
+		May: func(id string, c vault.Credential) error {
+			run, err := central.Load(id)
+			if err != nil {
+				return err
+			}
+			return server.MayLend(people, c, run.Owner)
 		},
 		Repo: func(id string) (string, string) {
 			run, err := central.Load(id)
@@ -557,10 +568,6 @@ func cmdServe(ctx context.Context, store host.Store, args []string) error {
 		busy = h.Manager.Busy
 	}
 
-	people, err := auth.Open(filepath.Join(central.Dir, "auth"))
-	if err != nil {
-		return err
-	}
 	if people.Empty() && !people.HasSetup() {
 		token, err := people.NewSetupToken()
 		if err != nil {

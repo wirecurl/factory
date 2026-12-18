@@ -75,10 +75,11 @@ type Fleet struct {
 	OnEvent func(event.Event)
 	// Advisor makes an advisor profile into what a run's host needs.
 	Advisor func(profile string) *event.Advisor
-	// Credentials, when set, picks the credential a run's agent uses: the
-	// one with this id, or the default. It returns the credential's id and
-	// the placeholders the agent gets in the sandbox.
-	Credentials func(id string) (string, map[string]string, error)
+	// Credentials, when set, picks the credential the agent of a run of
+	// owner uses: the one with this id, else one the owner may use. It
+	// returns the credential's id and the placeholders the agent gets in
+	// the sandbox.
+	Credentials func(owner, id string) (string, map[string]string, error)
 	// Kit, when set, builds the files a run's agent gets as managed
 	// settings from its profile (empty: the default worker profile).
 	Kit func(profile string) map[string]string

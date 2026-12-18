@@ -56,6 +56,9 @@ type Exit struct {
 	Vault *vault.Vault
 	// Run returns the host a run lives on and the credential it chose.
 	Run func(id string) (host, credential string, ok bool)
+	// May, when set, tells whether a run may use a credential; the exit
+	// then lends it only what it may use. Unset, a run may use any.
+	May func(runID string, c vault.Credential) error
 	// Policy returns where sandboxes may connect right now.
 	Policy func() Policy
 	Log    *Log
@@ -284,7 +287,12 @@ func (e *Exit) api(w http.ResponseWriter, r *http.Request, hostID, runID, credID
 		apiError(w, http.StatusNotFound, "not_found_error", "no provider "+provider)
 		return
 	}
-	cred, secret, err := e.Vault.For(provider, credID)
+	cred, secret, err := e.Vault.Lend(provider, credID, func(c vault.Credential) error {
+		if e.May == nil {
+			return nil
+		}
+		return e.May(runID, c)
+	})
 	if err != nil {
 		e.Log.finish(ent, func(x *Entry) { x.Decision, x.Status, x.Note = Denied, 401, err.Error() })
 		apiError(w, http.StatusUnauthorized, "authentication_error", err.Error())

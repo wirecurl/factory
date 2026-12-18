@@ -90,16 +90,16 @@ func (f *Fleet) pick(want string) (string, error) {
 	return ok[0].ID, nil
 }
 
-// lend picks the credential for a run, from the one asked for or the one it
-// had, and fills in what the agent gets in its place.
-func (f *Fleet) lend(want, had string) (string, map[string]string, error) {
+// lend picks the credential for a run of owner, from the one asked for or
+// the one it had, and fills in what the agent gets in its place.
+func (f *Fleet) lend(owner, want, had string) (string, map[string]string, error) {
 	if f.Credentials == nil {
 		return "", nil, nil
 	}
 	if want == "" {
 		want = had
 	}
-	return f.Credentials(want)
+	return f.Credentials(owner, want)
 }
 
 // advisor is the run's advisor from its roles, nil for none.
@@ -193,7 +193,7 @@ func (f *Fleet) Start(ctx context.Context, hostID string, req hostapi.TurnReques
 	if hostID == "" {
 		hid = ""
 	}
-	if req.Credential, req.Env, err = f.lend(req.Credential, ""); err != nil {
+	if req.Credential, req.Env, err = f.lend(req.Owner, req.Credential, ""); err != nil {
 		return host.Run{}, err
 	}
 	// The caller may have chosen the id, to keep what belongs to the run
@@ -227,7 +227,7 @@ func (f *Fleet) Send(ctx context.Context, runID string, req hostapi.TurnRequest)
 	if err != nil {
 		return host.Run{}, err
 	}
-	if req.Credential, req.Env, err = f.lend(req.Credential, run.Credential); err != nil {
+	if req.Credential, req.Env, err = f.lend(run.Owner, req.Credential, run.Credential); err != nil {
 		return host.Run{}, err
 	}
 	// Profile changes reach the run with its next sandbox, its MCP servers
@@ -310,7 +310,7 @@ func (f *Fleet) Ask(ctx context.Context, runID string, q event.Aside) (event.Asi
 	}
 	defer release()
 	req := hostapi.AskRequest{Aside: q}
-	if req.Credential, req.Env, err = f.lend("", run.Credential); err != nil {
+	if req.Credential, req.Env, err = f.lend(run.Owner, "", run.Credential); err != nil {
 		return event.Aside{}, err
 	}
 	req.Kit, req.MCP = f.kit(run.Profile, run.Repo), f.mcp(runID)
@@ -337,11 +337,11 @@ func (f *Fleet) Update(ctx context.Context, runID string, req hostapi.UpdateRequ
 // SetCredential switches the credential of a run's agent. The caller has
 // checked that the run may use it.
 func (f *Fleet) SetCredential(ctx context.Context, runID, credID, name, from, by string) (host.Run, error) {
-	c, _, err := f.hostOf(runID)
+	c, run, err := f.hostOf(runID)
 	if err != nil {
 		return host.Run{}, err
 	}
-	id, env, err := f.lend(credID, "")
+	id, env, err := f.lend(run.Owner, credID, "")
 	if err != nil {
 		return host.Run{}, err
 	}
@@ -380,7 +380,7 @@ func (f *Fleet) wake(ctx context.Context, runID string, services bool, prio prio
 	}
 	defer release()
 	req := hostapi.WakeRequest{Services: services}
-	if req.Credential, req.Env, err = f.lend("", run.Credential); err != nil {
+	if req.Credential, req.Env, err = f.lend(run.Owner, "", run.Credential); err != nil {
 		return host.Run{}, err
 	}
 	req.Kit, req.MCP = f.kit(run.Profile, run.Repo), f.mcp(runID)

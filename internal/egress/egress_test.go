@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -220,6 +221,35 @@ func TestModelRequestsGetTheRealCredential(t *testing.T) {
 	entries, totals := ch.exit.Log.Recent(10, "1234-abcd")
 	if len(entries) != 3 || entries[2].Target != "anthropic /v1/messages" || entries[2].Down == 0 || totals.Requests != 3 {
 		t.Fatalf("log = %+v %+v", entries, totals)
+	}
+}
+
+// TestARunGetsNoCredentialItMayNotUse has the exit refuse the only
+// credential there is to a run, as it does to a run whose person it is
+// not: the request does not reach the provider.
+func TestARunGetsNoCredentialItMayNotUse(t *testing.T) {
+	ch := newChain(t, Policy{})
+	var asked string
+	ch.exit.May = func(runID string, c vault.Credential) error {
+		asked = runID
+		return errors.New(c.Name + " is not this run's to use")
+	}
+	res, err := http.Post("http://"+ch.gateway+"/anthropic/v1/messages", "application/json", strings.NewReader(`{"model":"x"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != 401 || !strings.Contains(string(body), "Claude subscription is not this run's to use") || asked != "1234-abcd" {
+		t.Fatalf("answer %d %s, asked about %q", res.StatusCode, body, asked)
+	}
+	select {
+	case r := <-ch.seen:
+		t.Fatalf("the provider got %s", r.URL)
+	default:
+	}
+	if entries, _ := ch.exit.Log.Recent(10, "1234-abcd"); len(entries) != 1 || entries[0].Decision != Denied {
+		t.Fatalf("log = %+v", entries)
 	}
 }
 
