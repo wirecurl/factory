@@ -62,7 +62,7 @@ export function Search({ open, onOpenChange, runs }: { open: boolean; onOpenChan
             <CommandItem value="No project" onSelect={() => go(noProjectHref)}>No project</CommandItem>
           </CommandGroup>
           <CommandGroup heading="Pages">
-            <CommandItem onSelect={() => go("/")}>Overview</CommandItem>
+            <CommandItem onSelect={() => go("/")}>Home</CommandItem>
             <CommandItem onSelect={() => go("/projects")}>Projects</CommandItem>
             <CommandItem value="All runs table" onSelect={() => go("/runs")}>All runs</CommandItem>
           </CommandGroup>

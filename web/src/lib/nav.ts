@@ -4,7 +4,7 @@
 
 import { activeSetting, settingsNav } from "./settings-nav.ts"
 
-export type AreaId = "overview" | "projects" | "settings"
+export type AreaId = "home" | "projects" | "settings"
 
 export interface Area {
   id: AreaId
@@ -15,7 +15,7 @@ export interface Area {
 // The areas of the sidebar; Settings sits at its foot. Runs belong to the
 // projects.
 export const areas: Area[] = [
-  { id: "overview", title: "Overview", href: "/" },
+  { id: "home", title: "Home", href: "/" },
   { id: "projects", title: "Projects", href: "/projects" },
 ]
 
@@ -25,12 +25,11 @@ function beneath(location: string, href: string): boolean {
   return location === href || location.startsWith(`${href}/`)
 }
 
-// areaOf is the area a location belongs to; anything unknown to the
-// overview.
+// areaOf is the area a location belongs to; anything unknown to Home.
 export function areaOf(location: string): AreaId {
   if (beneath(location, "/projects") || beneath(location, "/runs")) return "projects"
   if (beneath(location, "/settings")) return "settings"
-  return "overview"
+  return "home"
 }
 
 export interface Crumb {
@@ -84,7 +83,7 @@ export function crumbs(
 }
 
 // The phone layout has no navigation columns. A tab bar at the bottom holds
-// the overview, the projects and Settings; a bar at the top leads back up.
+// Home, the projects and Settings; a bar at the top leads back up.
 export type Tab = AreaId
 
 export const tabs: Area[] = [...areas, settingsArea]

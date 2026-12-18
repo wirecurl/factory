@@ -517,7 +517,7 @@ function ComposerInner({
   const moveMenu = (i: number) => (open ? pickAt(i) : mentionPickAt(i))
   const takeMenu = () => (open ? choose(matches[current]) : mention(found[mentionCurrent]))
   // A run's message keeps the size of the conversation, and its field is
-  // two lines high before it grows. On the overview the task is one line of
+  // two lines high before it grows. For a new run the task is one line of
   // the page, at the size of the page's text.
   const textSize = variant === "home" ? "min-h-8 text-[15px]" : "text-md"
   const canSend = !disabled && !sending && (text.trim() !== "" || attachments.files.length > 0 || !!ready)

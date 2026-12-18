@@ -139,7 +139,7 @@ export function Sidebar() {
       label="Sidebar"
       title="Factory"
       lead={
-        <Link href="/" aria-label="Overview" className="flex size-9 shrink-0 items-center justify-center rounded-full">
+        <Link href="/" aria-label="Home" className="flex size-9 shrink-0 items-center justify-center rounded-full">
           <Mark className="size-5.5" />
         </Link>
       }

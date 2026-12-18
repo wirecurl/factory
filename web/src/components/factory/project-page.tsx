@@ -24,7 +24,7 @@ import { viewState } from "@/lib/states"
 import { Avatar, Box, BoxHead, Chip, Empty, Field, ListCard, Page, PageHeader, Row, RowText, SaveBar, SettingRow } from "./bits"
 import { runTitle } from "./format"
 import { StateGlyph } from "./glyph"
-import { NewRun } from "./home"
+import { NewRun } from "./new-run"
 import { NewProjectDialog } from "./new-project"
 import { RepoPicker } from "./repo-picker"
 
@@ -74,14 +74,16 @@ export function ProjectsPage() {
   )
 }
 
-function RunRows({ runs, empty }: { runs: Run[]; empty: string }) {
+// RunRows lists runs, newest first as given. Where they come from several
+// projects, place names the one each is in.
+export function RunRows({ runs, empty, place }: { runs: Run[]; empty: string; place?: (run: Run) => string }) {
   if (runs.length === 0) return <Empty title="No runs yet">{empty}</Empty>
   return (
     <ListCard>
       {runs.map((r) => (
         <Row key={r.id} href={`/runs/${r.id}`}>
           <StateGlyph state={viewState(r)} />
-          <RowText title={runTitle(r)} sub={[r.owner, runNote(r)].filter(Boolean).join(" · ")} />
+          <RowText title={runTitle(r)} sub={[place?.(r), r.owner, runNote(r)].filter(Boolean).join(" · ")} />
           {r.visibility === "project" && <UsersIcon aria-label="Shared with the project" className="size-4 shrink-0 text-muted-foreground" />}
           <span className="w-16 shrink-0 text-right text-dim text-xs tnum">{since(r.updated)}</span>
         </Row>

@@ -5,11 +5,11 @@ import { areaOf, areas, crumbs, pageTitle, parentOf, stepBetween, tabOf, tabs } 
 import { settingsHome, settingsNav } from "./settings-nav.ts"
 
 test("the sidebar holds the work; Settings is no area beside it", () => {
-  assert.deepEqual(areas.map((a) => a.title), ["Overview", "Projects"])
+  assert.deepEqual(areas.map((a) => a.title), ["Home", "Projects"])
 })
 
 test("a location belongs to one area", () => {
-  assert.equal(areaOf("/"), "overview")
+  assert.equal(areaOf("/"), "home")
   assert.equal(areaOf("/projects"), "projects")
   assert.equal(areaOf("/projects/p1"), "projects")
   // runs belong to the projects
@@ -19,8 +19,8 @@ test("a location belongs to one area", () => {
   assert.equal(areaOf("/settings/hosts/abc"), "settings")
   assert.equal(areaOf("/settings/profiles/new/advisor"), "settings")
   // a longer name is not the area whose address it starts with
-  assert.equal(areaOf("/runs-and-more"), "overview")
-  assert.equal(areaOf("/wake/abc/3000"), "overview")
+  assert.equal(areaOf("/runs-and-more"), "home")
+  assert.equal(areaOf("/wake/abc/3000"), "home")
 })
 
 test("Settings opens with the first of its pages", () => {
@@ -30,7 +30,7 @@ test("Settings opens with the first of its pages", () => {
 test("crumbs lead from the area through the settings page to the object", () => {
   const name = (id: string) => ({ abc: "Fix the build", h1: "fab-02", p1: "Shop" })[id]
   const titles = (location: string) => crumbs(location, name).map((c) => c.title)
-  assert.deepEqual(titles("/"), ["Overview"])
+  assert.deepEqual(titles("/"), ["Home"])
   assert.deepEqual(titles("/projects"), ["Projects"])
   assert.deepEqual(titles("/projects/p1"), ["Projects", "Shop"])
   assert.deepEqual(titles("/projects/none"), ["Projects", "No project"])
@@ -56,9 +56,9 @@ test("a run's crumbs go through its project", () => {
 })
 
 test("on a phone, a location belongs to one tab", () => {
-  assert.deepEqual(tabs.map((t) => t.id), ["overview", "projects", "settings"])
-  assert.equal(tabOf("/"), "overview")
-  assert.equal(tabOf("/wake/abc/3000"), "overview")
+  assert.deepEqual(tabs.map((t) => t.id), ["home", "projects", "settings"])
+  assert.equal(tabOf("/"), "home")
+  assert.equal(tabOf("/wake/abc/3000"), "home")
   assert.equal(tabOf("/runs/abc"), "projects")
   assert.equal(tabOf("/projects/p1"), "projects")
   assert.equal(tabOf("/settings/hosts/abc"), "settings")
@@ -80,7 +80,7 @@ test("on a phone, back leads from an object to its list and from a page to Setti
 })
 
 test("on a phone, the bar at the top names the page", () => {
-  assert.equal(pageTitle("/"), "Overview")
+  assert.equal(pageTitle("/"), "Home")
   assert.equal(pageTitle("/settings"), "Settings")
   assert.equal(pageTitle("/settings/hosts"), "Machines")
   assert.equal(pageTitle("/runs/abc", (id) => (id === "abc" ? "Fix the login" : undefined)), "Fix the login")

@@ -1,6 +1,6 @@
 import type { ComponentType } from "react"
 import {
-  BookOpenIcon, BotIcon, BoxIcon, FoldersIcon, GaugeIcon, GitBranchIcon, GlobeIcon, HardDriveIcon, KeyRoundIcon, LayoutGridIcon, PaletteIcon,
+  BookOpenIcon, BotIcon, BoxIcon, FoldersIcon, GaugeIcon, GitBranchIcon, GlobeIcon, HardDriveIcon, HouseIcon, KeyRoundIcon, PaletteIcon,
   PlugIcon, ServerCogIcon, ServerIcon, ShieldIcon, SlidersHorizontalIcon, SquareTerminalIcon, UserRoundIcon, UsersIcon,
 } from "lucide-react"
 
@@ -11,7 +11,7 @@ type Icon = ComponentType<{ className?: string }>
 // areaIcons are the areas' marks, the same in the navigation and in the
 // breadcrumb, so the one leads the eye to the other.
 export const areaIcons: Record<AreaId, Icon> = {
-  overview: LayoutGridIcon,
+  home: HouseIcon,
   projects: FoldersIcon,
   settings: SlidersHorizontalIcon,
 }

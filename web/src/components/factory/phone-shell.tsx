@@ -124,7 +124,7 @@ function TopBar({ scrolled, onBack }: { scrolled: boolean; onBack?: () => void }
   )
 }
 
-// TabBar holds the overview, the projects and Settings. A tab goes back to
+// TabBar holds Home, the projects and Settings. A tab goes back to
 // the page that was open in it; tapped again, to its own page. Projects
 // carries a dot while a run waits for an answer.
 function TabBar({ last }: { last: Partial<Record<Tab, string>> }) {

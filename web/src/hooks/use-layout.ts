@@ -20,9 +20,11 @@ export interface Layout {
   scope: RunScope
   // the projects whose runs the sidebar does not show, by id
   folded: string[]
+  // the project Home starts new runs in, by id; "none" for none
+  homeProject: string
 }
 
-export const layoutDefaults: Layout = { workspaceOpen: true, workspaceMax: false, navOpen: true, scope: "mine", folded: [] }
+export const layoutDefaults: Layout = { workspaceOpen: true, workspaceMax: false, navOpen: true, scope: "mine", folded: [], homeProject: "none" }
 
 // Bounds keep every pane usable.
 export const workspaceBounds = { min: 360 }
@@ -70,6 +72,7 @@ function load(owner: string): Layout {
     // "everyone" was the scope before the server kept runs apart.
     if (kept.scope !== "all") delete known.scope
     if (!Array.isArray(kept.folded)) delete known.folded
+    if (typeof kept.homeProject !== "string") delete known.homeProject
     return { ...layoutDefaults, ...known }
   } catch {
     return layoutDefaults
