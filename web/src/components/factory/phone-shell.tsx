@@ -1,42 +1,26 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type TouchEvent } from "react"
 import { Link, useLocation } from "wouter"
-import { useTheme } from "next-themes"
-import {
-  BrushCleaningIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, EllipsisIcon, ExternalLinkIcon, PlugIcon,
-  SearchIcon, ServerCogIcon, ShieldIcon, SquarePenIcon, UserRoundIcon,
-} from "lucide-react"
+import { ChevronLeftIcon, SearchIcon, SquarePenIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
-import { useAuth } from "@/hooks/use-auth"
 import { useHosts } from "@/hooks/use-hosts"
 import { useStandalone } from "@/hooks/use-media"
 import { usePolled, useRuns } from "@/hooks/use-run"
 import { api } from "@/lib/api"
-import { areaOf, pageTitle, parentOf, stepBetween, tabOf, tabs, type AreaId, type Step, type Tab } from "@/lib/nav"
-import { settingsNav } from "@/lib/settings-nav"
+import { pageTitle, parentOf, stepBetween, tabOf, tabs, type Step, type Tab } from "@/lib/nav"
 import { bucket, viewState } from "@/lib/states"
 import { cn } from "@/lib/utils"
 
 import { areaIcons } from "./area-icon"
-import { Avatar, IconButton, Segmented } from "./bits"
+import { IconButton } from "./bits"
 import { runTitle } from "./format"
 import { StateGlyph } from "./glyph"
-import { useCounts } from "./sidebar"
 import { newRun, Search } from "./toolbar"
-import { VersionButton } from "./version"
 
 // The phone layout. There is room for one column only, so the navigations
 // give way to what a phone app has: a bar at the top with the way back and
 // the page's name, the page, and tabs at the bottom. A list leads to its
 // objects as a stack, and each tab keeps the page that was open in it.
-
-const tabIcons: Record<Tab, (typeof areaIcons)[AreaId]> = {
-  overview: areaIcons.overview,
-  runs: areaIcons.runs,
-  machines: areaIcons.machines,
-  profiles: areaIcons.profiles,
-  more: EllipsisIcon,
-}
 
 // useKeyboard tells whether the on-screen keyboard is up: something that
 // takes text has the focus, and the visible part of the page has shrunk.
@@ -136,7 +120,7 @@ function TopBar({ scrolled, onBack }: { scrolled: boolean; onBack?: () => void }
   )
 }
 
-// TabBar holds the areas used on the go and More. A tab goes back to the
+// TabBar holds the overview, the runs and Settings. A tab goes back to the
 // page that was open in it; tapped again, to its own page. Runs carries a
 // dot while a run waits for an answer.
 function TabBar({ last }: { last: Partial<Record<Tab, string>> }) {
@@ -145,10 +129,10 @@ function TabBar({ last }: { last: Partial<Record<Tab, string>> }) {
   const current = tabOf(location)
   const waiting = (runs ?? []).some((r) => bucket(r) === "needs-you")
   return (
-    <nav aria-label="Tabs" className="sticky bottom-0 z-30 grid h-(--dock) shrink-0 select-none grid-cols-5 bg-sidebar px-1 pb-safe text-sidebar-foreground">
+    <nav aria-label="Tabs" className="sticky bottom-0 z-30 grid h-(--dock) shrink-0 select-none grid-cols-3 bg-sidebar px-1 pb-safe text-sidebar-foreground">
       {tabs.map((t) => {
         const on = current === t.id
-        const Icon = tabIcons[t.id]
+        const Icon = areaIcons[t.id]
         const href = on ? t.href : (last[t.id] ?? t.href)
         return (
           <Link
@@ -177,103 +161,6 @@ function TabBar({ last }: { last: Partial<Record<Tab, string>> }) {
         )
       })}
     </nav>
-  )
-}
-
-// The marks of the settings pages that are no area of their own.
-const pageIcons: Record<string, (typeof areaIcons)[AreaId]> = {
-  "/settings/lifetimes": ClockIcon,
-  "/settings/cleanup": BrushCleaningIcon,
-  "/settings/domains": ShieldIcon,
-  "/settings/integrations": PlugIcon,
-  "/settings/server": ServerCogIcon,
-  "/settings/account": UserRoundIcon,
-}
-
-function MoreRow({ href, title, icon, count, external }: { href: string; title: string; icon?: ReactNode; count?: number; external?: boolean }) {
-  const className = "flex min-h-12 items-center gap-3.5 px-4 py-2.5 transition-colors duration-(--duration-quick) active:bg-accent"
-  const body = (
-    <>
-      {icon && <span aria-hidden className="flex shrink-0 text-muted-foreground [&_svg]:size-5">{icon}</span>}
-      <span className="min-w-0 flex-1 truncate">{title}</span>
-      {count !== undefined && <span className="text-dim text-sm tnum">{count}</span>}
-      {external ? <ExternalLinkIcon aria-hidden className="size-4 shrink-0 text-dim" /> : <ChevronRightIcon aria-hidden className="size-4.5 shrink-0 text-dim" />}
-    </>
-  )
-  if (external) return <a href={href} target="_blank" rel="noreferrer" className={className}>{body}</a>
-  return <Link href={href} className={className}>{body}</Link>
-}
-
-function MoreGroup({ label, children }: { label?: string; children: ReactNode }) {
-  return (
-    <section className="flex flex-col gap-1.5">
-      {label && <h2 className="label px-4">{label}</h2>}
-      <div className="flex flex-col overflow-hidden rounded-box bg-card py-1">{children}</div>
-    </section>
-  )
-}
-
-// MorePage is the last tab: who is signed in, every page that has no tab of
-// its own, the appearance, and which Factory this is.
-export function MorePage() {
-  const { user, signOut } = useAuth()
-  const { theme, setTheme } = useTheme()
-  const { connected } = useHosts()
-  const admin = user?.role === "admin"
-  const counts = useCounts(admin)
-  const owner = user?.name ?? ""
-  const tabbed = new Set(tabs.map((t) => t.href))
-  const groups = settingsNav(admin)
-    .map((g) => ({ ...g, links: g.links.filter((l) => !tabbed.has(l.href)) }))
-    .filter((g) => g.links.length > 0)
-  return (
-    <div className="flex flex-1 flex-col">
-      <div className="mx-auto flex w-full max-w-xl flex-col gap-6 px-4 pt-1 pb-8">
-        <h1 className="px-1 font-semibold text-[28px] leading-9 tracking-[-.01em]">More</h1>
-        <Link href="/settings/account" className="flex items-center gap-3.5 rounded-box bg-card px-4 py-3.5 transition-colors duration-(--duration-quick) active:bg-accent">
-          <Avatar name={owner} className="size-11 bg-secondary text-sm" />
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate font-semibold text-[17px]">{owner}</span>
-            <span className="truncate text-muted-foreground text-sm">{admin ? "Admin" : "Member"} · Passkeys and API keys</span>
-          </span>
-          <ChevronRightIcon aria-hidden className="size-4.5 shrink-0 text-dim" />
-        </Link>
-        {groups.map((g) => (
-          <MoreGroup key={g.label} label={g.label}>
-            {g.links.map((l) => {
-              const area = areaOf(l.href)
-              const Icon = area !== "settings" && area !== "overview" ? areaIcons[area] : pageIcons[l.href]
-              return <MoreRow key={l.href} href={l.href} title={l.title} icon={Icon && <Icon />} count={area !== "settings" ? counts[area] : undefined} />
-            })}
-          </MoreGroup>
-        ))}
-        <MoreGroup label="Help">
-          <MoreRow href="/docs/" external title="Documentation" />
-        </MoreGroup>
-        <section className="flex flex-col gap-2">
-          <h2 className="label px-4">Appearance</h2>
-          <Segmented
-            label="Appearance"
-            value={(theme ?? "dark") as "dark" | "light" | "system"}
-            onChange={setTheme}
-            options={[
-              { value: "dark", label: "Dark" },
-              { value: "light", label: "Light" },
-              { value: "system", label: "System" },
-            ]}
-          />
-        </section>
-        <div className="flex flex-col items-center gap-3 pt-2">
-          <Button variant="secondary" size="lg" className="w-full" onClick={signOut}>Sign out</Button>
-          <p className={cn("flex items-center gap-2 text-xs text-dim tnum", !connected && "font-semibold text-foreground")}>
-            <span aria-hidden className={cn("size-1.5 rounded-full", connected ? "bg-dim" : "shadow-[inset_0_0_0_1px_currentColor]")} />
-            {connected ? "Connected to" : "Not connected to"} {window.location.host}
-            <span>·</span>
-            <VersionButton />
-          </p>
-        </div>
-      </div>
-    </div>
   )
 }
 

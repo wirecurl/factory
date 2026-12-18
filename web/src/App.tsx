@@ -20,15 +20,17 @@ import { GitPage } from "@/components/factory/git-page"
 import { ImagePage } from "@/components/factory/image-page"
 import { IntegrationsPage } from "@/components/factory/integrations-page"
 import { AuthProvider, useAuth } from "@/hooks/use-auth"
-import { CleanupPage, LifetimesPage, ServerPage } from "@/components/factory/settings-page"
-import { MorePage, PhoneShell } from "@/components/factory/phone-shell"
+import { AppearancePage, SandboxesPage, ServerPage } from "@/components/factory/settings-page"
+import { PhoneShell } from "@/components/factory/phone-shell"
 import { RunList, SecondNav } from "@/components/factory/second-nav"
+import { SettingsIndex, SettingsNav } from "@/components/factory/settings-nav"
 import { NavHandle } from "@/components/factory/resize-handle"
 import { PrimaryNav, useRail } from "@/components/factory/sidebar"
 import { StatusBar } from "@/components/factory/status-bar"
 import { PageActions } from "@/components/factory/page-actions"
 import { Toolbar } from "@/components/factory/toolbar"
-import { areaOf, moreHref, settingsHome } from "@/lib/nav"
+import { areaOf } from "@/lib/nav"
+import { settingsHome } from "@/lib/settings-nav"
 import { HostsProvider } from "@/hooks/use-hosts"
 import { LayoutProvider, useLayout, type NavPane } from "@/hooks/use-layout"
 import { usePhone } from "@/hooks/use-media"
@@ -53,17 +55,18 @@ function Favicon() {
   return null
 }
 
-// The pages under /settings: the areas that live there, and the settings.
-// A phone lists the settings under More, so /settings leads there.
+// The pages of Settings. A phone lists them on /settings; a wider screen
+// has them in the navigation beside and opens the first.
 function SettingsRoutes({ phone }: { phone: boolean }) {
   return (
     <Switch>
-      <Route path="/settings"><Redirect to={phone ? moreHref : settingsHome} replace /></Route>
+      <Route path="/settings">{phone ? <SettingsIndex /> : <Redirect to={settingsHome} replace />}</Route>
+      <Route path="/settings/appearance"><AppearancePage /></Route>
       <Route path="/settings/hosts"><HostsPage /></Route>
       <Route path="/settings/hosts/:id">{(p) => <HostPage id={p.id} />}</Route>
-      <Route path="/settings/cleanup"><CleanupPage /></Route>
-      <Route path="/settings/sandboxes"><Redirect to="/settings/cleanup" replace /></Route>
-      <Route path="/settings/lifetimes"><LifetimesPage /></Route>
+      <Route path="/settings/sandboxes"><SandboxesPage /></Route>
+      <Route path="/settings/cleanup"><Redirect to="/settings/sandboxes" replace /></Route>
+      <Route path="/settings/lifetimes"><Redirect to="/settings/sandboxes" replace /></Route>
       <Route path="/settings/server"><ServerPage /></Route>
       <Route path="/settings/domains"><DomainsPage /></Route>
       <Route path="/settings/account"><AccountPage /></Route>
@@ -77,20 +80,20 @@ function SettingsRoutes({ phone }: { phone: boolean }) {
       <Route path="/settings/profiles/new/:role">{(p) => <ProfilePage key={`new-${p.role}`} role={p.role === "advisor" ? "advisor" : "worker"} />}</Route>
       <Route path="/settings/profiles/:id">{(p) => <ProfilePage key={p.id} id={p.id} />}</Route>
       <Route path="/settings/library"><LibraryPage /></Route>
-      <Route><Redirect to={phone ? moreHref : settingsHome} replace /></Route>
+      <Route><Redirect to="/settings" replace /></Route>
     </Switch>
   )
 }
 
 // Pages is the content of the page that is open. On a phone the list of
 // runs and the list of settings are pages of their own; on a wider screen
-// they are the second navigation.
+// they are navigations.
 function Pages({ catalog, phone }: { catalog?: Catalog; phone: boolean }) {
   return (
     <Switch>
       <Route path="/runs/:id">{(p) => <RunPage key={p.id} id={p.id} catalog={catalog} />}</Route>
       <Route path="/runs">{phone ? <RunList /> : <RunsPage />}</Route>
-      <Route path={moreHref}>{phone ? <MorePage /> : <Redirect to="/" replace />}</Route>
+      <Route path="/more"><Redirect to="/settings" replace /></Route>
       <Route path="/wake/:key/:port">{(p) => <WakePage previewKey={p.key} port={p.port} />}</Route>
       <Route path="/setup"><Redirect to="/" /></Route>
       <Route path="/invite"><Redirect to="/" /></Route>
@@ -119,12 +122,17 @@ function ThemeColor() {
   return null
 }
 
-// Shell: the primary navigation picks an area, the second navigation lists
-// its objects, the content shows the one that is open between a toolbar and
-// a status bar. The three columns are flush and told apart by their
-// surfaces, not by lines. A phone gets a layout of its own.
+// Shell: the sidebar holds the work and the runs, the content shows what
+// is open between a toolbar and a status bar. Settings is a mode of its
+// own: its navigation takes the sidebar's place, with the way back to where
+// one was. The columns are flush and told apart by their surfaces, not by
+// lines. A phone gets a layout of its own.
 function Shell({ catalog }: { catalog?: Catalog }) {
   const [location] = useLocation()
+  const settings = areaOf(location) === "settings"
+  // Where Settings was opened from, for its way back.
+  const [away, setAway] = useState("/")
+  if (!settings && away !== location) setAway(location)
   const { layout } = useLayout()
   const phone = usePhone()
   const rail = useRail()
@@ -153,9 +161,9 @@ function Shell({ catalog }: { catalog?: Catalog }) {
       style={{ "--w-nav": width("nav"), "--w-nav2": width("nav2") } as CSSProperties}
       className="flex h-dvh overflow-hidden bg-background text-foreground"
     >
-      {layout.navOpen && <PrimaryNav />}
-      {layout.navOpen && !rail && sizer("nav", "Width of the navigation")}
-      {layout.navOpen && <SecondNav area={areaOf(location)} />}
+      {layout.navOpen && !settings && <PrimaryNav />}
+      {layout.navOpen && !settings && !rail && sizer("nav", "Width of the navigation")}
+      {layout.navOpen && (settings ? <SettingsNav back={away} /> : <SecondNav />)}
       {layout.navOpen && sizer("nav2", "Width of the list")}
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background">
         <Toolbar onSlot={setSlot} />

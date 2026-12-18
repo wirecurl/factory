@@ -2,16 +2,18 @@ import { useEffect, useState } from "react"
 import { toast } from "sonner"
 import { Link } from "wouter"
 import { CaretLeftIcon, CaretRightIcon } from "@phosphor-icons/react"
+import { useTheme } from "next-themes"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
+import { useLayout } from "@/hooks/use-layout"
 import { useRuns } from "@/hooks/use-run"
 import { api, type GCAction, type ServerConfig, type ServerInfo, type Settings, type UpdateChannel } from "@/lib/api"
 import { useUpdate } from "@/hooks/use-update"
 
-import { ListCard, Page, PageHeader, Row, SaveBar, RowText, SectionLabel } from "./bits"
+import { ListCard, Page, PageHeader, Row, SaveBar, RowText, SectionLabel, Segmented } from "./bits"
 import { UpdatePanel } from "./update"
 
 // BackToSettings leads from a page beneath a page back to it: from one host
@@ -35,7 +37,9 @@ const lifetimes: { key: Exclude<keyof Settings, "compactAt" | "handOverAt">; lab
   { key: "standingEvents", label: "Standing run history", help: "How far back a standing run keeps its conversation; older turns are dropped whole. At least 1d." },
 ]
 
-export function LifetimesPage() {
+// SandboxesPage is how long sandboxes and their work last, when an agent's
+// context is made smaller, and the cleanup of what is past its time.
+export function SandboxesPage() {
   const [settings, setSettings] = useState<Settings>()
   const [draft, setDraft] = useState<Partial<Settings>>({})
   useEffect(() => {
@@ -47,7 +51,7 @@ export function LifetimesPage() {
   return (
     <Page bar={<SaveBar changed={changed} onSave={save} onDiscard={() => setDraft({})} />}>
       <PageHeader
-        title="Lifetime defaults"
+        title="Sandboxes"
         sub="For every host. Durations like 30s, 15m, 12h or 7d. A run can choose its own idle timeout and retention."
       />
       {settings && (
@@ -103,6 +107,7 @@ export function LifetimesPage() {
           </ListCard>
         </section>
       )}
+      <Cleanup />
     </Page>
   )
 }
@@ -123,7 +128,7 @@ export function ServerPage() {
   return (
     <Page bar={<SaveBar changed={changed} onSave={save} onDiscard={() => data && setDraft(data.config)} />}>
       <PageHeader
-        title="Server"
+        title="Server and updates"
         sub="These apply at once, without a restart."
       />
       {info && draft && (
@@ -194,7 +199,9 @@ export function ServerPage() {
 
 // CleanupPage runs the cleanup by hand, with a dry run first. Putting runs
 // to sleep and deleting their work is done on the Runs page.
-export function CleanupPage() {
+// Cleanup removes what is past its time now, after a preview; it also runs
+// every minute on its own.
+function Cleanup() {
   const { refresh } = useRuns()
   const [actions, setActions] = useState<GCAction[]>()
   const [dry, setDry] = useState(true)
@@ -206,46 +213,71 @@ export function CleanupPage() {
   const things = (n: number) => `${n} ${n === 1 ? "thing" : "things"}`
 
   return (
-    <Page>
-      <PageHeader
-        title="Cleanup"
-        sub="Removes sandboxes and work state whose time is up, on every host. It also runs every minute on its own."
-        action={<Button size="lg" variant="secondary" disabled={busy} onClick={() => gc(true)}>Preview cleanup</Button>}
-      />
+    <section className="flex flex-col gap-2.5">
+      <div className="flex flex-wrap items-center gap-2 px-1">
+        <SectionLabel className="flex-1">
+          {!actions ? "Cleanup" : actions.length === 0 ? "Nothing to clean up" : dry ? `Cleanup would do ${things(actions.length)}` : `Cleaned up ${things(actions.length)}`}
+        </SectionLabel>
+        {actions && dry && actions.length > 0 && <Button disabled={busy} onClick={() => gc(false)}>Clean up now</Button>}
+        {actions && <Button variant="ghost" onClick={() => setActions(undefined)}>Close</Button>}
+      </div>
       {!actions ? (
         <ListCard>
-          <Row>
-            <RowText strong={false} title="Nothing is removed by looking" sub="The preview lists what a cleanup would remove now, and why." />
-          </Row>
-          <Row href="/runs">
-            <RowText title="Runs" sub="Put sandboxes to sleep or delete the work of single runs" />
-            <CaretRightIcon weight="bold" className="size-3.5 text-muted-foreground" />
-          </Row>
-          <Row href="/settings/lifetimes">
-            <RowText title="Lifetime defaults" sub="How long sandboxes stay awake and work is kept" />
-            <CaretRightIcon weight="bold" className="size-3.5 text-muted-foreground" />
+          <Row className="flex-wrap">
+            <RowText
+              className="basis-64"
+              title="Remove what is past its time"
+              sub={<span className="whitespace-normal">Sandboxes and work state whose time is up, on every host. It also runs every minute on its own. Nothing is removed by looking: the preview lists what would go now, and why.</span>}
+            />
+            <Button variant="secondary" disabled={busy} onClick={() => gc(true)}>Preview cleanup</Button>
           </Row>
         </ListCard>
       ) : (
-        <section className="flex flex-col gap-2.5">
-          <div className="flex flex-wrap items-center gap-2 px-1">
-            <SectionLabel className="flex-1 text-foreground">
-              {actions.length === 0 ? "Nothing to clean up" : dry ? `Cleanup would do ${things(actions.length)}` : `Cleaned up ${things(actions.length)}`}
-            </SectionLabel>
-            {dry && actions.length > 0 && <Button disabled={busy} onClick={() => gc(false)}>Clean up now</Button>}
-            <Button variant="ghost" onClick={() => setActions(undefined)}>Close</Button>
-          </div>
-          {actions.length > 0 && (
-            <ListCard>
-              {actions.map((a, i) => (
-                <Row key={i}>
-                  <RowText title={<>{a.do} <span className="mono font-normal">{a.kind} {a.name}</span></>} sub={a.error ? `${a.reason} · failed: ${a.error}` : a.reason} />
-                </Row>
-              ))}
-            </ListCard>
-          )}
-        </section>
+        actions.length > 0 && (
+          <ListCard>
+            {actions.map((a, i) => (
+              <Row key={i}>
+                <RowText title={<>{a.do} <span className="mono font-normal">{a.kind} {a.name}</span></>} sub={a.error ? `${a.reason} · failed: ${a.error}` : a.reason} />
+              </Row>
+            ))}
+          </ListCard>
+        )
       )}
+    </section>
+  )
+}
+
+// AppearancePage is how Factory looks in this browser: the theme, and the
+// sizes of its panes.
+export function AppearancePage() {
+  const { theme, setTheme } = useTheme()
+  const { reset } = useLayout()
+  return (
+    <Page>
+      <PageHeader title="Appearance" sub="Kept in this browser." />
+      <ListCard>
+        <Row className="flex-wrap">
+          <RowText className="basis-64" title="Theme" sub="System follows the device." />
+          <Segmented
+            label="Theme"
+            value={(theme ?? "dark") as "dark" | "light" | "system"}
+            onChange={setTheme}
+            options={[
+              { value: "dark", label: "Dark" },
+              { value: "light", label: "Light" },
+              { value: "system", label: "System" },
+            ]}
+          />
+        </Row>
+        <Row className="flex-wrap">
+          <RowText
+            className="basis-64"
+            title="Layout"
+            sub={<span className="whitespace-normal">Drag the edge of a navigation or of a run's result to resize it. The sizes are kept for you in this browser.</span>}
+          />
+          <Button variant="secondary" onClick={() => { reset(); toast.success("Layout reset.") }}>Reset layout</Button>
+        </Row>
+      </ListCard>
     </Page>
   )
 }

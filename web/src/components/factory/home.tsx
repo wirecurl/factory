@@ -182,7 +182,7 @@ export function Home({ catalog }: { catalog?: Catalog }) {
     { title: "Git and GitHub", href: "/settings/git", icon: GitBranchIcon, line: o.git && gitLine(o.git, repositoriesInUse(all)) },
     { title: "Network", href: "/settings/network", icon: GlobeIcon, line: o.egress && networkLine(o.egress) },
     { title: "Sandbox image", href: "/settings/image", icon: BoxIcon, line: o.images && imageLine(o.images) },
-    { title: "Lifetimes and cleanup", href: "/settings/lifetimes", icon: ClockIcon, line: o.settings && lifetimesLine(o.settings) },
+    { title: "Sandboxes", href: "/settings/sandboxes", icon: ClockIcon, line: o.settings && lifetimesLine(o.settings) },
     ...(o.admin ? [{ title: "Members", href: "/settings/people", icon: UsersIcon, line: o.users && membersLine(o.users.users, o.users.invites.length) }] : []),
     { title: "Domains and HTTPS", href: "/settings/domains", icon: ShieldIcon, line: o.domains && domainsLine(o.domains) },
   ]

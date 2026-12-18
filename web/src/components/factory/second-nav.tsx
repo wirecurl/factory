@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
-import { Link, useLocation, useRoute } from "wouter"
-import { ArrowUpDownIcon, ExternalLinkIcon, ListFilterIcon } from "lucide-react"
+import { Link, useRoute } from "wouter"
+import { ArrowUpDownIcon, ListFilterIcon } from "lucide-react"
 
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger,
@@ -9,14 +9,10 @@ import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitl
 import { useAuth } from "@/hooks/use-auth"
 import { useHosts } from "@/hooks/use-hosts"
 import { useLayout } from "@/hooks/use-layout"
-import { usePolled, useRuns } from "@/hooks/use-run"
-import { api, type HostView, type Profile, type Run } from "@/lib/api"
+import { useRuns } from "@/hooks/use-run"
+import type { HostView, Run, RunScope } from "@/lib/api"
 import { healthy, hostLoad, plural } from "@/lib/hosts"
-import { awakeOn, duration, sleepAfter } from "@/lib/machines"
-import { secondNavOf, settingsPages, type AreaId } from "@/lib/nav"
-import type { RunScope } from "@/lib/api"
 import { runNote, sidebarGroups, type GroupBy, type RunGroup } from "@/lib/run-groups"
-import { activeSetting } from "@/lib/settings-nav"
 import { since } from "@/lib/since"
 import { bucket, viewState } from "@/lib/states"
 import { cn } from "@/lib/utils"
@@ -25,14 +21,15 @@ import { IconButton } from "./bits"
 import { runTitle } from "./format"
 import { StateMark } from "./glyph"
 
-// The second navigation lists the objects of the area that is open, with
-// live data: the runs by state, the machines with their load, the profiles
-// with what runs on them. It has no lines; groups are told apart by their
+// The second navigation lists the runs, with live data. Its parts also make
+// the navigation of Settings. It has no lines; groups are told apart by their
 // labels, and the object that is open is filled and semibold.
 
-function Column({ label, title, actions, live, footer, page, children }: {
+export function Column({ label, title, lead, actions, live, footer, page, children }: {
   label: string
   title: string
+  // before the title, such as the way back
+  lead?: ReactNode
   actions?: ReactNode
   // whether the list is live, and one figure: a dot beside the title
   live?: { on: boolean; text: string }
@@ -43,7 +40,8 @@ function Column({ label, title, actions, live, footer, page, children }: {
   children: ReactNode
 }) {
   const head = (
-    <div className={cn("flex shrink-0 items-center gap-0.5", page ? "h-14 pr-2 pl-4" : "h-15 pt-2 pr-3 pl-5")}>
+    <div className={cn("flex shrink-0 items-center gap-0.5", page ? "h-14 pr-2 pl-4" : "h-15 pt-2 pr-3", !page && (lead ? "pl-2.5" : "pl-5"))}>
+      {lead}
       <h2 className={cn("min-w-0 truncate font-semibold tracking-[-.01em]", page ? "text-[28px] leading-9" : "text-[17px]")}>{title}</h2>
       {live && <LiveDot {...live} />}
       <span className="flex-1" />
@@ -99,7 +97,7 @@ function LiveDot({ on, text }: { on: boolean; text: string }) {
   )
 }
 
-function Group({ label, count, hint, children }: { label: string; count?: number; hint?: string; children: ReactNode }) {
+export function Group({ label, count, hint, children }: { label: string; count?: number; hint?: string; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-px">
       <h3 className="flex items-baseline gap-2 px-2.5 py-1.5 max-md:px-3">
@@ -115,7 +113,7 @@ function Group({ label, count, hint, children }: { label: string; count?: number
 // Item is one object of a list: its name, one line about it, and a short
 // fact on the right. The name is semibold where the object is open or needs
 // the user, regular where it rests.
-function Item({ href, on, mark, title, note, meta, weight = "medium", tip, external }: {
+export function Item({ href, on, mark, title, note, meta, weight = "medium", tip, external }: {
   href: string
   on?: boolean
   mark?: ReactNode
@@ -139,7 +137,7 @@ function Item({ href, on, mark, title, note, meta, weight = "medium", tip, exter
         <span className={cn("truncate", on || weight === "semibold" ? "font-semibold" : weight === "medium" && "font-medium")}>{title}</span>
         {note && <span className="note truncate">{note}</span>}
       </span>
-      {meta && <span className="shrink-0 text-dim text-xs leading-5 tnum">{meta}</span>}
+      {meta !== undefined && <span className="shrink-0 text-dim text-xs leading-5 tnum">{meta}</span>}
     </>
   )
   if (external) return <a href={href} target="_blank" rel="noreferrer" title={tip} className={className}>{body}</a>
@@ -177,12 +175,6 @@ function hostLine(h: HostView): string {
 
 function liveHosts(hosts?: HostView[]): HostView[] {
   return (hosts ?? []).filter((h) => !h.removed)
-}
-
-// awake counts the sandboxes on the machines that are connected; what an
-// offline machine said last is not counted.
-function awake(hosts: HostView[]): number {
-  return awakeOn(hosts).sandboxes
 }
 
 // Fleet is the foot of the run list: every machine with one square per
@@ -282,112 +274,11 @@ function Runs({ page }: { page?: boolean }) {
   )
 }
 
-// Machines lists the fleet: all of it, then each machine with its load and
-// the sandboxes awake on it.
-function Machines() {
-  const { snapshot, connected } = useHosts()
-  const { data: settings } = usePolled(api.settings, 60000)
-  const [location] = useLocation()
-  const [, params] = useRoute("/settings/hosts/:id")
-  const hosts = liveHosts(snapshot?.hosts)
-  const sandboxes = plural(awake(hosts), "sandbox", "sandboxes")
-  const image = hosts.find((h) => h.info?.image)?.info?.image
-  const limits = settings && [
-    `sleep ${sleepAfter(settings.idleTimeout).toLowerCase()}`,
-    settings.keep && `keep ${duration(settings.keep)}`,
-  ].filter(Boolean).join(" · ")
-  return (
-    <Column label="Machines" title="Machines" live={{ on: connected, text: connected ? `${sandboxes} awake` : "Not connected" }}>
-      <Group label="Fleet" count={snapshot ? hosts.length : undefined}>
-        <Item href="/settings/hosts" on={location === "/settings/hosts"} title="All machines" note={`${plural(hosts.length, "machine")} · ${sandboxes} awake`} />
-        {hosts.map((h) => (
-          <Item key={h.id} href={`/settings/hosts/${h.id}`} on={params?.id === h.id} title={h.name} note={hostLine(h)}
-            meta={h.connected && h.info ? h.info.sandboxes : undefined} tip={h.connected && h.info ? `${plural(h.info.sandboxes, "sandbox", "sandboxes")} awake` : undefined} />
-        ))}
-      </Group>
-      <Group label="Scheduling">
-        <Item href="/settings/lifetimes" on={location === "/settings/lifetimes"} title="Placement and limits" note={limits || "Sleep, keep and the longest turn"} />
-        <Item href="/settings/image" on={location === "/settings/image"} title="Sandbox image" note={image ?? "What every sandbox starts from"} />
-      </Group>
-    </Column>
-  )
-}
-
-function profileNote(p: Profile, running: number): string {
-  return [p.config?.model, p.default && "default", running > 0 && `${plural(running, "run")} now`].filter(Boolean).join(" · ")
-}
-
-// Profiles lists the agent profiles with their model and the runs working
-// on them right now, then what they share.
-function Profiles() {
-  const { data } = usePolled(api.profiles, 10000)
-  const { data: library } = usePolled(api.library, 60000)
-  const { data: runs } = useRuns()
-  const [location] = useLocation()
-  const [, params] = useRoute("/settings/profiles/:id")
-  const working = (runs ?? []).filter((r) => bucket(r) === "working")
-  const on = (p: Profile) => working.filter((r) => r.profile === p.id).length
-  const roles: { role: Profile["role"]; label: string }[] = [
-    { role: "worker", label: "Agent profiles" },
-    { role: "advisor", label: "Advisors" },
-  ]
-  return (
-    <Column label="Profiles" title="Profiles" live={{ on: true, text: working.length > 0 ? `${plural(working.length, "run")} now` : "nothing running" }}>
-      {roles.map(({ role, label }) => {
-        const list = (data?.profiles ?? []).filter((p) => p.role === role)
-        if (list.length === 0) return null
-        return (
-          <Group key={role} label={label} count={list.length}>
-            {list.map((p) => <Item key={p.id} href={`/settings/profiles/${p.id}`} on={params?.id === p.id} title={p.name} note={profileNote(p, on(p))} />)}
-          </Group>
-        )
-      })}
-      <Group label="Shared">
-        <Item
-          href="/settings/library"
-          on={location === "/settings/library"}
-          title="Skills and helpers"
-          note={library ? `${plural(library.skills.length, "skill")} · ${plural(library.helpers.length, "helper")}` : undefined}
-        />
-      </Group>
-    </Column>
-  )
-}
-
-// Settings lists the pages that are no area of their own.
-function SettingsPages() {
-  const { user } = useAuth()
-  const [location] = useLocation()
-  const nav = settingsPages(user?.role === "admin")
-  const active = activeSetting(location, nav)
-  return (
-    <Column label="Settings" title="Settings">
-      {nav.map((g) => (
-        <Group key={g.label} label={g.label}>
-          {g.links.map((l) => <Item key={l.href} href={l.href} on={active === l} title={l.title} />)}
-        </Group>
-      ))}
-      <Group label="Help">
-        <Item href="/docs/" external title="Documentation" meta={<ExternalLinkIcon className="mt-0.75 size-3.5" />} />
-      </Group>
-    </Column>
-  )
-}
-
 // RunList is the list of runs as a page of its own, for phones.
 export function RunList() {
   return <Runs page />
 }
 
-export function SecondNav({ area }: { area: AreaId }) {
-  switch (secondNavOf(area)) {
-    case "machines":
-      return <Machines />
-    case "profiles":
-      return <Profiles />
-    case "settings":
-      return <SettingsPages />
-    case "runs":
-      return <Runs />
-  }
+export function SecondNav() {
+  return <Runs />
 }

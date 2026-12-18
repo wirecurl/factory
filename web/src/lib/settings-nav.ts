@@ -1,6 +1,7 @@
-// The pages under /settings, in groups. Search offers them all, so a page
-// is added here once. Which of them are areas of the primary navigation and
-// which stay under Settings is said in nav.ts. A link is named like its page.
+// The pages of Settings, in groups. Settings is a mode of its own: its
+// navigation takes the place of the sidebar. Search offers every page, so a
+// page is added here once. A link is named like its page. See
+// design/factory-ui-f/SPEC.md.
 
 export interface SettingsLink {
   href: string
@@ -18,42 +19,42 @@ export interface SettingsGroup {
 
 const groups: SettingsGroup[] = [
   {
+    label: "You",
+    links: [
+      { href: "/settings/account", title: "Your account", words: "passkeys api keys sign out" },
+      { href: "/settings/appearance", title: "Appearance", words: "theme dark light layout" },
+    ],
+  },
+  {
     label: "Agents",
     links: [
       { href: "/settings/profiles", title: "Agent profiles", words: "model effort mode advisor worker" },
       { href: "/settings/library", title: "Skills and helpers", words: "instructions subagents" },
+    ],
+  },
+  {
+    label: "Connections",
+    links: [
       { href: "/settings/credentials", title: "Credentials", words: "subscription api key usage limits" },
-    ],
-  },
-  {
-    label: "Code",
-    links: [
       { href: "/settings/git", title: "Git and GitHub", words: "repositories branches pull requests token" },
-      { href: "/settings/network", title: "Network", words: "egress allow destinations" },
-      { href: "/settings/image", title: "Sandbox image", words: "environment build" },
+      { href: "/settings/integrations", title: "Integrations", words: "mcp webhooks" },
     ],
   },
   {
-    label: "Machines",
+    label: "Infrastructure",
     links: [
-      { href: "/settings/hosts", title: "Hosts", words: "machines join" },
-      { href: "/settings/lifetimes", title: "Lifetime defaults", words: "idle timeout retention sleep" },
-      { href: "/settings/cleanup", title: "Cleanup", words: "sandboxes garbage dry run" },
+      { href: "/settings/hosts", title: "Machines", words: "hosts join" },
+      { href: "/settings/sandboxes", title: "Sandboxes", words: "lifetime idle timeout retention sleep cleanup garbage" },
+      { href: "/settings/image", title: "Sandbox image", words: "environment build" },
+      { href: "/settings/network", title: "Network", words: "egress allow destinations" },
     ],
   },
   {
     label: "Server",
     links: [
-      { href: "/settings/domains", title: "Domains and HTTPS", words: "certificates previews" },
-      { href: "/settings/integrations", title: "Integrations", words: "mcp webhooks" },
-      { href: "/settings/server", title: "Server", words: "version address" },
-    ],
-  },
-  {
-    label: "People",
-    links: [
       { href: "/settings/people", title: "People and access", words: "members invitations", admin: true },
-      { href: "/settings/account", title: "Your account", words: "passkeys api keys" },
+      { href: "/settings/domains", title: "Domains and HTTPS", words: "certificates previews" },
+      { href: "/settings/server", title: "Server and updates", words: "version address channel" },
     ],
   },
 ]
@@ -65,6 +66,9 @@ export function settingsNav(admin: boolean): SettingsGroup[] {
     .map((g) => ({ ...g, links: g.links.filter((l) => admin || !l.admin) }))
     .filter((g) => g.links.length > 0)
 }
+
+// The page Settings opens with on a wide screen.
+export const settingsHome = groups[0].links[0].href
 
 // activeSetting is the link a location belongs to: a page, or one beneath
 // it such as a single host or profile.

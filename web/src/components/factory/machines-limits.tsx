@@ -24,7 +24,7 @@ function Value({ href, children }: { href: string; children: ReactNode }) {
 }
 
 export function LimitsBox({ settings, images }: { settings?: Settings; images?: ImagesView }) {
-  const lifetimes = "/settings/lifetimes"
+  const lifetimes = "/settings/sandboxes"
   const image = images?.server.image.name
   return (
     <Box className="gap-2 p-4.5">

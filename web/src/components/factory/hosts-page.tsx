@@ -141,8 +141,8 @@ export function HostsPage() {
         sub={`Servers that run sandboxes. Each run gets its own sandbox on one machine.${snapshot ? ` ${fleetLine(hosts)}` : ""}`}
         action={
           <div className="flex items-center gap-4">
-            <IconButton label="Lifetime defaults" variant="secondary" asChild>
-              <Link href="/settings/lifetimes"><SlidersHorizontalIcon /></Link>
+            <IconButton label="Sandboxes" variant="secondary" asChild>
+              <Link href="/settings/sandboxes"><SlidersHorizontalIcon /></Link>
             </IconButton>
             <IconButton label="Add a machine" variant="default" className="rounded-full" onClick={() => setAdding(true)}>
               <PlusIcon />
