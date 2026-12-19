@@ -39,6 +39,9 @@ const (
 	CredentialChanged = "credential.changed"
 	// The run's worker was given another profile.
 	ProfileChanged = "profile.changed"
+	// A person opened a shell in the run's sandbox; what they type is not
+	// recorded.
+	TerminalOpened = "terminal.opened"
 	// Servers the host starts again in a woken sandbox.
 	ServiceStarted = "service.started"
 	ServiceExited  = "service.exited"

@@ -251,9 +251,20 @@ func (c *Client) SyncImage(ctx context.Context) error {
 
 // Dial opens a connection to a port in one of the host's sandboxes.
 func (c *Client) Dial(ctx context.Context, key string, port int) (net.Conn, error) {
+	return c.stream(ctx, "/v1/dial/"+url.PathEscape(key)+"/"+strconv.Itoa(port))
+}
+
+// Terminal opens a person's shell, by name, in the run's sandbox: what is
+// written are frames (see package terminal), what is read its output.
+func (c *Client) Terminal(ctx context.Context, runID, by string) (net.Conn, error) {
+	return c.stream(ctx, "/v1/runs/"+url.PathEscape(runID)+"/terminal?by="+url.QueryEscape(by))
+}
+
+// stream opens a connection made of a request to path and its response.
+func (c *Client) stream(ctx context.Context, path string) (net.Conn, error) {
 	pr, pw := io.Pipe()
 	// The connection outlives the dial; only the dial itself is bounded by ctx.
-	req, err := http.NewRequestWithContext(context.WithoutCancel(ctx), "POST", "http://host/v1/dial/"+url.PathEscape(key)+"/"+strconv.Itoa(port), pr)
+	req, err := http.NewRequestWithContext(context.WithoutCancel(ctx), "POST", "http://host"+path, pr)
 	if err != nil {
 		return nil, err
 	}

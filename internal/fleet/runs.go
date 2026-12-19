@@ -700,3 +700,12 @@ func (f *Fleet) SaveSettings(ctx context.Context, set host.Settings) error {
 	}
 	return errors.Join(errs...)
 }
+
+// Terminal opens a person's shell, by name, in the run's awake sandbox.
+func (f *Fleet) Terminal(ctx context.Context, runID, by string) (net.Conn, error) {
+	c, _, err := f.hostOf(runID)
+	if err != nil {
+		return nil, err
+	}
+	return c.Terminal(ctx, runID, by)
+}

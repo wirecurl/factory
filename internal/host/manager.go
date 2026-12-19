@@ -109,6 +109,9 @@ type Manager struct {
 	// spawn builds the command that runs a sandbox with its stdio attached.
 	// Nil means the Docker CLI; tests replace it.
 	spawn func(dockerArgs []string) *exec.Cmd
+	// attach builds the command that runs a person's shell in a sandbox.
+	// Nil means the Docker CLI; tests replace it.
+	attach func(dockerArgs []string) *exec.Cmd
 
 	// HostID marks the containers and volumes this manager makes, so cleanup
 	// on another host sharing the Docker engine leaves them alone.

@@ -164,6 +164,7 @@ func (h *Host) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/runs/{id}/events", h.note)
 	mux.HandleFunc("GET /v1/runs/{id}/logs", h.logs)
 	mux.HandleFunc("POST /v1/dial/{key}/{port}", h.dial)
+	mux.HandleFunc("POST /v1/runs/{id}/terminal", h.terminal)
 	mux.HandleFunc("POST /v1/gc", h.gc)
 	mux.HandleFunc("POST /v1/sync", h.sync)
 	mux.HandleFunc("POST /v1/image", func(w http.ResponseWriter, r *http.Request) {
@@ -821,6 +822,38 @@ func (h *Host) dial(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadGateway, CodeConflict, err)
 		return
 	}
+	stream(w, r, c)
+}
+
+// terminal opens a person's shell in a run's sandbox: the request body
+// carries the frames, the response body the shell's output. ?by= names
+// the person.
+func (h *Host) terminal(w http.ResponseWriter, r *http.Request) {
+	id, ok := runID(w, r)
+	if !ok {
+		return
+	}
+	c, err := h.Manager.Terminal(id, r.URL.Query().Get("by"))
+	switch {
+	case errors.Is(err, host.ErrAsleep):
+		fail(w, http.StatusServiceUnavailable, CodeAsleep, err)
+		return
+	case errors.Is(err, host.ErrStarting):
+		fail(w, http.StatusServiceUnavailable, CodeStarting, err)
+		return
+	case errors.Is(err, os.ErrNotExist):
+		fail(w, http.StatusNotFound, CodeNotFound, err)
+		return
+	case err != nil:
+		fail(w, http.StatusConflict, CodeConflict, err)
+		return
+	}
+	stream(w, r, c)
+}
+
+// stream joins a request to a connection: the request body flows into it,
+// what comes out is the response body, until it ends.
+func stream(w http.ResponseWriter, r *http.Request, c io.ReadWriteCloser) {
 	defer c.Close()
 	w.WriteHeader(http.StatusOK)
 	flusher, _ := w.(http.Flusher)
@@ -831,6 +864,8 @@ func (h *Host) dial(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(c, r.Body)
 		if cw, ok := c.(interface{ CloseWrite() error }); ok {
 			_ = cw.CloseWrite()
+		} else {
+			_ = c.Close()
 		}
 	}()
 	buf := make([]byte, 32<<10)

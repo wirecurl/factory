@@ -168,6 +168,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/settings", s.getSettings)
 	mux.HandleFunc("PUT /api/settings", s.putSettings)
 	mux.HandleFunc("GET /api/runs/{id}/events", s.seen(s.streamEvents))
+	mux.HandleFunc("GET /api/runs/{id}/terminal", s.seen(s.openTerminal))
 	mux.HandleFunc("POST /api/gc", s.runGC)
 	mux.HandleFunc("GET /api/server", s.getServer)
 	mux.HandleFunc("PUT /api/server/config", s.putConfigServer)
