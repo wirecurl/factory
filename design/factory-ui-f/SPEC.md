@@ -24,7 +24,7 @@ A project is a workspace of its own in Factory, not a repository and not a plan.
 | People | Owner and invited members |
 | Run visibility | Default for new runs: private (default) or shared with the project |
 
-Later, not in the first round: a shared project folder placed into every sandbox of the project.
+Every run of a project gets the project's **folder** at `/project`, shared with the project's other runs and outliving each of them. It is a volume per machine: runs on different machines see different folders. A run moved to another project gets that project's folder with its next sandbox; the folders go when the project is deleted.
 
 A run belongs to one project or to none. Runs started through the API or MCP without a project land in **No project**; `POST /api/runs` and `start_run` take an optional project. A run can be moved to another project from its menu.
 
@@ -53,7 +53,17 @@ The view option (mine / all runs) sits in the sidebar's menu and only admins hav
 
 - **Start** (`/`): a large composer with project, profile and machine; below it Needs you and the recent runs. The dashboard of E moves to Settings → Operation.
 - **Project** (`/projects/:id`): name, repository chip ("No repository · Connect" when there is none), composer, tabs Runs, Pull requests, Settings.
-- **Run** (`/runs/:id`): as in E. Additions: profile and model switch at the composer; the result area and the terminal toggle by keyboard.
+- **Run** (`/runs/:id`): as in E. Additions: profile and model switch at the composer (profiles of the run's agent only; the session goes on); the result area and the terminal toggle by keyboard.
+
+## Terminal
+
+A tab **Terminal** in the run's result area, beside Code and Preview, with a shell in the run's sandbox.
+
+- Only the run's owner and admins open one.
+- The shell runs as the agent's user, with the agent's network rules and credential placeholders: no more than the agent may.
+- The conversation notes who opened a terminal and when; what is typed is not recorded.
+- It lives while the run's page is open, also behind the other tabs; a sleeping sandbox is woken from the tab, without a turn.
+- Where Ctrl is the shortcut key, the shell keeps Ctrl's keys while it has the keyboard; only ⌘J leaves it.
 
 ## Settings
 
@@ -69,11 +79,11 @@ Projects are set up on their own page, not here.
 
 ## Keyboard
 
-⌘K palette, ⌘B sidebar, ⌘J terminal, ⌘E changes, ⌘P files, ⌘[ and ⌘] back and forward, `C` new run. Browsers keep ⌘N, ⌘T and ⌘W for themselves.
+⌘K palette, ⌘B sidebar, ⌘\ result area (⇧⌘\ whole width), ⌘J terminal, ⌘E code, ⌘P files, ⌘[ and ⌘] back and forward, `C` new run. Browsers keep ⌘N, ⌘T and ⌘W for themselves. ⌘ is Ctrl outside Apple's systems. Where a keyboard types `[`, `]` or `\` with Option or AltGr, the shortcut takes that key too.
 
 ## Phone
 
-Tabs: Needs you, Projects, New, More (Settings).
+Tabs: Needs you (with a dot while a run waits), Projects, New, More (Settings). Each returns to the page last open in it.
 
 ## Order of work
 
@@ -83,3 +93,8 @@ Tabs: Needs you, Projects, New, More (Settings).
 4. Sidebar with projects, project page, creating and connecting a repository.
 5. Start page with the composer; the dashboard becomes Operation.
 6. Run view and keyboard.
+7. Run defaults per person, phone tabs.
+8. The project's folder.
+9. Terminal.
+
+All steps are done.
