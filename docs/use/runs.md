@@ -123,6 +123,7 @@ On a Mac the shortcuts use ⌘, elsewhere Ctrl. Where the keyboard types `[`, `]
 | `⌘\` | Hide or show a run's workspace; `⇧⌘\` gives it the whole width |
 | `⌘E` | Show a run's code, or hide it when it shows |
 | `⌘P` | Open a file of the run |
+| `⌘J` | Show a terminal in the run's sandbox, or hide it when it shows; owner and admins |
 
 ## The Runs page
 

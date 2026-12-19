@@ -33,6 +33,12 @@ What Factory protects, and how.
 - The host's private key is created on the host and never sent.
 - Revoking a host cuts its connections at once and refuses its certificate from then on.
 
+## Terminal
+
+- Only a run's owner and admins open a shell in its sandbox, and only from Factory's own address.
+- The shell runs as the agent's user in the same sandbox: the same network rules, placeholders instead of secrets, no more rights than the agent.
+- The run's conversation notes who opened a terminal and when; what is typed is not recorded.
+
 ## Agent rights
 
 - Profile instructions and permission rules are mounted read-only where Claude Code reads managed settings; the agent cannot change them, and they take precedence over a repository's.

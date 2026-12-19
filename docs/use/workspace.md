@@ -1,6 +1,6 @@
-# Workspace: code and preview
+# Workspace: code, preview and terminal
 
-The column on the right of a run is its workspace: the run's code, its changes and its live preview. Hide and show it with the button at the right end of the row of facts under the run's title, or with `⌘\` (`Ctrl+\`); drag its edge to resize it. To read code at length, let it take the run's whole width with the button at the right of its tabs, `⇧⌘\`, or a double-click on its edge; the conversation, the message field and requests step aside until you go back; the label beside the title still says when the run needs you. Its width, whether it shows and whether it takes the whole width are remembered in the browser, for every run, until you change them.
+The column on the right of a run is its workspace: the run's code, its changes, its live preview and a terminal in its sandbox. Hide and show it with the button at the right end of the row of facts under the run's title, or with `⌘\` (`Ctrl+\`); drag its edge to resize it. To read code at length, let it take the run's whole width with the button at the right of its tabs, `⇧⌘\`, or a double-click on its edge; the conversation, the message field and requests step aside until you go back; the label beside the title still says when the run needs you. Its width, whether it shows and whether it takes the whole width are remembered in the browser, for every run, until you change them.
 
 ## Code
 
@@ -39,6 +39,16 @@ It works whether or not `/work` is a Git repository: Factory takes a snapshot of
 Runs that work in a GitHub repository have a line under the workspace's tabs that is always there: the run's branch, where it stands, and **Push** and **Open pull request**. A click on the line opens the branch's own view with its commits, what is uncommitted, and committing. See [Git and GitHub](git.md).
 
 The code is available while the run sleeps too: Factory reads them with a short-lived helper container that mounts the volumes read-only and has no network.
+
+## Terminal
+
+The run's owner and admins open a shell in the run's sandbox with **Terminal**, or `⌘J`, which also hides it again. It is a real terminal in `/work`, for looking around, running a test or starting a server by hand.
+
+- The shell runs as the agent's user, with the agent's network rules and placeholders for its credentials: what the agent may not reach, the terminal may not either.
+- The conversation notes who opened a terminal and when. What is typed in it is not recorded.
+- It lives as long as the run's page is open, also behind the other tabs. Closing the page, or the sandbox going to sleep, ends it; **Open a new one** starts another.
+- Using it keeps the sandbox awake. While the sandbox sleeps, **Wake the sandbox** starts it without a turn of the agent.
+- With Ctrl as the shortcut key (outside a Mac), the terminal keeps Ctrl's keys for the shell, such as `Ctrl+C`, `Ctrl+E` and `Ctrl+R`; only `Ctrl+J` leaves it.
 
 ## Preview
 

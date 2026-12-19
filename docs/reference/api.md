@@ -30,6 +30,7 @@ Requests and answers are JSON. Errors are `{"error": "message"}` with a status: 
 | `DELETE /api/runs/{id}/sandbox` | Puts the run to sleep now. |
 | `DELETE /api/runs/{id}` | Removes the run's work state now; record and event log stay. Only the run's owner and admins. |
 | `GET /api/runs/{id}/events` | The event log as server-sent events, then live. Resume with `?after=<seq>` or `Last-Event-ID`. When the events after that position are gone, the stream starts at the oldest kept, and that first event has `"truncated": true`; see [Standing runs](#standing-runs). |
+| `GET /api/runs/{id}/terminal` | A shell in the run's awake sandbox, over a WebSocket; see [Terminal](#terminal). Only the run's owner and admins, and from Factory's own address. |
 | `GET /api/runs/{id}/files` | The tree of `/work`. Also while the run sleeps. |
 | `GET /api/runs/{id}/files/{path}` | One file, as JSON: its text up to 512 KB, no content for a binary file. With `?raw=1` the file as it is; see [A file as it is](#a-file-as-it-is). |
 | `GET /api/runs/{id}/diff` | Everything the run changed since its first sandbox started. |
@@ -343,6 +344,23 @@ The body is the file's bytes, up to 10 MB (10485760 bytes, that size included). 
 | 503 | | The run's host is not connected. |
 
 Reading is the same as for the file tree: in the awake sandbox, or, while the run sleeps, has failed or was interrupted, in a short-lived container that mounts the work state read-only, without network. It neither wakes the run nor keeps it awake.
+
+### Terminal
+
+`GET /api/runs/{id}/terminal` opens a shell in the run's awake sandbox over a WebSocket. Every message the client sends is binary: one byte for its kind, then what it carries.
+
+| Kind | Carries |
+|---|---|
+| `0` | What was typed, as UTF-8, up to 64 KB. |
+| `1` | The window's columns, then its rows, each as two bytes, most significant first. Send it after opening and whenever the window changes. |
+
+The shell's output comes back in binary messages. When no shell opens, a text message says why, and the socket closes:
+
+```json
+{"error": "the run's sandbox is asleep", "code": "asleep"}
+```
+
+`code` is `asleep` (wake the run with `POST /api/runs/{id}/sandbox` first) or `starting` (try again shortly); other failures have none. The run's log gets `terminal.opened`; what is typed is not recorded. Closing the socket hangs up the shell.
 
 ## Projects
 
