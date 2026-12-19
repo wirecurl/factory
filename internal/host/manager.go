@@ -779,8 +779,10 @@ func (m *Manager) startSandbox(run *Run, o TurnOptions, created bool) (*sandbox,
 		run.PreviewKey = newPreviewKey()
 	}
 	run.Container = fmt.Sprintf("factory-%s-s%d", run.ID, time.Now().Unix())
+	// Docker's init is PID 1, so what loses its parent is reaped; the
+	// runner cannot do that without taking its own children's exits.
 	args := []string{
-		"run", "-i", "--rm", "--name", run.Container,
+		"run", "-i", "--rm", "--init", "--name", run.Container,
 		"--label", LabelManaged + "=true",
 		"--label", LabelRun + "=" + run.ID,
 		"--label", LabelDeadline + "=" + strconv.FormatInt(time.Now().Add(lifetime).Unix(), 10),

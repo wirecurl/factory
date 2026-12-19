@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -47,6 +49,19 @@ func TestTurnIsRecordedWithGaplessSequence(t *testing.T) {
 	stored, _ := m.Store.Load(run.ID)
 	if stored.State != StateIdle || stored.SessionID != "session-1" || stored.Turns != 1 || stored.Container == "" || stored.ExpiresAt == nil {
 		t.Fatalf("run after a turn = %+v", stored)
+	}
+}
+
+func TestASandboxReapsWhatLosesItsParent(t *testing.T) {
+	m, _ := newTestManager(t, awake(DefaultSettings()))
+	var args []string
+	spawn := m.spawn
+	m.spawn = func(a []string) *exec.Cmd { args = a; return spawn(a) }
+	if _, err := prompt(t, m, newRun("ada"), "hello"); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(args, "--init") {
+		t.Fatalf("the runner is PID 1 and leaves zombies: %v", args)
 	}
 }
 
