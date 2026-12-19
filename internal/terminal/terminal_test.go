@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -103,4 +105,63 @@ func TestTheShellEndsWhenThePersonLeaves(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the shell outlived the person")
 	}
+}
+
+func TestLeavingEndsTheShellsJobs(t *testing.T) {
+	pidfile := t.TempDir() + "/job"
+	pr, pw := io.Pipe()
+	done := make(chan error, 1)
+	// With job control every job has a process group of its own.
+	go func() {
+		done <- Serve(context.Background(), pr, io.Discard, exec.Command("sh", "-c", "set -m; sleep 30 & echo $! >"+pidfile+"; wait"))
+	}()
+	job := jobOf(t, pidfile)
+	pw.Close()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	gone(t, job)
+}
+
+func TestTheJobsAShellLeavesAreHungUpOn(t *testing.T) {
+	pidfile := t.TempDir() + "/job"
+	pr, pw := io.Pipe()
+	defer pw.Close()
+	err := Serve(context.Background(), pr, io.Discard, exec.Command("sh", "-c", "set -m; sleep 30 >/dev/null 2>&1 & echo $! >"+pidfile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone(t, jobOf(t, pidfile))
+}
+
+func jobOf(t *testing.T, pidfile string) int {
+	t.Helper()
+	for range 50 {
+		if b, err := os.ReadFile(pidfile); err == nil && len(b) > 1 {
+			pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return pid
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatal("the job did not start")
+	return 0
+}
+
+// gone waits for the process to end; a zombie nobody reaps counts as ended.
+func gone(t *testing.T, pid int) {
+	t.Helper()
+	for range 150 {
+		b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+		if err != nil {
+			return
+		}
+		if s := string(b); strings.Contains(s[strings.LastIndexByte(s, ')'):], ") Z ") {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("job %d outlived the terminal", pid)
 }

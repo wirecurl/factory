@@ -1,12 +1,14 @@
 package terminal
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
 	"os"
 	"os/exec"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -43,25 +45,28 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, shell *exec.Cmd) er
 		})
 	}()
 
+	// Job control gives every job a process group of its own, so the
+	// whole session is hung up on, not just the shell's group.
+	session := shell.Process.Pid
 	hangUp := func() error {
-		_ = syscall.Kill(-shell.Process.Pid, syscall.SIGHUP)
+		signal(session, syscall.SIGHUP)
 		select {
 		case err := <-ended:
 			return err
 		case <-time.After(2 * time.Second):
-			_ = syscall.Kill(-shell.Process.Pid, syscall.SIGKILL)
+			signal(session, syscall.SIGKILL)
 			return <-ended
 		}
 	}
 	select {
 	case err := <-ended:
 		// The rest of the output follows once nothing holds the terminal;
-		// what the shell left running in the background is hung up on.
+		// what the shell left running is hung up on.
 		select {
 		case <-copied:
 		case <-time.After(time.Second):
-			_ = syscall.Kill(-shell.Process.Pid, syscall.SIGHUP)
 		}
+		signal(session, syscall.SIGHUP)
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
 			return nil
@@ -73,6 +78,26 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, shell *exec.Cmd) er
 	case <-ctx.Done():
 		_ = hangUp()
 		return ctx.Err()
+	}
+}
+
+// signal sends sig to every process of the session.
+func signal(session int, sig syscall.Signal) {
+	dirs, _ := os.ReadDir("/proc")
+	for _, d := range dirs {
+		pid, err := strconv.Atoi(d.Name())
+		if err != nil {
+			continue
+		}
+		b, err := os.ReadFile("/proc/" + d.Name() + "/stat")
+		if err != nil {
+			continue
+		}
+		// After the command's name: state, parent, group, session.
+		f := strings.Fields(string(b[bytes.LastIndexByte(b, ')')+1:]))
+		if len(f) > 3 && f[3] == strconv.Itoa(session) {
+			_ = syscall.Kill(pid, sig)
+		}
 	}
 }
 
