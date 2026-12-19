@@ -163,6 +163,15 @@ test("another profile says when it takes over", () => {
   ])
 })
 
+test("a terminal opened in the sandbox is noted, with who opened it", () => {
+  seq = 0
+  const v = apply(emptyView, [ev("terminal.opened", { by: "Bob" }), ev("terminal.opened", {})])
+  assert.deepEqual(v.items.flatMap((it) => (it.kind === "notice" ? [it.text] : [])), [
+    "Bob opened a terminal in the sandbox",
+    "Someone opened a terminal in the sandbox",
+  ])
+})
+
 test("destinations decided without a question are lines of their own", () => {
   seq = 0
   const v = apply(emptyView, [

@@ -11,7 +11,7 @@ import { useHosts } from "@/hooks/use-hosts"
 import { useLayout } from "@/hooks/use-layout"
 import { usePolled, useProjects, useRuns } from "@/hooks/use-run"
 import { api, type Run } from "@/lib/api"
-import { shortcut } from "@/lib/keys"
+import { appKey } from "@/lib/keys"
 import { listedIn } from "@/lib/run-groups"
 import { newRun } from "@/lib/intents"
 import { crumbs, needsHref, noProjectHref, type Crumb } from "@/lib/nav"
@@ -175,7 +175,7 @@ export function Toolbar({ onSlot }: { onSlot: (el: HTMLElement | null) => void }
         newRun(navigate, location)
         return
       }
-      const key = shortcut(e)
+      const key = appKey(e)
       if (key === "k") {
         e.preventDefault()
         setSearching((s) => !s)

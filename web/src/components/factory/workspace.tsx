@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react"
-import { ChevronLeftIcon, CodeXmlIcon, EyeIcon, FileSearchIcon, Maximize2Icon, Minimize2Icon, XIcon } from "lucide-react"
+import { ChevronLeftIcon, CodeXmlIcon, EyeIcon, FileSearchIcon, Maximize2Icon, Minimize2Icon, SquareTerminalIcon, XIcon } from "lucide-react"
 
 import { api, type Run, type RunDiff } from "@/lib/api"
 import { splitPatch } from "@/lib/patch"
@@ -12,9 +12,10 @@ import { type CodeTarget } from "./code-links"
 import { FileView, type RunTree, useTree } from "./files"
 import { relPath, splitPath } from "./format"
 import { Preview } from "./preview"
+import { TerminalView } from "./terminal-view"
 
-export type View = "code" | "preview"
-const views: View[] = ["code", "preview"]
+export type View = "code" | "preview" | "terminal"
+const views: View[] = ["code", "preview", "terminal"]
 // Changes and Files were two views before they became one.
 const formerly: Record<string, View> = { changes: "code", files: "code" }
 const maxTabs = 12
@@ -34,7 +35,8 @@ export function useTabs(run: string): Tabs {
   const read = () => {
     try {
       const s = JSON.parse(localStorage.getItem(key) ?? "")
-      const active = String(s.active ?? "code")
+      // A shell opens only when asked for, not with the page.
+      const active = String(s.active === "terminal" ? "code" : (s.active ?? "code"))
       return { active: formerly[active] ?? active, files: Array.isArray(s.files) ? (s.files as string[]) : [] }
     } catch {
       return { active: "code", files: [] as string[] }
@@ -129,7 +131,7 @@ function ViewTab({ icon, label, count, active, onShow }: { icon: ReactNode; labe
 // Workspace is the result box beside the conversation: what changed, the
 // files, the preview, and files kept open in tabs. It is a borderless box
 // on the content ground; nothing parts its tabs from its content but space.
-export function Workspace({ run, record, onRunChange, view, code, target, tabs, width, sheet, onCollapse, focused, onFocus, onContent, onFind }: {
+export function Workspace({ run, record, onRunChange, view, code, target, tabs, width, sheet, onCollapse, focused, onFocus, onContent, onFind, shell }: {
   run: string
   // the run's changes and work tree, loaded by the run's page
   code: RunCode
@@ -152,6 +154,8 @@ export function Workspace({ run, record, onRunChange, view, code, target, tabs, 
   onContent?: (has: boolean | undefined, changed?: number) => void
   // opens the search for a file of the run
   onFind: () => void
+  // whether the person may open a shell in the sandbox
+  shell?: boolean
 }) {
   const { diff, error } = code
   const changed = diff?.files.length
@@ -160,7 +164,12 @@ export function Workspace({ run, record, onRunChange, view, code, target, tabs, 
   const patches = useMemo(() => splitPatch(diff?.patch ?? ""), [diff?.patch])
   const stats = useMemo(() => new Map((diff?.files ?? []).map((f) => [f.path, f])), [diff])
   const file = tabs.active.startsWith("file:") ? tabs.active.slice(5) : undefined
-  const current: View | undefined = views.includes(tabs.active as View) ? (tabs.active as View) : file ? undefined : "code"
+  const shown: View | undefined = views.includes(tabs.active as View) ? (tabs.active as View) : file ? undefined : "code"
+  const current = shown === "terminal" && !shell ? "code" : shown
+  // The shell lives on behind the other tabs once opened, until the run's
+  // page closes.
+  const [shellOf, setShellOf] = useState<string>()
+  if (current === "terminal" && shellOf !== run) setShellOf(run)
   // Wide, the changes and the live preview sit side by side.
   const besidePreview = width >= 1100 && view.ports.length > 0 && view.awake
   const preview = <Preview ports={view.ports} awake={view.awake} run={record} onChange={onRunChange} />
@@ -179,6 +188,7 @@ export function Workspace({ run, record, onRunChange, view, code, target, tabs, 
         {sheet && <IconButton label="Back to the conversation" className="size-10 shrink-0 rounded-full [&_svg]:size-5.5" onClick={onCollapse}><ChevronLeftIcon /></IconButton>}
         <ViewTab icon={<CodeXmlIcon />} label="Code" count={changed ? `${changed} changed` : undefined} active={current === "code"} onShow={() => tabs.show("code")} />
         <ViewTab icon={<EyeIcon />} label="Preview" count={view.ports.length ? String(view.ports.length) : undefined} active={current === "preview"} onShow={() => tabs.show("preview")} />
+        {shell && <ViewTab icon={<SquareTerminalIcon />} label="Terminal" active={current === "terminal"} onShow={() => tabs.show("terminal")} />}
         {tabs.files.map((p) => (
           <FileTab key={p} path={p} active={file === p} onShow={() => tabs.show(`file:${p}`)} onClose={() => tabs.close(p)} />
         ))}
@@ -190,7 +200,12 @@ export function Workspace({ run, record, onRunChange, view, code, target, tabs, 
           </IconButton>
         )}
       </div>
-      <div key={tabs.active} className={cn("flex min-h-0 flex-1 animate-fade flex-col", current === "preview" && "overflow-y-auto")}>
+      {shell && shellOf === run && (
+        <div className={cn("min-h-0 flex-1 flex-col", current === "terminal" ? "flex" : "hidden")}>
+          <TerminalView run={run} expired={record?.state === "expired"} awake={view.awake} active={current === "terminal"} onChange={onRunChange} />
+        </div>
+      )}
+      <div key={tabs.active} className={cn("flex min-h-0 flex-1 animate-fade flex-col", current === "preview" && "overflow-y-auto", current === "terminal" && "hidden")}>
         {current === "code" && (
           <Code run={run} diff={diff} error={error} all={code.tree} target={target} version={view.completedTurns} onKeep={tabs.open}
             width={besidePreview ? width * 0.62 : width} aside={besidePreview ? preview : undefined} />

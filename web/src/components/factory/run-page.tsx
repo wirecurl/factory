@@ -9,7 +9,7 @@ import { usePhone } from "@/hooks/use-media"
 import { useOwner, useOwns, usePolled, useRun, useRunView, useRuns } from "@/hooks/use-run"
 import { api, type AsideQuestion, type Catalog, type ConfigOption, type Issue, type Profile, type Run, type Skill } from "@/lib/api"
 import { withSkills } from "@/lib/commands"
-import { shortcut } from "@/lib/keys"
+import { appKey } from "@/lib/keys"
 import { type OtherRun, runMentions } from "@/lib/mentions"
 import { switchable } from "@/lib/profile-view"
 import { formatMessage, touchesOf, turnsOf, type Known, type Ref } from "@/lib/refs"
@@ -141,6 +141,8 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
   const { data: run, refresh } = useRun(id)
   const { view } = useRunView(id)
   const [owner] = useOwner()
+  // Only the run's owner and admins open a shell in its sandbox.
+  const owns = useOwns(run)
   const { snapshot } = useHosts()
   const host = snapshot?.hosts.find((h) => h.id === run?.host)
   // A sleeping run shows the options its last sandbox reported, or the
@@ -294,13 +296,13 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
   }, [phone, open])
 
   // ⌘\ shows and hides the result, ⇧⌘\ gives it the whole width; ⌘E shows
-  // the code or hides it, ⌘P finds a file. They take the key from the
-  // browser even while a dialog keeps them from acting.
+  // the code or hides it, ⌘J the terminal, ⌘P finds a file. They take the
+  // key from the browser even while a dialog keeps them from acting.
   const [finding, setFinding] = useState(false)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const key = shortcut(e)
-      if (key !== "\\" && key !== "shift+\\" && key !== "e" && key !== "p") return
+      const key = appKey(e)
+      if (key !== "\\" && key !== "shift+\\" && key !== "e" && key !== "p" && !(key === "j" && owns)) return
       e.preventDefault()
       if (document.querySelector("[role=dialog]")) return
       if (key === "shift+\\") {
@@ -308,11 +310,12 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
       } else if (key === "\\") {
         if (open) hide()
         else show()
-      } else if (key === "e") {
-        if (open && tabs.active === "code") hide()
+      } else if (key === "e" || key === "j") {
+        const tab = key === "e" ? "code" : "terminal"
+        if (open && tabs.active === tab) hide()
         else {
           show()
-          tabs.show("code")
+          tabs.show(tab)
         }
       } else setFinding(true)
     }
@@ -415,7 +418,7 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
               )}
             >
               <Workspace run={id} record={run} onRunChange={refresh} view={view} code={code} target={target} tabs={tabs} width={bodyWidth} sheet
-                onCollapse={phone ? () => window.history.back() : hide} onContent={onContent} onFind={() => setFinding(true)} />
+                onCollapse={phone ? () => window.history.back() : hide} onContent={onContent} onFind={() => setFinding(true)} shell={owns} />
             </div>,
           )
         ) : (
@@ -450,7 +453,7 @@ export function RunPage({ id, catalog }: { id: string; catalog?: Catalog }) {
             doubleHint="give the result the whole width"
           />}
           <Workspace run={id} record={run} onRunChange={refresh} view={view} code={code} target={target} tabs={tabs} width={focused ? bodyWidth - 12 : wsPx}
-            onCollapse={hide} focused={focused} onFocus={toggleFocus} onContent={onContent} onFind={() => setFinding(true)} />
+            onCollapse={hide} focused={focused} onFocus={toggleFocus} onContent={onContent} onFind={() => setFinding(true)} shell={owns} />
         </div>
         )}
       </div>

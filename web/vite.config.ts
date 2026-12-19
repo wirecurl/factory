@@ -8,5 +8,5 @@ export default defineConfig({
   resolve: { alias: { "@": path.resolve(__dirname, "./src"), "@design": path.resolve(__dirname, "../design") } },
   build: { outDir: "../internal/server/ui/dist", emptyOutDir: true, chunkSizeWarningLimit: 4096 },
   // The design tokens live in ../design, outside this package.
-  server: { proxy: { "/api": "http://127.0.0.1:8080" }, fs: { allow: [".."] } },
+  server: { proxy: { "/api": { target: "http://127.0.0.1:8080", ws: true } }, fs: { allow: [".."] } },
 })

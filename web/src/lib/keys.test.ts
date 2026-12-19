@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { shortcut } from "./keys.ts"
+import { appKey, shortcut } from "./keys.ts"
 
 const press = (key: string, mods: { meta?: boolean; ctrl?: boolean; alt?: boolean; shift?: boolean } = {}) =>
   ({ key, metaKey: !!mods.meta, ctrlKey: !!mods.ctrl, altKey: !!mods.alt, shiftKey: !!mods.shift })
@@ -33,4 +33,14 @@ test("the backslash key with Shift is one shortcut on either keyboard", () => {
   assert.equal(shortcut(press("\\", { meta: true, alt: true, shift: true }), true), "\\")
   assert.equal(shortcut(press("|", { meta: true, alt: true }), true), "shift+\\")
   assert.equal(shortcut(press("\\", { ctrl: true, alt: true }), false), "\\")
+})
+
+test("a shell with the keyboard keeps Ctrl's keys, but not the one that leaves it", () => {
+  const shell = { closest: (s: string) => (s === "[data-shell]" ? {} : null) }
+  const page = { closest: () => null }
+  assert.equal(appKey({ ...press("e", { ctrl: true }), target: shell }, false), undefined)
+  assert.equal(appKey({ ...press("j", { ctrl: true }), target: shell }, false), "j")
+  assert.equal(appKey({ ...press("e", { ctrl: true }), target: page }, false), "e")
+  assert.equal(appKey({ ...press("e", { meta: true }), target: shell }, true), "e")
+  assert.equal(appKey({ ...press("e", { ctrl: true }), target: null }, false), "e")
 })

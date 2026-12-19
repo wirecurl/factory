@@ -450,6 +450,9 @@ function step(prev: RunView, e: FactoryEvent): RunView {
               : "; it takes over with the next sandbox"),
       )
       break
+    case "terminal.opened":
+      notice(`${d.by || "Someone"} opened a terminal in the sandbox`)
+      break
     case "mcp.changed": {
       const names = ((d.servers ?? []) as { name: string }[]).map((m) => m.name)
       notice(

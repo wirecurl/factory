@@ -20,3 +20,14 @@ export function shortcut(e: Press, mac = apple): string | undefined {
   const shift = typed ? e.key === "|" : e.shiftKey
   return (shift ? "shift+" : "") + (e.key === "|" ? "\\" : e.key.toLowerCase())
 }
+
+// appKey is the app's shortcut a key press makes, if any. Where Ctrl is the
+// app's modifier, a shell with the keyboard keeps Ctrl's keys (Ctrl+E,
+// Ctrl+K and the like) for itself; only ⌘J, which leaves it, stays the
+// app's.
+export function appKey(e: Press & { target: unknown }, mac = apple): string | undefined {
+  const key = shortcut(e, mac)
+  if (key === undefined || key === "j" || mac) return key
+  const target = e.target as { closest?: (selector: string) => unknown } | null
+  return target?.closest?.("[data-shell]") ? undefined : key
+}
